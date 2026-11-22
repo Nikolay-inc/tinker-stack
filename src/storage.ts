@@ -135,6 +135,7 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   signup: 'регистрация',
   login: 'вход',
   logout: 'выход',
+  account_prompt: 'предложили аккаунт',
 };
 
 export function eventLine(e: LogEvent): string {

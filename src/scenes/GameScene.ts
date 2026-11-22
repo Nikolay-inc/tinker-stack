@@ -2,6 +2,10 @@
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
+import { Account } from '../cloud/account';
+import { markAccountAsked, shouldAskForAccount } from '../cloud/prompt';
+import { SaveService } from '../save/SaveService';
+import { openAuthDialog } from '../ui/AuthDialog';
 import {
   apply,
   canPick,
@@ -1242,6 +1246,20 @@ export class GameScene extends Phaser.Scene {
     );
     c.add(new Button(this, W / 2 - 150, y0 + 745, { w: 250, h: 100, icon: 'restart', onClick: () => this.restartLevel() }));
     c.add(new Button(this, W / 2 + 150, y0 + 745, { w: 250, h: 100, icon: 'menu', onClick: () => this.goMenu() }));
+    // Первая победа гостя: один раз предлагаем войти или зарегистрироваться, чтобы прогресс не потерялся.
+    if (shouldAskForAccount(SaveService.load(), { signedIn: Account.user !== null, configured: Account.configured })) {
+      this.time.delayedCall(1400, () => {
+        if (!this.scene.isActive() || Account.user) return;
+        markAccountAsked();
+        openAuthDialog('register', {
+          intro: {
+            title: 'Сохрани прогресс',
+            text: 'Первый заказ готов! Зарегистрируйся или войди — прогресс сохранится в облаке, и можно будет играть на любом устройстве.',
+          },
+          later: true,
+        });
+      });
+    }
   }
 
   /** «Почти!» — тупик или кончились ходы. Попытка ещё не проиграна: можно отменить ход или взять +5. */

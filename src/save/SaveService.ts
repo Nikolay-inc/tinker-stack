@@ -25,6 +25,8 @@ export interface Profile {
   playerId: string;
   createdAt: string;
   hintsUsed: number;
+  /** Окно «войди или зарегистрируйся» после первой победы уже показывали. */
+  accountAsked: boolean;
 }
 
 export type EventType =
@@ -40,7 +42,8 @@ export type EventType =
   | 'level_skipped'
   | 'signup'
   | 'login'
-  | 'logout';
+  | 'logout'
+  | 'account_prompt';
 
 export interface LogEvent {
   /** Время события, ISO. */
@@ -127,7 +130,7 @@ export function newPlayerId(): string {
   return `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`;
 }
 
-export const defaultProfile = (): Profile => ({ playerId: newPlayerId(), createdAt: new Date().toISOString(), hintsUsed: 0 });
+export const defaultProfile = (): Profile => ({ playerId: newPlayerId(), createdAt: new Date().toISOString(), hintsUsed: 0, accountAsked: false });
 
 export const emptySave = (): SaveData => ({ version: SAVE_VERSION, profile: defaultProfile(), progress: defaultProgress(), log: [] });
 
@@ -159,6 +162,7 @@ function normalizeProfile(raw: unknown): Profile {
   if (typeof raw.playerId === 'string' && raw.playerId.length >= 8) p.playerId = raw.playerId;
   if (typeof raw.createdAt === 'string') p.createdAt = raw.createdAt;
   if (typeof raw.hintsUsed === 'number' && raw.hintsUsed >= 0) p.hintsUsed = Math.floor(raw.hintsUsed);
+  if (typeof raw.accountAsked === 'boolean') p.accountAsked = raw.accountAsked;
   return p;
 }
 

@@ -46,6 +46,7 @@ export function mergeSaves(local: SaveData, cloud: CloudPayload | null): SaveDat
     playerId: c.playerId || l.playerId,
     createdAt: c.createdAt < l.createdAt ? c.createdAt : l.createdAt,
     hintsUsed: Math.max(l.hintsUsed, c.hintsUsed),
+    accountAsked: l.accountAsked || c.accountAsked,
   };
   return { ...local, profile, progress };
 }
