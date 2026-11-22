@@ -1,0 +1,14 @@
+{
+  "name": "Два заказа",
+  "moves": null,
+  "stars": null,
+  "tutorial": null,
+  "magnet": false,
+  "order": { "r2": 1, "b2": 1 },
+  "shelves": [
+    ["b1","b1","r1","r1"],
+    ["y1","b1","b1","y1"],
+    ["r1","r1","y1","y1"],
+    []
+  ]
+}

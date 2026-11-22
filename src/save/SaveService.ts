@@ -1,0 +1,227 @@
+// SaveService — единая точка сохранения: load/save, версия формата, playerId.
+// Сейчас данные лежат в localStorage; для облака достаточно подменить бэкенд (setBackend)
+// на реализацию с тем же интерфейсом — остальной код игры не меняется.
+
+export const SAVE_VERSION = 1;
+export const SAVE_KEY = 'tinker-stack.save';
+export const MAX_LOG = 2000;
+
+export interface Progress {
+  /** Номер максимального открытого уровня. */
+  unlocked: number;
+  /** Лучшие звёзды по уровням. */
+  stars: Record<number, number>;
+  /** Сколько раз начинали каждый уровень. */
+  attempts: Record<number, number>;
+  /** Поражений подряд на уровне (сбрасывается победой). */
+  lossStreak: Record<number, number>;
+  /** Пропущенные уровни. */
+  skipped: Record<number, boolean>;
+  muted: boolean;
+}
+
+/** Профиль: постоянный случайный UUID — по нему потом привяжется облачный аккаунт. */
+export interface Profile {
+  playerId: string;
+  createdAt: string;
+  hintsUsed: number;
+}
+
+export type EventType =
+  | 'session'
+  | 'start'
+  | 'win'
+  | 'lose'
+  | 'abandon'
+  | 'hint_used'
+  | 'magnet_used'
+  | 'extra_moves'
+  | 'auto_ease'
+  | 'level_skipped';
+
+export interface LogEvent {
+  /** Время события, ISO. */
+  t: string;
+  ev: EventType;
+  level?: number;
+  attempt?: number;
+  /** Длительность попытки, мс. */
+  ms?: number;
+  moves?: number;
+  /** Лимит ходов на момент события. */
+  limit?: number;
+  stars?: number;
+  undos?: number;
+  /** Причина поражения: кончились ходы или ходов нет. */
+  reason?: 'moves' | 'stuck';
+  /** Серия поражений подряд. */
+  streak?: number;
+  /** Что добавило облегчение: 'shelf' — пустая полка, 'moves' — +3 хода. */
+  ease?: 'shelf' | 'moves';
+  added?: number;
+}
+
+export interface SaveData {
+  version: number;
+  profile: Profile;
+  progress: Progress;
+  log: LogEvent[];
+}
+
+/** Хранилище «ключ → строка». */
+export interface SaveBackend {
+  read(key: string): string | null;
+  write(key: string, value: string): void;
+  remove(key: string): void;
+}
+
+/** localStorage; если он недоступен или бросает (приватный режим, квота) — игра работает без сохранения. */
+export const localStorageBackend: SaveBackend = {
+  read(key) {
+    try {
+      return globalThis.localStorage?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+  },
+  write(key, value) {
+    try {
+      globalThis.localStorage?.setItem(key, value);
+    } catch {
+      /* хранилище недоступно — продолжаем в памяти */
+    }
+  },
+  remove(key) {
+    try {
+      globalThis.localStorage?.removeItem(key);
+    } catch {
+      /* ничего */
+    }
+  },
+};
+
+/** Хранилище в памяти — для тестов. */
+export function memoryBackend(initial: Record<string, string> = {}): SaveBackend & { dump(): Record<string, string> } {
+  const mem = new Map(Object.entries(initial));
+  return {
+    read: (k) => mem.get(k) ?? null,
+    write: (k, v) => void mem.set(k, v),
+    remove: (k) => void mem.delete(k),
+    dump: () => Object.fromEntries(mem),
+  };
+}
+
+export const defaultProgress = (): Progress => ({ unlocked: 1, stars: {}, attempts: {}, lossStreak: {}, skipped: {}, muted: false });
+
+/** Случайный UUID v4 (crypto.randomUUID, если есть). */
+export function newPlayerId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch {
+    /* нет crypto — ниже запасной вариант */
+  }
+  const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  return `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`;
+}
+
+export const defaultProfile = (): Profile => ({ playerId: newPlayerId(), createdAt: new Date().toISOString(), hintsUsed: 0 });
+
+export const emptySave = (): SaveData => ({ version: SAVE_VERSION, profile: defaultProfile(), progress: defaultProgress(), log: [] });
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function parse(raw: string | null): unknown {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeProgress(raw: unknown): Progress {
+  const p = defaultProgress();
+  if (!isObj(raw)) return p;
+  if (typeof raw.unlocked === 'number' && raw.unlocked >= 1) p.unlocked = Math.floor(raw.unlocked);
+  for (const key of ['stars', 'attempts', 'lossStreak', 'skipped'] as const) {
+    if (isObj(raw[key])) (p as unknown as Record<string, unknown>)[key] = { ...(raw[key] as object) };
+  }
+  if (typeof raw.muted === 'boolean') p.muted = raw.muted;
+  return p;
+}
+
+function normalizeProfile(raw: unknown): Profile {
+  const p = defaultProfile();
+  if (!isObj(raw)) return p;
+  if (typeof raw.playerId === 'string' && raw.playerId.length >= 8) p.playerId = raw.playerId;
+  if (typeof raw.createdAt === 'string') p.createdAt = raw.createdAt;
+  if (typeof raw.hintsUsed === 'number' && raw.hintsUsed >= 0) p.hintsUsed = Math.floor(raw.hintsUsed);
+  return p;
+}
+
+function normalizeLog(raw: unknown): LogEvent[] {
+  return Array.isArray(raw) ? raw.filter((e): e is LogEvent => isObj(e) && typeof e.ev === 'string').slice(-MAX_LOG) : [];
+}
+
+/**
+ * Приводит сырые данные к текущей версии. Сейчас версия одна (v1); при изменении формата —
+ * поднять SAVE_VERSION и добавить шаг миграции здесь (v1 → v2 → …), не теряя playerId.
+ */
+export function migrate(raw: unknown): SaveData {
+  if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();
+  return {
+    version: SAVE_VERSION,
+    profile: normalizeProfile(raw.profile),
+    progress: normalizeProgress(raw.progress),
+    log: normalizeLog(raw.log),
+  };
+}
+
+class SaveServiceImpl {
+  private backend: SaveBackend = localStorageBackend;
+  private cache: SaveData | null = null;
+
+  /** Подменить хранилище (облако, тесты). Сбрасывает кэш. */
+  setBackend(backend: SaveBackend) {
+    this.backend = backend;
+    this.cache = null;
+  }
+
+  /** Загружает сохранение (из кэша, если уже загружено). Новому игроку сразу создаёт и сохраняет playerId. */
+  load(): SaveData {
+    if (this.cache) return this.cache;
+    const raw = parse(this.backend.read(SAVE_KEY));
+    const data = migrate(raw);
+    if (!isObj(raw) || raw.version !== SAVE_VERSION) this.write(data);
+    this.cache = data;
+    return data;
+  }
+
+  save(data: SaveData) {
+    const d = { ...data, version: SAVE_VERSION, log: data.log.slice(-MAX_LOG) };
+    this.cache = d;
+    this.write(d);
+  }
+
+  /** Изменить сохранение функцией и записать. */
+  update(fn: (data: SaveData) => void): SaveData {
+    const d: SaveData = JSON.parse(JSON.stringify(this.load()));
+    fn(d);
+    this.save(d);
+    return d;
+  }
+
+  /** Стереть прогресс и статистику. playerId сохраняется — это тот же игрок. */
+  reset() {
+    const playerId = this.load().profile.playerId;
+    const fresh = emptySave();
+    fresh.profile.playerId = playerId;
+    this.save(fresh);
+  }
+
+  private write(d: SaveData) {
+    this.backend.write(SAVE_KEY, JSON.stringify(d));
+  }
+}
+
+export const SaveService = new SaveServiceImpl();

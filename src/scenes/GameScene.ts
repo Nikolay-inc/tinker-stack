@@ -1,0 +1,1137 @@
+// Экран уровня: полки, заказ, ходы, анимации, подсказка, магнит, экраны «Готово!» и «Почти!».
+
+import Phaser from 'phaser';
+import { sfx } from '../audio';
+import {
+  apply,
+  canPick,
+  initialState,
+  isDeadEnd,
+  isWon,
+  magnetCount,
+  magnetTargets,
+  moveCount,
+  orderProgress,
+  outOfMoves,
+  starsFor,
+  topGroup,
+} from '../core/game';
+import { colorOf, rankOf } from '../core/pieces';
+import { hint, solvableFrom } from '../core/solver';
+import type { Action, Effects, Level, State } from '../core/types';
+import { LEVELS } from '../levels/index';
+import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt } from '../storage';
+import { addBackground, Button, drawShelf, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
+import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, slotY, type BoardLayout } from '../ui/layout';
+import { C, FONT, H, PIECE_COLORS, W } from '../ui/theme';
+
+/** Сколько ходов добавляет «+5 ходов» на экране «Почти!». */
+const EXTRA_MOVES = 5;
+/** Незаметное облегчение с лимитом: +3 хода. */
+const EASE_MOVES = 3;
+/** После скольких поражений подряд — облегчение и «Пропустить уровень». */
+const EASE_AFTER = 2;
+const SKIP_AFTER = 4;
+
+type Img = Phaser.GameObjects.Image;
+
+interface OrderSlot {
+  x: number;
+  y: number;
+  box: Phaser.GameObjects.Container;
+  count: Phaser.GameObjects.Text;
+  check: Phaser.GameObjects.Graphics;
+}
+
+export class GameScene extends Phaser.Scene {
+  private levelIndex = 0;
+  private level!: Level;
+  private state!: State;
+  private history: State[] = [];
+  /** Текущий лимит ходов (с облегчением и «+5»); null — без лимита. */
+  private limit: number | null = null;
+  /** Лимит для звёзд: с облегчением, но без «+5 ходов». */
+  private starLimit: number | null = null;
+  private extraUsed = false;
+  private ease: 'shelf' | 'moves' | null = null;
+  private undos = 0;
+  private attempt = 0;
+  private startTime = 0;
+  private ended = false;
+  private busy = false;
+  private selected: number | null = null;
+  private magnetArmed = false;
+
+  private layout!: BoardLayout;
+  private pieceScale = 1;
+  private pieces: Img[][] = [];
+  private shelfG: Phaser.GameObjects.Graphics[] = [];
+  private hlG: Phaser.GameObjects.Graphics[] = [];
+  private orderSlots: OrderSlot[] = [];
+  private movesText!: Phaser.GameObjects.Text;
+  private movesLabel!: Phaser.GameObjects.Text;
+  private movesBadge!: Phaser.GameObjects.Container;
+  private undoBtn!: Button;
+  private hintBtn!: Button;
+  private magnetBtn?: Button;
+  private hand!: Img;
+  private handToken = 0;
+  private toast?: Phaser.GameObjects.Text;
+  private overlay?: Phaser.GameObjects.Container;
+  private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private dust!: Phaser.GameObjects.Particles.ParticleEmitter;
+
+  constructor() {
+    super('Game');
+  }
+
+  init(data: { levelIndex?: number }) {
+    this.levelIndex = Phaser.Math.Clamp(data.levelIndex ?? 0, 0, LEVELS.length - 1);
+  }
+
+  create() {
+    this.level = LEVELS[this.levelIndex];
+    const streak = lossStreak(this.level.id);
+    this.ease = streak >= EASE_AFTER ? (this.level.moves === null ? 'shelf' : 'moves') : null;
+    this.state = initialState(this.level, { extraShelves: this.ease === 'shelf' ? 1 : 0 });
+    this.limit = this.level.moves === null ? null : this.level.moves + (this.ease === 'moves' ? EASE_MOVES : 0);
+    this.starLimit = this.limit;
+    this.history = [];
+    this.extraUsed = false;
+    this.undos = 0;
+    this.ended = false;
+    this.busy = false;
+    this.selected = null;
+    this.magnetArmed = false;
+    this.overlay = undefined;
+    this.toast = undefined;
+    this.attempt = startAttempt(this.level.id);
+    this.startTime = Date.now();
+    if (this.ease) logEvent({ ev: 'auto_ease', level: this.level.id, attempt: this.attempt, ease: this.ease, added: this.ease === 'moves' ? EASE_MOVES : 1, streak });
+
+    addBackground(this);
+    this.cameras.main.fadeIn(220, 34, 21, 13);
+    this.buildHud();
+    this.buildOrder();
+    this.buildBoard();
+    this.buildButtons();
+
+    this.sparks = this.add.particles(0, 0, 'spark', {
+      speed: { min: 260, max: 720 },
+      lifespan: { min: 380, max: 750 },
+      scale: { start: 1.6, end: 0 },
+      rotate: { min: 0, max: 360 },
+      gravityY: 900,
+      emitting: false,
+    });
+    this.sparks.setDepth(60);
+    this.dust = this.add.particles(0, 0, 'dot', {
+      speed: { min: 40, max: 160 },
+      angle: { min: 200, max: 340 },
+      lifespan: 380,
+      scale: { start: 0.9, end: 0 },
+      alpha: { start: 0.55, end: 0 },
+      tint: 0xd8b48a,
+      emitting: false,
+    });
+    this.dust.setDepth(25);
+
+    this.hand = this.add.image(0, 0, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setDepth(90).setVisible(false).setScale(0.8);
+
+    this.events.once('shutdown', () => {
+      if (!this.ended) logEvent({ ev: 'abandon', level: this.level.id, attempt: this.attempt, ms: Date.now() - this.startTime, moves: this.state.moves, undos: this.undos });
+      this.tweens.killAll();
+    });
+
+    this.refreshHud();
+    // Новый ход можно делать сразу, рука появляется чуть позже — после появления сцены.
+    this.time.delayedCall(450, () => this.tutorialStep());
+    if (streak >= EASE_AFTER) this.hintBtn.pulse(true);
+  }
+
+  // -------------------------------------------------------------------------
+  // Построение экрана
+
+  private buildHud() {
+    new Button(this, 90, HUD_Y, { w: 120, h: 120, icon: 'menu', onClick: () => this.goMenu() });
+    new Button(this, W - 90, HUD_Y, { w: 120, h: 120, icon: 'restart', onClick: () => this.restartLevel() });
+    text(this, W / 2, HUD_Y - 22, `Уровень ${this.level.id}`, 58);
+    text(this, W / 2, HUD_Y + 36, this.level.name, 34, C.textDim, false);
+
+    // Счётчик ходов — латунный жетон справа от бланка заказа.
+    const c = this.add.container(900, ORDER_Y);
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.3);
+    g.fillCircle(4, 10, 100);
+    g.fillStyle(C.brassDark, 1);
+    g.fillCircle(0, 6, 100);
+    g.fillStyle(C.brass, 1);
+    g.fillCircle(0, 0, 98);
+    g.lineStyle(6, 0xfff0c0, 0.35);
+    g.strokeCircle(0, 0, 80);
+    this.movesText = this.add.text(0, -14, '', { fontFamily: FONT, fontSize: '84px', color: '#3a1d05', fontStyle: 'bold' }).setOrigin(0.5);
+    this.movesLabel = this.add.text(0, 50, '', { fontFamily: FONT, fontSize: '30px', color: '#5a3410', fontStyle: 'bold' }).setOrigin(0.5);
+    c.add([g, this.movesText, this.movesLabel]);
+    this.movesBadge = c;
+  }
+
+  private buildOrder() {
+    const items = this.level.order;
+    const w = 640;
+    const h = 250;
+    const cx = 410;
+    const ticket = this.add.container(cx, ORDER_Y).setAngle(-1.2);
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.3);
+    g.fillRoundedRect(-w / 2 + 6, -h / 2 + 12, w, h, 14);
+    g.fillStyle(C.paper, 1);
+    g.fillRoundedRect(-w / 2, -h / 2, w, h, 14);
+    g.lineStyle(4, C.paperEdge, 1);
+    g.strokeRoundedRect(-w / 2 + 12, -h / 2 + 12, w - 24, h - 24, 8);
+    // Линейки бланка.
+    g.lineStyle(2, 0xc9ae80, 0.5);
+    for (let y = -h / 2 + 70; y < h / 2 - 20; y += 44) g.lineBetween(-w / 2 + 30, y, w / 2 - 30, y);
+    // Кнопка-гвоздик.
+    g.fillStyle(0x000000, 0.35);
+    g.fillCircle(3, -h / 2 + 6, 15);
+    g.fillStyle(C.bad, 1);
+    g.fillCircle(0, -h / 2 + 2, 14);
+    g.fillStyle(0xffffff, 0.5);
+    g.fillCircle(-4, -h / 2 - 2, 5);
+    ticket.add(g);
+    ticket.add(this.add.text(-w / 2 + 34, -h / 2 + 22, 'ЗАКАЗ', { fontFamily: FONT, fontSize: '32px', color: C.ink, fontStyle: 'bold' }));
+    this.tweens.add({ targets: ticket, angle: 0.6, duration: 2600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+
+    const step = Math.min(190, (w - 80) / items.length);
+    this.orderSlots = items.map((o, i) => {
+      const lx = (i - (items.length - 1) / 2) * step;
+      const ly = 20;
+      const box = this.add.container(lx, ly);
+      const icon = this.add.image(0, -8, pieceKey(o.piece)).setScale(118 / PIECE_TEX);
+      const count = this.add.text(52, 44, '', { fontFamily: FONT, fontSize: '40px', color: C.ink, fontStyle: 'bold' }).setOrigin(0.5);
+      const check = this.add.graphics();
+      check.fillStyle(C.good, 1);
+      check.fillCircle(0, 0, 34);
+      check.lineStyle(9, 0xffffff, 1);
+      check.beginPath();
+      check.moveTo(-15, 0);
+      check.lineTo(-4, 12);
+      check.lineTo(17, -12);
+      check.strokePath();
+      check.setPosition(44, 34).setVisible(false);
+      box.add([icon, count, check]);
+      ticket.add(box);
+      // Позиция в координатах экрана (для полёта детали).
+      const m = ticket.getWorldTransformMatrix();
+      const p = m.transformPoint(lx, ly - 8);
+      return { x: p.x, y: p.y, box, count, check };
+    });
+    this.refreshOrder(false);
+  }
+
+  private buildBoard() {
+    const n = this.state.shelves.length;
+    this.layout = boardLayout(n);
+    this.pieceScale = this.layout.piece / PIECE_TEX;
+    this.shelfG = [];
+    this.hlG = [];
+    this.layout.shelves.forEach((box, i) => {
+      const g = this.add.graphics().setDepth(1);
+      drawShelf(g, 0, box.topY - box.baseY, 0, box.width);
+      g.setPosition(box.x, box.baseY);
+      this.shelfG.push(g);
+      const hl = this.add.graphics().setDepth(2);
+      hl.setPosition(box.x, box.baseY);
+      this.hlG.push(hl);
+      const zoneTop = box.topY - this.layout.lift - 10;
+      const zoneH = box.baseY + 40 - zoneTop;
+      const zone = this.add.zone(box.x, zoneTop + zoneH / 2, Math.max(box.width + 30, this.layout.piece * 1.5), zoneH).setInteractive({ useHandCursor: true });
+      zone.on('pointerdown', () => this.onShelfTap(i));
+    });
+    this.buildPieces();
+  }
+
+  private buildPieces(popShelves?: Set<number>) {
+    for (const col of this.pieces) for (const s of col) s.destroy();
+    this.pieces = this.state.shelves.map((shelf, i) =>
+      shelf.split('').map((p, k) => {
+        const box = this.layout.shelves[i];
+        const img = this.add.image(box.x, slotY(box, this.layout.pitch, k), pieceKey(p)).setScale(this.pieceScale).setDepth(10 + k);
+        if (popShelves?.has(i)) {
+          img.setScale(this.pieceScale * 0.6).setAlpha(0.3);
+          this.tweens.add({ targets: img, scale: this.pieceScale, alpha: 1, duration: 220, delay: k * 30, ease: 'Back.easeOut' });
+        }
+        return img;
+      }),
+    );
+  }
+
+  private buildButtons() {
+    const y = BUTTONS_Y;
+    const caption = (x: number, s: string) => text(this, x, y + 100, s, 32, C.textDim, false);
+    this.undoBtn = new Button(this, 200, y, { w: 230, h: 150, icon: 'undo', onClick: () => this.undo() });
+    caption(200, 'Отменить');
+    this.hintBtn = new Button(this, 540, y, { w: 230, h: 150, icon: 'bulb', primary: true, onClick: () => this.onHint() });
+    caption(540, 'Подсказка');
+    if (this.level.magnet) {
+      this.magnetBtn = new Button(this, 880, y, { w: 230, h: 150, icon: 'magnet', onClick: () => this.onMagnet() });
+      caption(880, 'Магнит');
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // HUD
+
+  private remaining(s: State = this.state): number | null {
+    return this.limit === null ? null : this.limit - s.moves;
+  }
+
+  private refreshHud() {
+    const rem = this.remaining();
+    if (rem === null) {
+      this.movesText.setText('∞').setFontSize(96);
+      this.movesLabel.setText('ходов');
+    } else {
+      this.movesText.setText(String(Math.max(0, rem))).setFontSize(84);
+      this.movesLabel.setText(plural(rem, 'ход', 'хода', 'ходов'));
+      this.movesText.setColor(rem <= 3 ? '#b3200f' : '#3a1d05');
+    }
+    this.undoBtn.setEnabled(this.history.length > 0);
+    if (this.magnetBtn) {
+      const can = !this.state.magnetUsed;
+      this.magnetBtn.setEnabled(can && magnetTargets(this.state).length > 0);
+      this.magnetBtn.setBadge(can ? '1' : null);
+    }
+  }
+
+  private bumpMoves() {
+    this.tweens.add({ targets: this.movesBadge, scale: 1.12, duration: 90, yoyo: true, ease: 'Quad.easeOut' });
+  }
+
+  private refreshOrder(animate: boolean, justDone?: number) {
+    this.level.order.forEach((_, i) => {
+      const slot = this.orderSlots[i];
+      const left = this.state.need[i];
+      slot.count.setText(left > 0 ? `×${left}` : '').setVisible(left > 0);
+      const wasDone = slot.check.visible;
+      slot.check.setVisible(left === 0);
+      slot.box.setAlpha(left === 0 ? 0.85 : 1);
+      if (animate && i === justDone) {
+        this.tweens.add({ targets: slot.box, scale: 1.3, duration: 130, yoyo: true, ease: 'Back.easeOut' });
+        if (left === 0 && !wasDone) {
+          slot.check.setScale(0);
+          this.tweens.add({ targets: slot.check, scale: 1, duration: 320, ease: 'Back.easeOut' });
+        }
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Ввод
+
+  private onShelfTap(i: number) {
+    if (this.busy || this.ended) return;
+    this.hideHand();
+    this.clearToast();
+    if (this.magnetArmed) {
+      if (magnetCount(this.state, i) > 0) {
+        this.setMagnetArmed(false);
+        this.doAction({ kind: 'magnet', shelf: i });
+      } else {
+        sfx.invalid();
+        this.shakeShelf(i);
+        this.tutorialStep();
+      }
+      return;
+    }
+    if (this.selected === null) {
+      if (!this.state.shelves[i]) {
+        sfx.tap();
+        this.tutorialStep();
+        return;
+      }
+      if (!canPick(this.state, i)) {
+        sfx.invalid();
+        this.shakeShelf(i);
+        this.tutorialStep();
+        return;
+      }
+      this.select(i);
+    } else if (this.selected === i) {
+      this.deselect(true);
+    } else if (moveCount(this.state, this.selected, i) > 0) {
+      const from = this.selected;
+      this.selected = null;
+      this.drawHighlights();
+      this.doAction({ kind: 'move', from, to: i });
+      return;
+    } else {
+      sfx.invalid();
+      this.shakeShelf(i, true);
+      this.deselect(false);
+    }
+    this.tutorialStep();
+  }
+
+  private select(i: number) {
+    this.selected = i;
+    sfx.pick();
+    const g = topGroup(this.state.shelves[i])!;
+    const col = this.pieces[i];
+    const box = this.layout.shelves[i];
+    for (let k = col.length - g.count; k < col.length; k++) {
+      const img = col[k];
+      this.tweens.killTweensOf(img);
+      const up = slotY(box, this.layout.pitch, k) - this.layout.lift;
+      img.setDepth(40 + k);
+      this.tweens.add({
+        targets: img,
+        y: up,
+        scaleX: this.pieceScale * 1.08,
+        scaleY: this.pieceScale * 1.08,
+        duration: 170,
+        delay: (col.length - 1 - k) * 25,
+        ease: 'Back.easeOut',
+        onComplete: () => {
+          // Лёгкое покачивание, пока группа в руке.
+          this.tweens.add({ targets: img, y: up - 10, duration: 480, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+        },
+      });
+    }
+    this.drawHighlights();
+  }
+
+  private deselect(withSound: boolean) {
+    const i = this.selected;
+    this.selected = null;
+    if (i === null) return;
+    if (withSound) sfx.drop();
+    const col = this.pieces[i];
+    const box = this.layout.shelves[i];
+    col.forEach((img, k) => {
+      this.tweens.killTweensOf(img);
+      this.tweens.add({
+        targets: img,
+        y: slotY(box, this.layout.pitch, k),
+        scaleX: this.pieceScale,
+        scaleY: this.pieceScale,
+        duration: 160,
+        ease: 'Bounce.easeOut',
+        onComplete: () => img.setDepth(10 + k),
+      });
+    });
+    this.drawHighlights();
+  }
+
+  /** Подсветка: выбранная полка, полки, куда можно положить, цели магнита. */
+  private drawHighlights() {
+    const targets = new Set<number>();
+    if (this.selected !== null) this.state.shelves.forEach((_, j) => moveCount(this.state, this.selected!, j) > 0 && targets.add(j));
+    const magnet = new Set(this.magnetArmed ? magnetTargets(this.state) : []);
+    this.layout.shelves.forEach((box, i) => {
+      const g = this.hlG[i];
+      g.clear();
+      this.tweens.killTweensOf(g);
+      g.setAlpha(1);
+      const h = box.baseY - box.topY;
+      const w = box.width;
+      let color: number | null = null;
+      let width = 8;
+      if (i === this.selected) color = C.select;
+      else if (targets.has(i)) {
+        color = 0xfff0c0;
+        width = 5;
+      } else if (magnet.has(i)) color = 0x7fd0ff;
+      if (color === null) return;
+      g.lineStyle(width, color, 0.95);
+      g.strokeRoundedRect(-w / 2 - 8, -h - 14, w + 16, h + 22, 18);
+      if (i !== this.selected) this.tweens.add({ targets: g, alpha: 0.35, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    });
+  }
+
+  private shakeShelf(i: number, red = false) {
+    const targets: Phaser.GameObjects.GameObject[] = [this.shelfG[i], this.hlG[i], ...this.pieces[i]];
+    const x0 = new Map(targets.map((t) => [t, (t as Img).x]));
+    this.tweens.add({
+      targets,
+      x: { getEnd: (t: Img) => x0.get(t)! + 14 },
+      duration: 45,
+      yoyo: true,
+      repeat: 2,
+      ease: 'Sine.easeInOut',
+      onComplete: () => targets.forEach((t) => ((t as Img).x = x0.get(t)!)),
+    });
+    if (red) for (const p of this.pieces[i]) {
+      p.setTint(0xff8a80);
+      this.time.delayedCall(260, () => p.active && p.clearTint());
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Действия и анимации
+
+  private doAction(a: Action) {
+    const r = apply(this.state, a);
+    if (!r) return;
+    this.history.push(this.state);
+    this.state = r.state;
+    this.busy = true;
+    this.hintBtn.pulse(false);
+    this.undoBtn.pulse(false);
+    this.undoBtn.setBadge(null);
+    if (a.kind === 'magnet') {
+      sfx.magnet();
+      logEvent({ ev: 'magnet_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
+      this.magnetBtn && this.tweens.add({ targets: this.magnetBtn, angle: { from: -18, to: 0 }, duration: 420, ease: 'Elastic.easeOut' });
+    } else this.bumpMoves();
+    this.refreshHud();
+    this.animateMove(r.fx, a.kind === 'magnet', () => {
+      if (r.fx.merge) this.animateMerge(r.fx, () => this.afterAction());
+      else this.afterAction();
+    });
+  }
+
+  /** Перелёт деталей по дуге с поворотом, приземление с приплющиванием и пылью. */
+  private animateMove(fx: Effects, magnet: boolean, done: () => void) {
+    const { pitch } = this.layout;
+    let last = 0;
+    const landed = new Set<number>();
+    fx.moved.forEach((m, j) => {
+      const img = this.pieces[m.from].pop()!;
+      this.pieces[m.to][m.toIndex] = img;
+      this.tweens.killTweensOf(img);
+      const from = { x: img.x, y: img.y };
+      const toBox = this.layout.shelves[m.to];
+      const to = { x: toBox.x, y: slotY(toBox, pitch, m.toIndex) };
+      const dx = to.x - from.x;
+      const peak = Math.min(from.y, to.y) - 120 - Math.abs(dx) * 0.12;
+      const ctrl = { x: from.x + dx / 2, y: peak };
+      const dist = Math.hypot(dx, to.y - from.y);
+      const duration = Math.min(460, 230 + dist * 0.12) + (magnet ? 80 : 0);
+      const delay = j * (magnet ? 70 : 55);
+      const spin = Math.sign(dx || 1) * (magnet ? 1.2 : 0.35);
+      img.setDepth(50 + j);
+      last = Math.max(last, delay + duration);
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        duration,
+        delay,
+        ease: 'Sine.easeInOut',
+        onUpdate: (tw) => {
+          const t = tw.getValue() ?? 0;
+          const u = 1 - t;
+          img.x = u * u * from.x + 2 * u * t * ctrl.x + t * t * to.x;
+          img.y = u * u * from.y + 2 * u * t * ctrl.y + t * t * to.y;
+          img.rotation = Math.sin(t * Math.PI) * spin;
+          const stretch = 1 + Math.sin(t * Math.PI) * 0.12;
+          img.setScale(this.pieceScale / Math.sqrt(stretch), this.pieceScale * stretch);
+        },
+        onComplete: () => {
+          img.rotation = 0;
+          img.setDepth(10 + m.toIndex);
+          img.setScale(this.pieceScale * 1.22, this.pieceScale * 0.78);
+          this.tweens.add({ targets: img, scaleX: this.pieceScale, scaleY: this.pieceScale, duration: 240, ease: 'Back.easeOut' });
+          sfx.place(j);
+          this.dust.explode(5, to.x, to.y + this.layout.piece * 0.42);
+          if (!landed.has(m.to)) {
+            landed.add(m.to);
+            this.wobbleShelf(m.to);
+          }
+          // Детали ниже чуть пружинят от удара.
+          this.pieces[m.to].slice(0, m.toIndex).forEach((p, k) => {
+            if (fx.moved.some((mm) => mm.to === m.to && mm.toIndex === k)) return;
+            this.tweens.add({ targets: p, y: slotY(toBox, pitch, k) + 5, duration: 60, yoyo: true, ease: 'Quad.easeOut' });
+          });
+        },
+      });
+    });
+    this.time.delayedCall(last + 40, done);
+  }
+
+  private wobbleShelf(i: number) {
+    const g = this.shelfG[i];
+    this.tweens.add({ targets: g, scaleY: 0.97, scaleX: 1.02, duration: 70, yoyo: true, ease: 'Quad.easeOut' });
+  }
+
+  /** Слияние: дрожь, схлопывание в центр, вспышка, искры, тряска; новая деталь выпрыгивает. */
+  private animateMerge(fx: Effects, done: () => void) {
+    const m = fx.merge!;
+    const box = this.layout.shelves[m.shelf];
+    const { pitch } = this.layout;
+    const col = this.pieces[m.shelf];
+    const four = col.splice(col.length - 4, 4);
+    const cx = box.x;
+    const cy = slotY(box, pitch, col.length + 1.5);
+    const rank = rankOf(m.result);
+    const tint = PIECE_COLORS[colorOf(m.result)].hex;
+
+    // 1. Предвкушение: детали дрожат и светлеют.
+    four.forEach((img, k) => {
+      this.tweens.add({ targets: img, x: box.x + (k % 2 ? 6 : -6), duration: 35, yoyo: true, repeat: 2 });
+      img.setTintFill(0xffffff);
+      this.time.delayedCall(60, () => img.active && img.clearTint());
+      this.time.delayedCall(120, () => img.active && img.setTintFill(0xfff4dc));
+    });
+    // 2. Схлопывание.
+    this.time.delayedCall(170, () => {
+      four.forEach((img, k) => {
+        img.clearTint();
+        this.tweens.add({
+          targets: img,
+          x: cx,
+          y: cy,
+          rotation: (k % 2 ? 1 : -1) * 1.4,
+          scale: this.pieceScale * 0.55,
+          duration: 190,
+          ease: 'Back.easeIn',
+        });
+      });
+    });
+    // 3. Вспышка и новая деталь.
+    this.time.delayedCall(370, () => {
+      four.forEach((img) => img.destroy());
+      sfx.merge(rank);
+      const glow = this.add.image(cx, cy, 'glow').setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setDepth(55).setScale(0.4);
+      this.tweens.add({ targets: glow, scale: rank === 3 ? 6 : 4.2, alpha: 0, duration: 520, ease: 'Cubic.easeOut', onComplete: () => glow.destroy() });
+      const ring = this.add.graphics().setDepth(56).setPosition(cx, cy);
+      const ringR = { r: 20 };
+      this.tweens.add({
+        targets: ringR,
+        r: this.layout.piece * (rank === 3 ? 1.8 : 1.3),
+        duration: 380,
+        ease: 'Cubic.easeOut',
+        onUpdate: (tw) => {
+          ring.clear();
+          ring.lineStyle(10 * (1 - tw.progress) + 2, 0xffffff, 1 - tw.progress);
+          ring.strokeCircle(0, 0, ringR.r);
+        },
+        onComplete: () => ring.destroy(),
+      });
+      this.sparks.setParticleTint(tint);
+      this.sparks.explode(rank === 3 ? 26 : 16, cx, cy);
+      this.sparks.setParticleTint(0xffffff);
+      this.sparks.explode(rank === 3 ? 12 : 6, cx, cy);
+      this.cameras.main.shake(rank === 3 ? 220 : 120, rank === 3 ? 0.008 : 0.004);
+      if (rank === 3) this.cameras.main.zoomTo(1.025, 90, 'Quad.easeOut', false, (_c, p) => p === 1 && this.cameras.main.zoomTo(1, 220));
+
+      const img = this.add.image(cx, cy, pieceKey(m.result)).setScale(0).setDepth(58);
+      this.tweens.add({
+        targets: img,
+        scale: this.pieceScale * 1.4,
+        rotation: { from: -0.6, to: 0 },
+        duration: 220,
+        ease: 'Back.easeOut',
+        onComplete: () => this.tweens.add({ targets: img, scale: this.pieceScale, duration: 140, ease: 'Quad.easeOut' }),
+      });
+
+      if (fx.delivered) {
+        // Деталь из заказа улетает в бланк; ход можно делать, пока она летит.
+        this.time.delayedCall(330, () => {
+          this.flyToOrder(img, fx.delivered!.orderIndex, () => {
+            if (isWon(this.state)) this.win();
+          });
+          if (!isWon(this.state)) done();
+        });
+      } else {
+        const k = col.length;
+        col.push(img);
+        this.time.delayedCall(380, () => {
+          this.tweens.add({
+            targets: img,
+            y: slotY(box, pitch, k),
+            duration: 260,
+            ease: 'Bounce.easeOut',
+            onComplete: () => {
+              img.setDepth(10 + k);
+              done();
+            },
+          });
+        });
+      }
+    });
+  }
+
+  private flyToOrder(img: Img, orderIndex: number, done: () => void) {
+    const slot = this.orderSlots[orderIndex];
+    const from = { x: img.x, y: img.y };
+    const ctrl = { x: (from.x + slot.x) / 2 + (slot.x > from.x ? -160 : 160), y: Math.min(from.y, slot.y) - 220 };
+    const endScale = 118 / PIECE_TEX;
+    const startScale = img.scale;
+    const trail = this.add.particles(0, 0, 'spark', {
+      follow: img,
+      lifespan: 360,
+      scale: { start: 0.9, end: 0 },
+      alpha: { start: 0.9, end: 0 },
+      tint: [0xffffff, PIECE_COLORS[colorOf(this.level.order[orderIndex].piece)].hex],
+      frequency: 22,
+      blendMode: Phaser.BlendModes.ADD,
+    });
+    trail.setDepth(61);
+    img.setDepth(62);
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: 620,
+      ease: 'Cubic.easeIn',
+      onUpdate: (tw) => {
+        const t = tw.getValue() ?? 0;
+        const u = 1 - t;
+        img.x = u * u * from.x + 2 * u * t * ctrl.x + t * t * slot.x;
+        img.y = u * u * from.y + 2 * u * t * ctrl.y + t * t * slot.y;
+        img.rotation = t * Math.PI * 2;
+        img.setScale(startScale + (endScale - startScale) * t);
+      },
+      onComplete: () => {
+        img.destroy();
+        trail.stop();
+        this.time.delayedCall(400, () => trail.destroy());
+        sfx.deliver();
+        this.sparks.setParticleTint(C.star);
+        this.sparks.explode(14, slot.x, slot.y);
+        this.refreshOrder(true, orderIndex);
+        done();
+      },
+    });
+  }
+
+  private afterAction() {
+    this.busy = false;
+    this.refreshHud();
+    if (isWon(this.state)) return; // победу покажет полёт в заказ
+    if (outOfMoves(this.state, this.limit)) this.showAlmost('moves');
+    else if (isDeadEnd(this.state)) this.showAlmost('stuck');
+    else this.tutorialStep();
+  }
+
+  private undo() {
+    if (this.busy || this.ended || !this.history.length) return;
+    this.closeOverlay();
+    this.hideHand();
+    this.clearToast();
+    const prev = this.state;
+    this.state = this.history.pop()!;
+    this.undos++;
+    this.selected = null;
+    this.setMagnetArmed(false);
+    sfx.undo();
+    const changed = new Set<number>();
+    this.state.shelves.forEach((s, i) => s !== prev.shelves[i] && changed.add(i));
+    this.buildPieces(changed);
+    this.drawHighlights();
+    this.refreshOrder(false);
+    this.refreshHud();
+    this.undoBtn.setBadge(null);
+    this.undoBtn.pulse(false);
+    this.bumpMoves();
+    this.tutorialStep();
+  }
+
+  private restartLevel() {
+    if (this.busy && !this.ended) return;
+    sfx.tap();
+    this.scene.restart({ levelIndex: this.levelIndex });
+  }
+
+  private goMenu() {
+    sfx.tap();
+    this.scene.start('Menu');
+  }
+
+  // -------------------------------------------------------------------------
+  // Магнит и подсказка
+
+  private onMagnet() {
+    if (this.busy || this.ended || this.state.magnetUsed) return;
+    this.hideHand();
+    if (this.selected !== null) this.deselect(false);
+    this.setMagnetArmed(!this.magnetArmed);
+    sfx.tap();
+    this.tutorialStep();
+  }
+
+  private setMagnetArmed(v: boolean) {
+    this.magnetArmed = v;
+    this.magnetBtn?.pulse(v);
+    this.drawHighlights();
+  }
+
+  private onHint() {
+    if (this.busy || this.ended) return;
+    this.hintBtn.pulse(false);
+    this.clearToast();
+    sfx.hint();
+    logEvent({ ev: 'hint_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
+    if (this.selected !== null) this.deselect(false);
+    const h = hint(this.state, this.remaining());
+    if (h.kind === 'action') {
+      this.showActionHand(h.action, 3);
+      return;
+    }
+    // Из текущего положения не успеть — ищем ближайшее решаемое состояние в истории.
+    for (let k = 1; k <= this.history.length; k++) {
+      const s = this.history[this.history.length - k];
+      if (solvableFrom(s, this.remaining(s))) {
+        this.showToast(k === 1 ? 'Отмени последний ход' : `Отмени ${k} ${plural(k, 'ход', 'хода', 'ходов')}`);
+        this.undoBtn.setBadge(String(k)).pulse(true);
+        this.pointHand([{ x: this.undoBtn.x, y: this.undoBtn.y }], 3);
+        return;
+      }
+    }
+    this.showToast('Попробуй заново');
+  }
+
+  /** Обучение: на уровне 1 рука показывает каждый ход, на уровне 6 — магнит. */
+  private tutorialStep() {
+    if (this.ended || this.busy) return;
+    if (this.level.tutorial === 'moves' && !this.magnetArmed) {
+      const h = hint(this.state, this.remaining());
+      if (h.kind === 'action' && h.action.kind === 'move') {
+        if (this.selected === h.action.from) this.pointHand([this.shelfPoint(h.action.to)], -1);
+        else if (this.selected === null) this.showActionHand(h.action, -1);
+      }
+    } else if (this.level.tutorial === 'magnet' && !this.state.magnetUsed && this.magnetBtn) {
+      const targets = magnetTargets(this.state).sort((a, b) => magnetCount(this.state, b) - magnetCount(this.state, a));
+      if (!targets.length) return;
+      if (this.magnetArmed) this.pointHand([this.shelfPoint(targets[0])], -1);
+      else if (this.selected === null) this.pointHand([{ x: this.magnetBtn.x, y: this.magnetBtn.y }], -1);
+    }
+  }
+
+  private shelfPoint(i: number) {
+    const box = this.layout.shelves[i];
+    const n = this.state.shelves[i].length;
+    return { x: box.x, y: slotY(box, this.layout.pitch, Math.max(0, n - 1)) };
+  }
+
+  private showActionHand(a: Action, loops: number) {
+    if (a.kind === 'move') {
+      this.pointHand([this.shelfPoint(a.from), this.shelfPoint(a.to)], loops);
+      this.flashShelf(a.from);
+      this.flashShelf(a.to);
+    } else if (this.magnetBtn) {
+      this.pointHand([{ x: this.magnetBtn.x, y: this.magnetBtn.y }, this.shelfPoint(a.shelf)], loops);
+      this.flashShelf(a.shelf);
+    }
+  }
+
+  private flashShelf(i: number) {
+    for (const p of this.pieces[i]) {
+      this.tweens.add({ targets: p, alpha: 0.55, duration: 180, yoyo: true, repeat: 2 });
+    }
+  }
+
+  /** Рука по очереди «нажимает» на точки. loops = −1 — бесконечно (обучение). */
+  private pointHand(points: { x: number; y: number }[], loops: number) {
+    const token = ++this.handToken;
+    this.tweens.killTweensOf(this.hand);
+    // У нижних кнопок рука переворачивается и показывает сверху, чтобы не уходить за край экрана.
+    const aim = (p: { y: number }) => {
+      const flip = p.y > H - 320;
+      this.hand.setFlipY(flip).setOrigin(HAND_TIP.x, flip ? 1 - HAND_TIP.y : HAND_TIP.y);
+      return flip ? -20 : 20;
+    };
+    this.hand.setVisible(true).setAlpha(0).setScale(0.8);
+    const o0 = aim(points[0]);
+    this.hand.setPosition(points[0].x + 60, points[0].y + o0 * 4.5);
+    let i = 0;
+    let left = loops * points.length;
+    const next = () => {
+      if (token !== this.handToken) return;
+      if (loops >= 0 && left-- <= 0) {
+        this.tweens.add({ targets: this.hand, alpha: 0, duration: 200, onComplete: () => token === this.handToken && this.hand.setVisible(false) });
+        return;
+      }
+      const p = points[i % points.length];
+      i++;
+      const offset = aim(p);
+      this.tweens.add({
+        targets: this.hand,
+        x: p.x + Math.abs(offset),
+        y: p.y + offset,
+        alpha: 1,
+        duration: 420,
+        ease: 'Sine.easeInOut',
+        onComplete: () => {
+          if (token !== this.handToken) return;
+          this.tweens.add({
+            targets: this.hand,
+            scale: 0.68,
+            y: p.y + offset * 0.6,
+            duration: 130,
+            yoyo: true,
+            hold: 80,
+            ease: 'Quad.easeOut',
+            onComplete: () => this.time.delayedCall(points.length === 1 ? 380 : 160, next),
+          });
+        },
+      });
+    };
+    next();
+  }
+
+  private hideHand() {
+    this.handToken++;
+    this.tweens.killTweensOf(this.hand);
+    this.hand.setVisible(false);
+  }
+
+  private showToast(msg: string) {
+    this.clearToast();
+    const t = text(this, W / 2, BUTTONS_Y - 150, msg, 42).setDepth(80).setAlpha(0);
+    t.setBackgroundColor('rgba(40,22,10,0.85)').setPadding(28, 14, 28, 14);
+    this.tweens.add({ targets: t, alpha: 1, y: BUTTONS_Y - 165, duration: 200 });
+    this.toast = t;
+  }
+
+  private clearToast() {
+    this.toast?.destroy();
+    this.toast = undefined;
+  }
+
+  // -------------------------------------------------------------------------
+  // Конец уровня
+
+  private win() {
+    if (this.ended) return;
+    this.ended = true;
+    this.hideHand();
+    const stars = starsFor(this.level, { moves: this.state.moves, limit: this.starLimit, undos: this.undos });
+    recordWin(this.level.id, stars, LEVELS.length);
+    logEvent({
+      ev: 'win',
+      level: this.level.id,
+      attempt: this.attempt,
+      ms: Date.now() - this.startTime,
+      moves: this.state.moves,
+      limit: this.limit ?? undefined,
+      stars,
+      undos: this.undos,
+    });
+    sfx.win();
+    // Конфетти из стружки цветов уровня и прыжок оставшихся деталей.
+    const tints = [...new Set(this.level.order.map((o) => PIECE_COLORS[colorOf(o.piece)].hex)), C.star, 0xffffff];
+    const confetti = this.add.particles(0, -420, 'chip', {
+      x: { min: 0, max: W },
+      speedY: { min: 300, max: 700 },
+      speedX: { min: -120, max: 120 },
+      rotate: { start: 0, end: 720 },
+      lifespan: 3200,
+      gravityY: 300,
+      scale: { min: 0.8, max: 1.6 },
+      tint: tints,
+      quantity: 6,
+      frequency: 30,
+    });
+    confetti.setDepth(95);
+    this.time.delayedCall(900, () => confetti.stop());
+    this.pieces.forEach((col, i) =>
+      col.forEach((img, k) => this.tweens.add({ targets: img, y: img.y - 40, duration: 180, delay: i * 50 + k * 20, yoyo: true, ease: 'Quad.easeOut' })),
+    );
+    this.time.delayedCall(750, () => this.showWin(stars));
+  }
+
+  private panel(h: number, title: string) {
+    this.closeOverlay();
+    const c = this.add.container(0, 0).setDepth(100);
+    const dim = this.add.rectangle(W / 2, H / 2, W * 4, H * 4, 0x120a05, 0.7).setInteractive();
+    const w = 880;
+    const y0 = H / 2 - h / 2;
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.4);
+    g.fillRoundedRect(W / 2 - w / 2 + 8, y0 + 16, w, h, 40);
+    g.fillStyle(C.woodDark, 1);
+    g.fillRoundedRect(W / 2 - w / 2, y0 + 8, w, h, 40);
+    g.fillStyle(C.wood, 1);
+    g.fillRoundedRect(W / 2 - w / 2, y0, w, h - 6, 40);
+    g.fillStyle(C.panel, 1);
+    g.fillRoundedRect(W / 2 - w / 2 + 24, y0 + 24, w - 48, h - 54, 26);
+    g.fillStyle(C.brass, 1);
+    for (const [x, y] of [
+      [W / 2 - w / 2 + 12, y0 + 12],
+      [W / 2 + w / 2 - 12, y0 + 12],
+      [W / 2 - w / 2 + 12, y0 + h - 18],
+      [W / 2 + w / 2 - 12, y0 + h - 18],
+    ])
+      g.fillCircle(x, y, 8);
+    c.add([dim, g, text(this, W / 2, y0 + 100, title, 76)]);
+    c.setAlpha(0);
+    this.tweens.add({ targets: c, alpha: 1, duration: 200 });
+    g.setScale(0.9);
+    g.setPosition((W / 2) * 0.1, (H / 2) * 0.1);
+    this.tweens.add({ targets: g, scale: 1, x: 0, y: 0, duration: 320, ease: 'Back.easeOut' });
+    this.overlay = c;
+    return { c, y0 };
+  }
+
+  private closeOverlay() {
+    this.overlay?.destroy();
+    this.overlay = undefined;
+  }
+
+  private showWin(stars: number) {
+    const { c, y0 } = this.panel(860, 'Заказ готов!');
+    const sg = this.add.graphics();
+    c.add(sg);
+    const sy = y0 + 300;
+    for (let i = 0; i < 3; i++) drawStar(sg, W / 2 + (i - 1) * 190, sy + (i === 1 ? -26 : 0), 82, C.starEmpty);
+    for (let i = 0; i < stars; i++) {
+      const s = this.add.graphics().setPosition(W / 2 + (i - 1) * 190, sy + (i === 1 ? -26 : 0)).setScale(0);
+      drawStar(s, 0, 0, 82, C.star);
+      drawStar(s, -12, -14, 26, 0xffffff, 0.45);
+      c.add(s);
+      this.tweens.add({
+        targets: s,
+        scale: 1,
+        angle: { from: -40, to: 0 },
+        duration: 380,
+        delay: 250 + i * 260,
+        ease: 'Back.easeOut',
+        onStart: () => sfx.star(i),
+        onComplete: () => {
+          this.sparks.setParticleTint(C.star);
+          this.sparks.explode(10, s.x, s.y);
+        },
+      });
+    }
+    const info =
+      this.level.moves === null
+        ? `Ходов: ${this.state.moves}   Отмен: ${this.undos}`
+        : `Ходов: ${this.state.moves}   Осталось: ${Math.max(0, (this.limit ?? 0) - this.state.moves)}`;
+    c.add(text(this, W / 2, y0 + 470, info, 40, C.textDim, false));
+    const last = this.levelIndex >= LEVELS.length - 1;
+    c.add(
+      new Button(this, W / 2, y0 + 600, {
+        w: 560,
+        h: 140,
+        icon: last ? 'menu' : 'play',
+        label: last ? 'В меню' : 'Дальше',
+        primary: true,
+        onClick: () => (last ? this.goMenu() : this.scene.restart({ levelIndex: this.levelIndex + 1 })),
+      }),
+    );
+    c.add(new Button(this, W / 2 - 150, y0 + 745, { w: 250, h: 100, icon: 'restart', onClick: () => this.restartLevel() }));
+    c.add(new Button(this, W / 2 + 150, y0 + 745, { w: 250, h: 100, icon: 'menu', onClick: () => this.goMenu() }));
+  }
+
+  /** «Почти!» — тупик или кончились ходы. Попытка ещё не проиграна: можно отменить ход или взять +5. */
+  private showAlmost(reason: 'moves' | 'stuck') {
+    this.hideHand();
+    this.selected = null;
+    this.setMagnetArmed(false);
+    sfx.lose();
+    const streakIfLost = lossStreak(this.level.id) + 1;
+    const canExtra = reason === 'moves' && !this.extraUsed;
+    const canSkip = streakIfLost >= SKIP_AFTER && this.levelIndex < LEVELS.length - 1;
+    const h = 900 + (canSkip ? 140 : 0);
+    const { c, y0 } = this.panel(h, 'Почти!');
+    c.add(text(this, W / 2, y0 + 180, reason === 'moves' ? 'Ходы закончились' : 'Ходов больше нет', 42, C.textDim, false));
+
+    // Прогресс заказа.
+    const prog = orderProgress(this.level, this.state);
+    const n = this.level.order.length;
+    this.level.order.forEach((o, i) => {
+      const x = W / 2 + (i - (n - 1) / 2) * 200;
+      const y = y0 + 310;
+      const done = this.state.need[i] === 0;
+      const icon = this.add.image(x, y, pieceKey(o.piece)).setScale(120 / PIECE_TEX).setAlpha(done ? 1 : 0.55);
+      c.add(icon);
+      if (done) {
+        const g = this.add.graphics().setPosition(x + 44, y + 36);
+        g.fillStyle(C.good, 1);
+        g.fillCircle(0, 0, 28);
+        g.lineStyle(8, 0xffffff, 1);
+        g.beginPath();
+        g.moveTo(-12, 0);
+        g.lineTo(-3, 10);
+        g.lineTo(14, -10);
+        g.strokePath();
+        c.add(g);
+      } else c.add(text(this, x + 48, y + 42, `×${this.state.need[i]}`, 36));
+    });
+    c.add(text(this, W / 2, y0 + 425, `Собрано ${prog.done} из ${prog.total}`, 40));
+
+    let y = y0 + 545;
+    if (canExtra) {
+      c.add(
+        new Button(this, W / 2, y, {
+          w: 600,
+          h: 130,
+          icon: 'plus',
+          label: `${EXTRA_MOVES} ходов`,
+          primary: true,
+          onClick: () => {
+            this.extraUsed = true;
+            this.limit = (this.limit ?? 0) + EXTRA_MOVES;
+            logEvent({ ev: 'extra_moves', level: this.level.id, attempt: this.attempt, moves: this.state.moves, added: EXTRA_MOVES });
+            sfx.merge(2);
+            this.closeOverlay();
+            this.refreshHud();
+            this.bumpMoves();
+            this.tutorialStep();
+          },
+        }),
+      );
+      y += 150;
+    }
+    c.add(
+      new Button(this, W / 2, y, {
+        w: 600,
+        h: 120,
+        icon: 'undo',
+        label: 'Отменить ход',
+        primary: !canExtra,
+        onClick: () => this.undo(),
+      }),
+    );
+    y += 145;
+    c.add(new Button(this, W / 2, y, { w: 600, h: 120, icon: 'restart', label: 'Заново', onClick: () => this.endAsLoss(reason, () => this.scene.restart({ levelIndex: this.levelIndex })) }));
+    y += 145;
+    if (canSkip) {
+      c.add(
+        new Button(this, W / 2, y, {
+          w: 600,
+          h: 110,
+          icon: 'skip',
+          label: 'Пропустить',
+          fontSize: 40,
+          onClick: () =>
+            this.endAsLoss(reason, () => {
+              recordSkip(this.level.id, LEVELS.length);
+              logEvent({ ev: 'level_skipped', level: this.level.id, attempt: this.attempt });
+              this.scene.restart({ levelIndex: this.levelIndex + 1 });
+            }),
+        }),
+      );
+    }
+  }
+
+  /** Игрок признал поражение (заново / пропустить): пишем в лог и серию. */
+  private endAsLoss(reason: 'moves' | 'stuck', next: () => void) {
+    if (this.ended) return;
+    this.ended = true;
+    const streak = recordLoss(this.level.id);
+    logEvent({
+      ev: 'lose',
+      level: this.level.id,
+      attempt: this.attempt,
+      ms: Date.now() - this.startTime,
+      moves: this.state.moves,
+      limit: this.limit ?? undefined,
+      undos: this.undos,
+      reason,
+      streak,
+    });
+    sfx.tap();
+    next();
+  }
+}
+
+function plural(n: number, one: string, few: string, many: string) {
+  const a = Math.abs(n) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return many;
+  if (b === 1) return one;
+  if (b >= 2 && b <= 4) return few;
+  return many;
+}

@@ -22,7 +22,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm run build -- --base=/${{ github.event.repository.name }}/
+      # Перед деплоем: тесты и проверка решаемости уровней. Упадёт что-то — деплоя не будет.
+      - run: npm test
+      - run: npm run verify
+      - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

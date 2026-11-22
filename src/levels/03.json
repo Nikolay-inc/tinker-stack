@@ -1,0 +1,15 @@
+{
+  "name": "Жёлтая партия",
+  "moves": null,
+  "stars": null,
+  "tutorial": null,
+  "magnet": false,
+  "order": { "r2": 2, "y2": 1 },
+  "shelves": [
+    ["b1","r1","r1","r1"],
+    ["y1","y1","b1","r1"],
+    ["b1","r1","y1","y1"],
+    ["r1","r1","r1","b1"],
+    []
+  ]
+}

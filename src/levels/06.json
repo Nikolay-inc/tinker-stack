@@ -1,0 +1,16 @@
+{
+  "name": "Магнит",
+  "moves": 14,
+  "stars": { "two": 3, "three": 5 },
+  "tutorial": "magnet",
+  "magnet": true,
+  "order": { "r2": 1, "g2": 1 },
+  "shelves": [
+    ["b1","b1","g1","r1"],
+    ["y1","b1","y1","r1"],
+    ["r1"],
+    ["g1","g1","b1","y1"],
+    ["g1","y1","r1"],
+    []
+  ]
+}
