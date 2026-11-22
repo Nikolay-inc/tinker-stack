@@ -501,10 +501,20 @@ export function drawRack(g: G, L: BoardLayout) {
   g.fillRect(rackLeft + 5, rackTop - 10, 5, h + 20);
 }
 
-/** Доска одной полки (в своих координатах: x = 0 — центр доски, y = 0 — верх доски). */
-export function drawPlank(g: G, width: number) {
+/**
+ * Доска одной полки (в своих координатах: x = 0 — центр доски, y = 0 — верх доски).
+ * Слева — упор: эта сторона закрыта, детали стоят к нему вплотную. Правый край открыт.
+ */
+export function drawPlank(g: G, width: number, stopH: number) {
   const x0 = -width / 2;
   g.clear();
+  // Упор слева.
+  g.fillStyle(0x000000, 0.3);
+  g.fillRoundedRect(x0 + 4, -stopH + 4, 16, stopH, 4);
+  g.fillStyle(0x7a4a24, 1);
+  g.fillRoundedRect(x0, -stopH, 16, stopH + 4, 4);
+  g.fillStyle(0xd9a066, 1);
+  g.fillRoundedRect(x0 + 3, -stopH + 2, 5, stopH - 2, 2);
   g.fillStyle(0x000000, 0.35);
   g.fillRoundedRect(x0, 8, width + 10, 24, 6);
   // Кронштейны под полкой.

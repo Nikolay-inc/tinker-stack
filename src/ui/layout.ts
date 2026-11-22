@@ -44,6 +44,13 @@ export interface BoardLayout {
 
 /** Толщина стойки стеллажа. */
 export const POST = 26;
+/**
+ * Полки чуть наклонены влево (правый край выше): детали как будто скатились к упору слева.
+ * Так без слов видно, где «дно» стопки и что брать можно только с правого, открытого края.
+ */
+export const SHELF_SLOPE = 0.06;
+/** Угол наклона доски и стоящих на ней деталей (Phaser: минус — против часовой). */
+export const SHELF_TILT = -Math.atan(SHELF_SLOPE);
 
 export function boardLayout(n: number): BoardLayout {
   const area = BOARD_BOTTOM - BOARD_TOP;
@@ -78,5 +85,6 @@ export function boardLayout(n: number): BoardLayout {
 /** Центр детали в слоте k (0 — у левой стойки) на полке i. Дробное k — между слотами. */
 export function slotPos(L: BoardLayout, i: number, k: number): { x: number; y: number } {
   const b = L.shelves[i];
-  return { x: b.left + L.pad + L.pitch * (k + 0.5), y: b.baseY - L.piece / 2 - 2 };
+  const x = b.left + L.pad + L.pitch * (k + 0.5);
+  return { x, y: b.baseY - L.piece * 0.41 + (b.x - x) * SHELF_SLOPE };
 }

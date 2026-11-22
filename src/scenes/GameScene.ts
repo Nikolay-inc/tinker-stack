@@ -23,7 +23,7 @@ import { LEVELS } from '../levels/index';
 import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt } from '../storage';
 import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { drawPlank, drawRack } from '../ui/garage';
-import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, slotPos, type BoardLayout } from '../ui/layout';
+import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout } from '../ui/layout';
 import { C, FONT, H, PIECE_COLORS, W } from '../ui/theme';
 
 /** Сколько ходов добавляет «+5 ходов» на экране «Почти!». */
@@ -33,6 +33,8 @@ const EASE_MOVES = 3;
 /** После скольких поражений подряд — облегчение и «Пропустить уровень». */
 const EASE_AFTER = 2;
 const SKIP_AFTER = 4;
+/** Притушенные детали, которые сейчас не взять (стоят за крайней группой). */
+const BLOCKED_TINT = 0xb4aa9d;
 
 type Img = Phaser.GameObjects.Image;
 
@@ -78,6 +80,9 @@ export class GameScene extends Phaser.Scene {
   private magnetBtn?: Button;
   private hand!: Img;
   private handToken = 0;
+  /** Объекты наглядной подсказки (стрелки, «призраки», свечение) и их анимации. */
+  private guide: Phaser.GameObjects.GameObject[] = [];
+  private guideTweens: Phaser.Tweens.Tween[] = [];
   private toast?: Phaser.GameObjects.Text;
   private overlay?: Phaser.GameObjects.Container;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -107,6 +112,8 @@ export class GameScene extends Phaser.Scene {
     this.magnetArmed = false;
     this.overlay = undefined;
     this.toast = undefined;
+    this.guide = [];
+    this.guideTweens = [];
     this.attempt = startAttempt(this.level.id);
     this.startTime = Date.now();
     if (this.ease) logEvent({ ev: 'auto_ease', level: this.level.id, attempt: this.attempt, ease: this.ease, added: this.ease === 'moves' ? EASE_MOVES : 1, streak });
@@ -268,8 +275,8 @@ export class GameScene extends Phaser.Scene {
     L.shelves.forEach((box, i) => {
       // Доска полки — своя графика, чтобы пружинить от приземления деталей.
       const g = this.add.graphics().setDepth(1);
-      drawPlank(g, box.right - box.left);
-      g.setPosition(box.x, box.baseY);
+      drawPlank(g, box.right - box.left, Math.round(L.piece * 0.42));
+      g.setPosition(box.x, box.baseY).setRotation(SHELF_TILT);
       this.shelfG.push(g);
       this.hlG.push(this.add.graphics().setDepth(2));
       // Нажимать можно по всему ряду, включая место справа, куда выдвигается группа.
@@ -291,7 +298,7 @@ export class GameScene extends Phaser.Scene {
     this.pieces = this.state.shelves.map((shelf, i) =>
       shelf.split('').map((p, k) => {
         const pos = this.slot(i, k);
-        const img = this.add.image(pos.x, pos.y, pieceKey(p)).setScale(this.pieceScale).setDepth(10 + k);
+        const img = this.add.image(pos.x, pos.y, pieceKey(p)).setScale(this.pieceScale).setDepth(10 + k).setRotation(SHELF_TILT);
         if (popShelves?.has(i)) {
           img.setScale(this.pieceScale * 0.6).setAlpha(0.3);
           this.tweens.add({ targets: img, scale: this.pieceScale, alpha: 1, duration: 220, delay: k * 30, ease: 'Back.easeOut' });
@@ -299,6 +306,23 @@ export class GameScene extends Phaser.Scene {
         return img;
       }),
     );
+    this.refreshAccess();
+  }
+
+  /**
+   * Что можно взять: крайняя правая группа на каждой полке — яркая, детали за ней притушены.
+   * Так видно без слов, что брать можно только с открытого края.
+   */
+  private refreshAccess() {
+    this.pieces.forEach((col, i) => {
+      const g = topGroup(this.state.shelves[i]);
+      const free = g ? g.count : 0;
+      col.forEach((img, k) => {
+        if (!img.active) return;
+        if (k < col.length - free) img.setTint(BLOCKED_TINT);
+        else img.clearTint();
+      });
+    });
   }
 
   private buildButtons() {
@@ -423,7 +447,7 @@ export class GameScene extends Phaser.Scene {
       this.tweens.killTweensOf(img);
       // Группа выдвигается с полки вправо и чуть приподнимается — «взял в руку».
       const pos = this.slot(i, k);
-      const up = pos.y - this.layout.piece * 0.16;
+      const up = pos.y - this.layout.pull * SHELF_SLOPE - this.layout.piece * 0.16;
       img.setDepth(40 + k);
       this.tweens.add({
         targets: img,
@@ -506,7 +530,7 @@ export class GameScene extends Phaser.Scene {
     });
     if (red) for (const p of this.pieces[i]) {
       p.setTint(0xff8a80);
-      this.time.delayedCall(260, () => p.active && p.clearTint());
+      this.time.delayedCall(260, () => this.refreshAccess());
     }
   }
 
@@ -545,9 +569,8 @@ export class GameScene extends Phaser.Scene {
       const from = { x: img.x, y: img.y };
       const to = this.slot(m.to, m.toIndex);
       const dx = to.x - from.x;
-      const dy = to.y - from.y;
       // Полки друг над другом: деталь выносится дугой вправо, из стеллажа, и заходит обратно.
-      const ctrl = { x: Math.max(from.x, to.x) + 110 + Math.abs(dy) * 0.18, y: (from.y + to.y) / 2 - 50 - Math.abs(dx) * 0.1 };
+      const ctrl = this.arcCtrl(from, to);
       const dist = Math.hypot(dx, to.y - from.y);
       const duration = Math.min(460, 230 + dist * 0.12) + (magnet ? 80 : 0);
       const delay = j * (magnet ? 70 : 55);
@@ -565,12 +588,12 @@ export class GameScene extends Phaser.Scene {
           const u = 1 - t;
           img.x = u * u * from.x + 2 * u * t * ctrl.x + t * t * to.x;
           img.y = u * u * from.y + 2 * u * t * ctrl.y + t * t * to.y;
-          img.rotation = Math.sin(t * Math.PI) * spin;
+          img.rotation = SHELF_TILT + Math.sin(t * Math.PI) * spin;
           const stretch = 1 + Math.sin(t * Math.PI) * 0.12;
           img.setScale(this.pieceScale / Math.sqrt(stretch), this.pieceScale * stretch);
         },
         onComplete: () => {
-          img.rotation = 0;
+          img.rotation = SHELF_TILT;
           img.setDepth(10 + m.toIndex);
           img.setScale(this.pieceScale * 1.22, this.pieceScale * 0.78);
           this.tweens.add({ targets: img, scaleX: this.pieceScale, scaleY: this.pieceScale, duration: 240, ease: 'Back.easeOut' });
@@ -659,7 +682,7 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({
         targets: img,
         scale: this.pieceScale * 1.4,
-        rotation: { from: -0.6, to: 0 },
+        rotation: { from: -0.6, to: SHELF_TILT },
         duration: 220,
         ease: 'Back.easeOut',
         onComplete: () => this.tweens.add({ targets: img, scale: this.pieceScale, duration: 140, ease: 'Quad.easeOut' }),
@@ -683,11 +706,11 @@ export class GameScene extends Phaser.Scene {
             targets: img,
             x: pos.x,
             y: pos.y,
-            rotation: -Math.PI * 0.5,
+            rotation: SHELF_TILT - (Math.PI * 2) / 3,
             duration: 300,
             ease: 'Bounce.easeOut',
             onComplete: () => {
-              img.setDepth(10 + k).setRotation(0);
+              img.setDepth(10 + k).setRotation(SHELF_TILT);
               done();
             },
           });
@@ -741,6 +764,7 @@ export class GameScene extends Phaser.Scene {
 
   private afterAction() {
     this.busy = false;
+    this.refreshAccess();
     this.refreshHud();
     if (isWon(this.state)) return; // победу покажет полёт в заказ
     if (outOfMoves(this.state, this.limit)) this.showAlmost('moves');
@@ -809,7 +833,7 @@ export class GameScene extends Phaser.Scene {
     if (this.selected !== null) this.deselect(false);
     const h = hint(this.state, this.remaining());
     if (h.kind === 'action') {
-      this.showActionHand(h.action, 3);
+      this.showGuide(h.action, 3);
       return;
     }
     // Из текущего положения не успеть — ищем ближайшее решаемое состояние в истории.
@@ -825,19 +849,18 @@ export class GameScene extends Phaser.Scene {
     this.showToast('Попробуй заново');
   }
 
-  /** Обучение: на уровне 1 рука показывает каждый ход, на уровне 6 — магнит. */
+  /** Обучение: на уровне 1 подсказка показывает каждый ход, на уровне 6 — магнит. */
   private tutorialStep() {
     if (this.ended || this.busy) return;
     if (this.level.tutorial === 'moves' && !this.magnetArmed) {
       const h = hint(this.state, this.remaining());
-      if (h.kind === 'action' && h.action.kind === 'move') {
-        if (this.selected === h.action.from) this.pointHand([this.shelfPoint(h.action.to)], -1);
-        else if (this.selected === null) this.showActionHand(h.action, -1);
+      if (h.kind === 'action' && h.action.kind === 'move' && (this.selected === null || this.selected === h.action.from)) {
+        this.showGuide(h.action, -1);
       }
     } else if (this.level.tutorial === 'magnet' && !this.state.magnetUsed && this.magnetBtn) {
       const targets = magnetTargets(this.state).sort((a, b) => magnetCount(this.state, b) - magnetCount(this.state, a));
       if (!targets.length) return;
-      if (this.magnetArmed) this.pointHand([this.shelfPoint(targets[0])], -1);
+      if (this.magnetArmed) this.showGuide({ kind: 'magnet', shelf: targets[0] }, -1);
       else if (this.selected === null) this.pointHand([{ x: this.magnetBtn.x, y: this.magnetBtn.y }], -1);
     }
   }
@@ -847,21 +870,184 @@ export class GameScene extends Phaser.Scene {
     return this.slot(i, Math.max(0, n - 1));
   }
 
-  private showActionHand(a: Action, loops: number) {
-    if (a.kind === 'move') {
-      this.pointHand([this.shelfPoint(a.from), this.shelfPoint(a.to)], loops);
-      this.flashShelf(a.from);
-      this.flashShelf(a.to);
-    } else if (this.magnetBtn) {
-      this.pointHand([{ x: this.magnetBtn.x, y: this.magnetBtn.y }, this.shelfPoint(a.shelf)], loops);
-      this.flashShelf(a.shelf);
-    }
+  /** Контрольная точка дуги перелёта: деталь выносится вправо из стеллажа и заходит обратно. */
+  private arcCtrl(a: { x: number; y: number }, b: { x: number; y: number }) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    return { x: Math.max(a.x, b.x) + 110 + Math.abs(dy) * 0.18, y: (a.y + b.y) / 2 - 50 - Math.abs(dx) * 0.1 };
   }
 
-  private flashShelf(i: number) {
-    for (const p of this.pieces[i]) {
-      this.tweens.add({ targets: p, alpha: 0.55, duration: 180, yoyo: true, repeat: 2 });
-    }
+  /** Дуга подсказки — шире полёта, чтобы стрелка между соседними полками была длинной и заметной. */
+  private guideCtrl(a: { x: number; y: number }, b: { x: number; y: number }) {
+    return { x: Math.max(a.x, b.x) + 210 + Math.abs(b.y - a.y) * 0.12, y: (a.y + b.y) / 2 };
+  }
+
+  private bezier(a: { x: number; y: number }, c: { x: number; y: number }, b: { x: number; y: number }, t: number) {
+    const u = 1 - t;
+    return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y };
+  }
+
+  /**
+   * Наглядная подсказка действия (обучение и кнопка «Подсказка»):
+   * подсвечена группа, которую надо взять, стрелка по дуге показывает, куда она полетит,
+   * на месте назначения — полупрозрачные «призраки» деталей, а палец тянет деталь по стрелке.
+   */
+  private showGuide(a: Action, loops: number) {
+    this.hideHand();
+    const r = apply(this.state, a);
+    if (!r) return;
+    const moved = r.fx.moved;
+    // Откуда: место детали на полке, а если группа уже выдвинута (выбрана) — её выдвинутое положение.
+    const sources = moved.map((m) => {
+      const p = this.slot(m.from, m.fromIndex);
+      if (this.selected !== m.from) return p;
+      return { x: p.x + this.layout.pull, y: p.y - this.layout.pull * SHELF_SLOPE - this.layout.piece * 0.16 };
+    });
+    const targets = moved.map((m) => this.slot(m.to, m.toIndex));
+    const size = this.layout.piece;
+    moved.forEach((m, j) => {
+      // Тёплое свечение под деталями, которые нужно взять.
+      const glow = this.add.image(sources[j].x, sources[j].y, 'glow').setTint(0xffd66b).setBlendMode(Phaser.BlendModes.ADD).setDepth(9);
+      glow.setScale((size / 128) * 2.1).setAlpha(0.5);
+      this.guideTween(this.tweens.add({ targets: glow, alpha: 0.95, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' }));
+      // «Призрак» детали на месте, куда она встанет.
+      const ghost = this.add.image(targets[j].x, targets[j].y, pieceKey(m.piece)).setScale(this.pieceScale).setRotation(SHELF_TILT).setDepth(9).setAlpha(0.2);
+      this.guideTween(this.tweens.add({ targets: ghost, alpha: 0.55, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' }));
+      this.guide.push(glow, ghost);
+    });
+    // Стрелка — по одной с каждой полки-источника (у магнита их может быть несколько).
+    const seen = new Set<number>();
+    moved.forEach((m, j) => {
+      if (seen.has(m.from)) return;
+      seen.add(m.from);
+      this.guideArrow(sources[j], targets[j]);
+    });
+    if (a.kind === 'move') {
+      if (this.selected === a.from) this.pointHand([targets[0]], loops);
+      else this.dragHand(sources[0], targets[0], loops);
+    } else if (this.magnetArmed) this.pointHand([this.shelfPoint(a.shelf)], loops);
+    else if (this.magnetBtn) this.pointHand([{ x: this.magnetBtn.x, y: this.magnetBtn.y }, this.shelfPoint(a.shelf)], loops);
+  }
+
+  /** Стрелка по дуге перелёта с бегущим пунктиром и наконечником. */
+  private guideArrow(a: { x: number; y: number }, b: { x: number; y: number }) {
+    const c = this.guideCtrl(a, b);
+    const gap = this.layout.piece * 0.42;
+    // Обрезаем концы, чтобы стрелка начиналась и заканчивалась у края детали.
+    let t0 = 0;
+    while (t0 < 0.5 && Phaser.Math.Distance.BetweenPoints(this.bezier(a, c, b, t0), a) < gap) t0 += 0.01;
+    let t1 = 1;
+    while (t1 > 0.5 && Phaser.Math.Distance.BetweenPoints(this.bezier(a, c, b, t1), b) < gap) t1 -= 0.01;
+    const N = 48;
+    const pts = Array.from({ length: N + 1 }, (_, k) => this.bezier(a, c, b, t0 + ((t1 - t0) * k) / N));
+    const len = [0];
+    for (let k = 1; k <= N; k++) len.push(len[k - 1] + Phaser.Math.Distance.BetweenPoints(pts[k - 1], pts[k]));
+    const tip = pts[N];
+    const back = pts[N - 4];
+    const ang = Math.atan2(tip.y - back.y, tip.x - back.x);
+    const head = (size: number) => [
+      tip.x + Math.cos(ang) * size * 0.35,
+      tip.y + Math.sin(ang) * size * 0.35,
+      tip.x + Math.cos(ang + 2.5) * size,
+      tip.y + Math.sin(ang + 2.5) * size,
+      tip.x + Math.cos(ang - 2.5) * size,
+      tip.y + Math.sin(ang - 2.5) * size,
+    ] as const;
+    const g = this.add.graphics().setDepth(86);
+    const DASH = 46;
+    const draw = (off: number) => {
+      g.clear();
+      g.lineStyle(22, 0x2a1408, 0.4);
+      g.strokePoints(pts);
+      g.lineStyle(12, 0xffd66b, 1);
+      for (let k = 1; k <= N - 2; k++) {
+        const mid = (len[k - 1] + len[k]) / 2;
+        if ((((mid - off) % DASH) + DASH) % DASH < 28) g.lineBetween(pts[k - 1].x, pts[k - 1].y, pts[k].x, pts[k].y);
+      }
+      g.fillStyle(0x2a1408, 0.55);
+      g.fillTriangle(...head(52));
+      g.fillStyle(0xffd66b, 1);
+      g.fillTriangle(...head(40));
+    };
+    draw(0);
+    this.guide.push(g);
+    this.guideTween(this.tweens.addCounter({ from: 0, to: DASH, duration: 650, repeat: -1, onUpdate: (tw) => draw(tw.getValue() ?? 0) }));
+  }
+
+  private guideTween(tw: Phaser.Tweens.Tween) {
+    this.guideTweens.push(tw);
+  }
+
+  private clearGuide() {
+    for (const tw of this.guideTweens) tw.remove();
+    this.guideTweens = [];
+    for (const o of this.guide) o.destroy();
+    this.guide = [];
+  }
+
+  /** Палец нажимает на деталь, тянет её по стрелке и отпускает на месте назначения. */
+  private dragHand(a: { x: number; y: number }, b: { x: number; y: number }, loops: number) {
+    const token = ++this.handToken;
+    this.tweens.killTweensOf(this.hand);
+    const c = this.guideCtrl(a, b);
+    const off = 20;
+    this.hand.setFlipY(false).setOrigin(HAND_TIP.x, HAND_TIP.y).setVisible(true);
+    const cycle = (left: number) => {
+      if (token !== this.handToken) return;
+      if (left <= 0) {
+        this.hand.setVisible(false);
+        return;
+      }
+      this.hand.setPosition(a.x + off, a.y + off + 30).setAlpha(0).setScale(0.8);
+      const alive = () => token === this.handToken;
+      // Появился → нажал → тянет по дуге → отпустил → исчез.
+      this.tweens.add({
+        targets: this.hand,
+        y: a.y + off,
+        alpha: 1,
+        duration: 260,
+        ease: 'Sine.easeOut',
+        onComplete: () =>
+          alive() &&
+          this.tweens.add({
+            targets: this.hand,
+            scale: 0.66,
+            duration: 140,
+            ease: 'Quad.easeOut',
+            onComplete: () =>
+              alive() &&
+              this.tweens.addCounter({
+                from: 0,
+                to: 1,
+                duration: 900,
+                ease: 'Sine.easeInOut',
+                onUpdate: (tw) => {
+                  if (!alive()) return;
+                  const p = this.bezier(a, c, b, tw.getValue() ?? 0);
+                  this.hand.setPosition(p.x + off, p.y + off);
+                },
+                onComplete: () =>
+                  alive() &&
+                  this.tweens.add({
+                    targets: this.hand,
+                    scale: 0.8,
+                    duration: 160,
+                    ease: 'Back.easeOut',
+                    hold: 260,
+                    onComplete: () =>
+                      alive() &&
+                      this.tweens.add({
+                        targets: this.hand,
+                        alpha: 0,
+                        duration: 220,
+                        onComplete: () => alive() && this.time.delayedCall(260, () => cycle(left - 1)),
+                      }),
+                  }),
+              }),
+          }),
+      });
+    };
+    cycle(loops < 0 ? Infinity : loops);
   }
 
   /** Рука по очереди «нажимает» на точки. loops = −1 — бесконечно (обучение). */
@@ -917,6 +1103,7 @@ export class GameScene extends Phaser.Scene {
     this.handToken++;
     this.tweens.killTweensOf(this.hand);
     this.hand.setVisible(false);
+    this.clearGuide();
   }
 
   private showToast(msg: string) {
