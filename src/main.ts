@@ -5,7 +5,7 @@ import { MenuScene } from './scenes/MenuScene';
 import { StatsScene } from './scenes/StatsScene';
 import { LEVELS } from './levels/index';
 import { Account } from './cloud/account';
-import { openAuthDialog } from './ui/AuthDialog';
+import { openAuthDialog, setGameInputHooks } from './ui/AuthDialog';
 import { loadProgress, logEvent } from './storage';
 import { createTextures } from './ui/draw';
 import { C, H, W } from './ui/theme';
@@ -52,6 +52,11 @@ void fontsReady().then(() => {
   render: { antialias: true },
   banner: false,
   scene: [BootScene, MenuScene, GameScene, StatsScene],
+  });
+  // Пока открыто окно входа — игра не принимает нажатия.
+  setGameInputHooks({
+    pause: () => (game.input.enabled = false),
+    resume: () => (game.input.enabled = true),
   });
   // Для отладки в консоли браузера во время разработки.
   if (import.meta.env.DEV) (window as unknown as { game: Phaser.Game }).game = game;

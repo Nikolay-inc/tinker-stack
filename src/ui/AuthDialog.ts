@@ -75,6 +75,23 @@ function passwordField(id: string, label: string, autocomplete: string) {
 let current: { close: () => void } | null = null;
 
 /**
+ * Phaser слушает нажатия на всём окне и считает клик вне холста нажатием в игре — поэтому
+ * под HTML-окном срабатывали полки, кнопки и их звуки. Окно гасит всплытие нажатий,
+ * а на время показа ввод игры выключается (хуки ставит main.ts).
+ */
+const POINTER_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'touchcancel', 'click', 'wheel'] as const;
+let gameInput: { pause: () => void; resume: () => void } | null = null;
+
+export function setGameInputHooks(hooks: { pause: () => void; resume: () => void }) {
+  gameInput = hooks;
+}
+
+/** Не пропускать нажатия сквозь HTML-слой к игре (используется и окном статистики). */
+export function shieldFromGame(node: HTMLElement) {
+  for (const type of POINTER_EVENTS) node.addEventListener(type, (e) => e.stopPropagation());
+}
+
+/**
  * Открывает окно аккаунта. onClose вызывается при закрытии (после входа/выхода — чтобы экран обновился).
  * Повторный вызов заменяет открытое окно.
  */
@@ -100,7 +117,10 @@ export function openAuthDialog(mode: AuthMode, opts: AuthDialogOptions = {}) {
     if (e.key === 'Escape') close();
   });
   root.addEventListener('keyup', (e) => e.stopPropagation());
-  root.addEventListener('pointerdown', (e) => {
+  shieldFromGame(root);
+  // Закрываем по затемнению на 'click' — последнем событии нажатия. Если закрыть раньше
+  // (на pointerdown), остаток того же нажатия (mousedown/click) попадёт уже в игру.
+  root.addEventListener('click', (e) => {
     if (e.target === root) close();
   });
 
@@ -110,6 +130,10 @@ export function openAuthDialog(mode: AuthMode, opts: AuthDialogOptions = {}) {
     closed = true;
     root.remove();
     current = null;
+    // Ввод игры — чуть позже: на телефоне после касания ещё приходят эмулированные клики мыши.
+    setTimeout(() => {
+      if (!current) gameInput?.resume();
+    }, 150);
     opts.onClose?.();
   };
   current = { close };
@@ -283,6 +307,7 @@ export function openAuthDialog(mode: AuthMode, opts: AuthDialogOptions = {}) {
 
   render(mode, opts.email, opts.message);
   document.body.appendChild(root);
+  gameInput?.pause();
   return close;
 }
 

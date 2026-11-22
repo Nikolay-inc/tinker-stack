@@ -6,6 +6,7 @@ import { sfx } from '../audio';
 import { Account } from '../cloud/account';
 import { fmtTime, loadLog, resetAll, statsText, summarize } from '../storage';
 import { addBackground, Button, text } from '../ui/draw';
+import { shieldFromGame } from '../ui/AuthDialog';
 import { C, MONO, W } from '../ui/theme';
 
 export class StatsScene extends Phaser.Scene {
@@ -127,6 +128,7 @@ function showTextFallback(str: string) {
   btn.textContent = 'Закрыть';
   btn.style.cssText = 'font:bold 18px sans-serif;padding:14px;border:0;border-radius:12px;background:#ff9f43;';
   btn.onclick = () => wrap.remove();
+  shieldFromGame(wrap);
   wrap.append(ta, btn);
   document.body.appendChild(wrap);
   ta.focus();
