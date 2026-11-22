@@ -2,6 +2,8 @@
 
 import Phaser from 'phaser';
 import { isMuted, setMuted, sfx } from '../audio';
+import { Account } from '../cloud/account';
+import { openAuthDialog } from '../ui/AuthDialog';
 import { LEVELS } from '../levels/index';
 import { loadProgress } from '../storage';
 import { addBackground, Button, drawIcon, drawStar, PIECE_TEX, pieceKey, text } from '../ui/draw';
@@ -12,6 +14,8 @@ export class MenuScene extends Phaser.Scene {
   constructor() {
     super('Menu');
   }
+
+  private syncedOnce = false;
 
   create() {
     addBackground(this);
@@ -31,10 +35,12 @@ export class MenuScene extends Phaser.Scene {
     sign.fillStyle(C.brass, 1);
     for (const x of [W / 2 - 370, W / 2 + 370]) sign.fillCircle(x, 180, 10);
     text(this, W / 2, 232, 'Tinker Stack', 104);
-    text(this, W / 2, 322, 'мастерская деталей', 38, C.textDim, false);
+    text(this, W / 2, 322, 'гаражная мастерская', 38, C.textDim, false);
     ['r1', 'b2', 'y3'].forEach((name, i) => {
       const img = this.add.image(W / 2 + (i - 1) * 170, 520, pieceKey(code(name[0] as 'r', Number(name[1]) as 1))).setScale(130 / PIECE_TEX);
       this.tweens.add({ targets: img, y: 500, duration: 900 + i * 120, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: i * 160 });
+      // Шестерёнка и колесо медленно крутятся.
+      if (i > 0) this.tweens.add({ targets: img, angle: i === 1 ? 360 : -360, duration: i === 1 ? 6000 : 9000, repeat: -1 });
     });
 
     const next = Math.min(p.unlocked, LEVELS.length);
@@ -48,17 +54,44 @@ export class MenuScene extends Phaser.Scene {
     });
 
     // Сетка уровней 4 × 3.
-    const cols = 4;
-    const size = 190;
-    const gap = 30;
+    const cols = 5;
+    const size = 168;
+    const gap = 26;
     LEVELS.forEach((lv, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
       const inRow = Math.min(cols, LEVELS.length - row * cols);
       const x = W / 2 + (col - (inRow - 1) / 2) * (size + gap);
-      const y = 940 + row * (size + 70);
+      const y = 905 + row * (size + 74);
       this.levelTile(x, y, size, lv.id, lv.id <= p.unlocked, p.stars[lv.id] ?? 0, !!p.skipped[lv.id] && !p.stars[lv.id]);
     });
+
+    // Ретро-седан в гараже — под сеткой уровней.
+    const car = this.add.image(W / 2 + 10, 1490, 'car').setScale(0.92);
+    this.tweens.add({ targets: car, y: 1486, duration: 2400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+
+    // Аккаунт: гость — «Войти», вошёл — email (управление аккаунтом). Без ключей Supabase окно объяснит, что вход скоро.
+    const user = Account.user;
+    new Button(this, W / 2, 72, {
+      w: 600,
+      h: 96,
+      icon: user ? 'cloud' : 'user',
+      label: user ? shortEmail(user.email) : 'Войти / регистрация',
+      fontSize: user ? 32 : 36,
+      primary: !user,
+      onClick: () => {
+        sfx.tap();
+        openAuthDialog(user ? 'account' : 'register', { onClose: () => this.scene.isActive() && this.scene.restart() });
+      },
+    });
+    // Вошли/вышли или облако подтянуло прогресс с другого устройства — обновляем экран.
+    const off = Account.on((e) => {
+      if (e.type === 'changed' || (e.type === 'sync' && e.status === 'synced' && !this.syncedOnce)) {
+        this.syncedOnce = e.type === 'sync';
+        if (this.scene.isActive()) this.scene.restart();
+      }
+    });
+    this.events.once('shutdown', off);
 
     new Button(this, W / 2 - 170, 1760, { w: 300, h: 130, icon: 'stats', label: 'Статистика', fontSize: 36, onClick: () => this.scene.start('Stats') });
     const sound = new Button(this, W / 2 + 230, 1760, {
@@ -86,7 +119,7 @@ export class MenuScene extends Phaser.Scene {
     g.fillRoundedRect(-size / 2 + 12, -size / 2 + 10, size - 24, size * 0.26, 14);
     c.add(g);
     if (open) {
-      c.add(this.add.text(0, -14, String(id), { fontFamily: FONT, fontSize: '84px', color: C.text, fontStyle: 'bold' }).setOrigin(0.5).setShadow(0, 4, 'rgba(0,0,0,0.4)', 4));
+      c.add(this.add.text(0, -14, String(id), { fontFamily: FONT, fontSize: '84px', color: C.text, fontStyle: 'normal' }).setOrigin(0.5).setShadow(0, 4, 'rgba(0,0,0,0.4)', 4));
       const sg = this.add.graphics();
       for (let i = 0; i < 3; i++) drawStar(sg, (i - 1) * 50, size / 2 + 26, 22, i < stars ? C.star : C.starEmpty);
       c.add(sg);
@@ -113,4 +146,10 @@ export class MenuScene extends Phaser.Scene {
     sfx.tap();
     this.scene.start('Game', { levelIndex });
   }
+}
+
+/** Длинный email укорачиваем, чтобы влез в кнопку. */
+function shortEmail(email: string | null): string {
+  if (!email) return 'Аккаунт';
+  return email.length > 26 ? `${email.slice(0, 23)}…` : email;
 }

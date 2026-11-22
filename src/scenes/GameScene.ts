@@ -21,8 +21,9 @@ import { hint, solvableFrom } from '../core/solver';
 import type { Action, Effects, Level, State } from '../core/types';
 import { LEVELS } from '../levels/index';
 import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt } from '../storage';
-import { addBackground, Button, drawShelf, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
-import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, slotY, type BoardLayout } from '../ui/layout';
+import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
+import { drawPlank, drawRack } from '../ui/garage';
+import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, slotPos, type BoardLayout } from '../ui/layout';
 import { C, FONT, H, PIECE_COLORS, W } from '../ui/theme';
 
 /** Сколько ходов добавляет «+5 ходов» на экране «Почти!». */
@@ -71,6 +72,7 @@ export class GameScene extends Phaser.Scene {
   private movesText!: Phaser.GameObjects.Text;
   private movesLabel!: Phaser.GameObjects.Text;
   private movesBadge!: Phaser.GameObjects.Container;
+  private needle!: Phaser.GameObjects.Graphics;
   private undoBtn!: Button;
   private hintBtn!: Button;
   private magnetBtn?: Button;
@@ -158,57 +160,83 @@ export class GameScene extends Phaser.Scene {
     text(this, W / 2, HUD_Y - 22, `Уровень ${this.level.id}`, 58);
     text(this, W / 2, HUD_Y + 36, this.level.name, 34, C.textDim, false);
 
-    // Счётчик ходов — латунный жетон справа от бланка заказа.
+    // Счётчик ходов — манометр: стрелка показывает, сколько ходов осталось, цифра — точно.
     const c = this.add.container(900, ORDER_Y);
     const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.3);
-    g.fillCircle(4, 10, 100);
-    g.fillStyle(C.brassDark, 1);
-    g.fillCircle(0, 6, 100);
-    g.fillStyle(C.brass, 1);
-    g.fillCircle(0, 0, 98);
-    g.lineStyle(6, 0xfff0c0, 0.35);
-    g.strokeCircle(0, 0, 80);
-    this.movesText = this.add.text(0, -14, '', { fontFamily: FONT, fontSize: '84px', color: '#3a1d05', fontStyle: 'bold' }).setOrigin(0.5);
-    this.movesLabel = this.add.text(0, 50, '', { fontFamily: FONT, fontSize: '30px', color: '#5a3410', fontStyle: 'bold' }).setOrigin(0.5);
-    c.add([g, this.movesText, this.movesLabel]);
+    const R = 104;
+    g.fillStyle(0x000000, 0.35);
+    g.fillCircle(5, 10, R);
+    g.fillStyle(0x2d2a26, 1);
+    g.fillCircle(0, 0, R);
+    g.fillStyle(0x8a9096, 1);
+    g.fillCircle(0, 0, R - 8);
+    g.fillStyle(0xf3e8cc, 1);
+    g.fillCircle(0, 0, R - 16);
+    // Шкала 270° и красная зона «мало ходов».
+    const a0 = Phaser.Math.DegToRad(135);
+    const sweep = Phaser.Math.DegToRad(270);
+    g.lineStyle(12, 0xc8402e, 1);
+    g.beginPath();
+    g.arc(0, 0, R - 30, a0, a0 + sweep * 0.2, false);
+    g.strokePath();
+    for (let k = 0; k <= 10; k++) {
+      const a = a0 + (sweep * k) / 10;
+      g.lineStyle(k % 5 ? 3 : 5, 0x3a2a1c, 1);
+      g.lineBetween(Math.cos(a) * (R - 24), Math.sin(a) * (R - 24), Math.cos(a) * (R - 38), Math.sin(a) * (R - 38));
+    }
+    this.needle = this.add.graphics();
+    this.needle.fillStyle(0xb3261e, 1);
+    this.needle.fillTriangle(-5, 0, 5, 0, 0, -(R - 30));
+    this.needle.fillStyle(0x2d2a26, 1);
+    this.needle.fillCircle(0, 0, 11);
+    this.needle.setRotation(a0 + Math.PI / 2);
+    this.movesText = this.add.text(0, 44, '', { fontFamily: FONT, fontSize: '48px', color: '#3a1d05' }).setOrigin(0.5);
+    this.movesLabel = this.add.text(0, 80, '', { fontFamily: FONT, fontSize: '20px', color: '#6a4a2a' }).setOrigin(0.5);
+    // Стекло с бликом.
+    const glass = this.add.graphics();
+    glass.fillStyle(0xffffff, 0.16);
+    glass.fillEllipse(-26, -40, 90, 44);
+    c.add([g, this.needle, this.movesText, this.movesLabel, glass]);
     this.movesBadge = c;
   }
 
   private buildOrder() {
     const items = this.level.order;
     const w = 640;
-    const h = 250;
+    const h = 260;
     const cx = 410;
+    // Заказ-наряд на планшете с зажимом.
     const ticket = this.add.container(cx, ORDER_Y).setAngle(-1.2);
     const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.3);
-    g.fillRoundedRect(-w / 2 + 6, -h / 2 + 12, w, h, 14);
-    g.fillStyle(C.paper, 1);
-    g.fillRoundedRect(-w / 2, -h / 2, w, h, 14);
-    g.lineStyle(4, C.paperEdge, 1);
-    g.strokeRoundedRect(-w / 2 + 12, -h / 2 + 12, w - 24, h - 24, 8);
-    // Линейки бланка.
-    g.lineStyle(2, 0xc9ae80, 0.5);
-    for (let y = -h / 2 + 70; y < h / 2 - 20; y += 44) g.lineBetween(-w / 2 + 30, y, w / 2 - 30, y);
-    // Кнопка-гвоздик.
     g.fillStyle(0x000000, 0.35);
-    g.fillCircle(3, -h / 2 + 6, 15);
-    g.fillStyle(C.bad, 1);
-    g.fillCircle(0, -h / 2 + 2, 14);
-    g.fillStyle(0xffffff, 0.5);
-    g.fillCircle(-4, -h / 2 - 2, 5);
+    g.fillRoundedRect(-w / 2 + 8, -h / 2 + 14, w, h, 18);
+    g.fillStyle(0x6b4a2c, 1);
+    g.fillRoundedRect(-w / 2, -h / 2, w, h, 18);
+    g.fillStyle(0x84603c, 1);
+    g.fillRoundedRect(-w / 2 + 4, -h / 2 + 4, w - 8, h - 12, 15);
+    g.fillStyle(C.paper, 1);
+    g.fillRect(-w / 2 + 22, -h / 2 + 26, w - 44, h - 46);
+    g.lineStyle(2, 0xc9ae80, 0.6);
+    for (let y = -h / 2 + 84; y < h / 2 - 24; y += 42) g.lineBetween(-w / 2 + 36, y, w / 2 - 36, y);
+    // Металлический зажим.
+    g.fillStyle(0x6f757b, 1);
+    g.fillRoundedRect(-90, -h / 2 - 16, 180, 44, 10);
+    g.fillStyle(0xd6dadd, 1);
+    g.fillRoundedRect(-84, -h / 2 - 12, 168, 18, 8);
+    g.fillStyle(0x2d2a26, 1);
+    g.fillCircle(-60, -h / 2 + 6, 6);
+    g.fillCircle(60, -h / 2 + 6, 6);
     ticket.add(g);
-    ticket.add(this.add.text(-w / 2 + 34, -h / 2 + 22, 'ЗАКАЗ', { fontFamily: FONT, fontSize: '32px', color: C.ink, fontStyle: 'bold' }));
+    ticket.add(this.add.text(-w / 2 + 40, -h / 2 + 36, 'ЗАКАЗ-НАРЯД', { fontFamily: FONT, fontSize: '28px', color: C.ink }));
     this.tweens.add({ targets: ticket, angle: 0.6, duration: 2600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
     const step = Math.min(190, (w - 80) / items.length);
     this.orderSlots = items.map((o, i) => {
       const lx = (i - (items.length - 1) / 2) * step;
-      const ly = 20;
+      const ly = 26;
       const box = this.add.container(lx, ly);
       const icon = this.add.image(0, -8, pieceKey(o.piece)).setScale(118 / PIECE_TEX);
-      const count = this.add.text(52, 44, '', { fontFamily: FONT, fontSize: '40px', color: C.ink, fontStyle: 'bold' }).setOrigin(0.5);
+      const count = this.add.text(54, 42, '', { fontFamily: FONT, fontSize: '38px', color: C.ink }).setOrigin(0.5);
       const check = this.add.graphics();
       check.fillStyle(C.good, 1);
       check.fillCircle(0, 0, 34);
@@ -235,28 +263,35 @@ export class GameScene extends Phaser.Scene {
     this.pieceScale = this.layout.piece / PIECE_TEX;
     this.shelfG = [];
     this.hlG = [];
-    this.layout.shelves.forEach((box, i) => {
+    drawRack(this.add.graphics().setDepth(0), this.layout);
+    const L = this.layout;
+    L.shelves.forEach((box, i) => {
+      // Доска полки — своя графика, чтобы пружинить от приземления деталей.
       const g = this.add.graphics().setDepth(1);
-      drawShelf(g, 0, box.topY - box.baseY, 0, box.width);
+      drawPlank(g, box.right - box.left);
       g.setPosition(box.x, box.baseY);
       this.shelfG.push(g);
-      const hl = this.add.graphics().setDepth(2);
-      hl.setPosition(box.x, box.baseY);
-      this.hlG.push(hl);
-      const zoneTop = box.topY - this.layout.lift - 10;
-      const zoneH = box.baseY + 40 - zoneTop;
-      const zone = this.add.zone(box.x, zoneTop + zoneH / 2, Math.max(box.width + 30, this.layout.piece * 1.5), zoneH).setInteractive({ useHandCursor: true });
+      this.hlG.push(this.add.graphics().setDepth(2));
+      // Нажимать можно по всему ряду, включая место справа, куда выдвигается группа.
+      const x0 = box.left - 10;
+      const x1 = box.right + L.pull + 40;
+      const zone = this.add.zone((x0 + x1) / 2, box.baseY - box.rowH / 2 + 12, x1 - x0, box.rowH).setInteractive({ useHandCursor: true });
       zone.on('pointerdown', () => this.onShelfTap(i));
     });
     this.buildPieces();
+  }
+
+  /** Центр детали k на полке i. */
+  private slot(i: number, k: number) {
+    return slotPos(this.layout, i, k);
   }
 
   private buildPieces(popShelves?: Set<number>) {
     for (const col of this.pieces) for (const s of col) s.destroy();
     this.pieces = this.state.shelves.map((shelf, i) =>
       shelf.split('').map((p, k) => {
-        const box = this.layout.shelves[i];
-        const img = this.add.image(box.x, slotY(box, this.layout.pitch, k), pieceKey(p)).setScale(this.pieceScale).setDepth(10 + k);
+        const pos = this.slot(i, k);
+        const img = this.add.image(pos.x, pos.y, pieceKey(p)).setScale(this.pieceScale).setDepth(10 + k);
         if (popShelves?.has(i)) {
           img.setScale(this.pieceScale * 0.6).setAlpha(0.3);
           this.tweens.add({ targets: img, scale: this.pieceScale, alpha: 1, duration: 220, delay: k * 30, ease: 'Back.easeOut' });
@@ -288,11 +323,16 @@ export class GameScene extends Phaser.Scene {
 
   private refreshHud() {
     const rem = this.remaining();
+    // Стрелка манометра: доля оставшихся ходов (без лимита — стоит на максимуме).
+    const frac = rem === null || !this.limit ? 1 : Phaser.Math.Clamp(rem / this.limit, 0, 1);
+    const angle = Phaser.Math.DegToRad(135 + 270 * frac) + Math.PI / 2;
+    this.tweens.killTweensOf(this.needle);
+    this.tweens.add({ targets: this.needle, rotation: angle, duration: 420, ease: 'Back.easeOut' });
     if (rem === null) {
-      this.movesText.setText('∞').setFontSize(96);
+      this.movesText.setText('∞').setFontSize(54);
       this.movesLabel.setText('ходов');
     } else {
-      this.movesText.setText(String(Math.max(0, rem))).setFontSize(84);
+      this.movesText.setText(String(Math.max(0, rem))).setFontSize(48);
       this.movesLabel.setText(plural(rem, 'ход', 'хода', 'ходов'));
       this.movesText.setColor(rem <= 3 ? '#b3200f' : '#3a1d05');
     }
@@ -378,14 +418,16 @@ export class GameScene extends Phaser.Scene {
     sfx.pick();
     const g = topGroup(this.state.shelves[i])!;
     const col = this.pieces[i];
-    const box = this.layout.shelves[i];
     for (let k = col.length - g.count; k < col.length; k++) {
       const img = col[k];
       this.tweens.killTweensOf(img);
-      const up = slotY(box, this.layout.pitch, k) - this.layout.lift;
+      // Группа выдвигается с полки вправо и чуть приподнимается — «взял в руку».
+      const pos = this.slot(i, k);
+      const up = pos.y - this.layout.piece * 0.16;
       img.setDepth(40 + k);
       this.tweens.add({
         targets: img,
+        x: pos.x + this.layout.pull,
         y: up,
         scaleX: this.pieceScale * 1.08,
         scaleY: this.pieceScale * 1.08,
@@ -407,12 +449,13 @@ export class GameScene extends Phaser.Scene {
     if (i === null) return;
     if (withSound) sfx.drop();
     const col = this.pieces[i];
-    const box = this.layout.shelves[i];
     col.forEach((img, k) => {
       this.tweens.killTweensOf(img);
+      const pos = this.slot(i, k);
       this.tweens.add({
         targets: img,
-        y: slotY(box, this.layout.pitch, k),
+        x: pos.x,
+        y: pos.y,
         scaleX: this.pieceScale,
         scaleY: this.pieceScale,
         duration: 160,
@@ -433,8 +476,6 @@ export class GameScene extends Phaser.Scene {
       g.clear();
       this.tweens.killTweensOf(g);
       g.setAlpha(1);
-      const h = box.baseY - box.topY;
-      const w = box.width;
       let color: number | null = null;
       let width = 8;
       if (i === this.selected) color = C.select;
@@ -444,7 +485,9 @@ export class GameScene extends Phaser.Scene {
       } else if (magnet.has(i)) color = 0x7fd0ff;
       if (color === null) return;
       g.lineStyle(width, color, 0.95);
-      g.strokeRoundedRect(-w / 2 - 8, -h - 14, w + 16, h + 22, 18);
+      const x0 = box.left - 14;
+      const x1 = box.right + (i === this.selected ? this.layout.pull : 0) + 14;
+      g.strokeRoundedRect(x0, box.baseY - box.rowH + 22, x1 - x0, box.rowH - 4, 18);
       if (i !== this.selected) this.tweens.add({ targets: g, alpha: 0.35, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     });
   }
@@ -493,7 +536,6 @@ export class GameScene extends Phaser.Scene {
 
   /** Перелёт деталей по дуге с поворотом, приземление с приплющиванием и пылью. */
   private animateMove(fx: Effects, magnet: boolean, done: () => void) {
-    const { pitch } = this.layout;
     let last = 0;
     const landed = new Set<number>();
     fx.moved.forEach((m, j) => {
@@ -501,11 +543,11 @@ export class GameScene extends Phaser.Scene {
       this.pieces[m.to][m.toIndex] = img;
       this.tweens.killTweensOf(img);
       const from = { x: img.x, y: img.y };
-      const toBox = this.layout.shelves[m.to];
-      const to = { x: toBox.x, y: slotY(toBox, pitch, m.toIndex) };
+      const to = this.slot(m.to, m.toIndex);
       const dx = to.x - from.x;
-      const peak = Math.min(from.y, to.y) - 120 - Math.abs(dx) * 0.12;
-      const ctrl = { x: from.x + dx / 2, y: peak };
+      const dy = to.y - from.y;
+      // Полки друг над другом: деталь выносится дугой вправо, из стеллажа, и заходит обратно.
+      const ctrl = { x: Math.max(from.x, to.x) + 110 + Math.abs(dy) * 0.18, y: (from.y + to.y) / 2 - 50 - Math.abs(dx) * 0.1 };
       const dist = Math.hypot(dx, to.y - from.y);
       const duration = Math.min(460, 230 + dist * 0.12) + (magnet ? 80 : 0);
       const delay = j * (magnet ? 70 : 55);
@@ -538,10 +580,10 @@ export class GameScene extends Phaser.Scene {
             landed.add(m.to);
             this.wobbleShelf(m.to);
           }
-          // Детали ниже чуть пружинят от удара.
+          // Соседи на полке чуть отскакивают от удара.
           this.pieces[m.to].slice(0, m.toIndex).forEach((p, k) => {
             if (fx.moved.some((mm) => mm.to === m.to && mm.toIndex === k)) return;
-            this.tweens.add({ targets: p, y: slotY(toBox, pitch, k) + 5, duration: 60, yoyo: true, ease: 'Quad.easeOut' });
+            this.tweens.add({ targets: p, x: this.slot(m.to, k).x - 6, duration: 60, yoyo: true, ease: 'Quad.easeOut' });
           });
         },
       });
@@ -551,24 +593,22 @@ export class GameScene extends Phaser.Scene {
 
   private wobbleShelf(i: number) {
     const g = this.shelfG[i];
-    this.tweens.add({ targets: g, scaleY: 0.97, scaleX: 1.02, duration: 70, yoyo: true, ease: 'Quad.easeOut' });
+    const y0 = this.layout.shelves[i].baseY;
+    this.tweens.add({ targets: g, y: y0 + 5, duration: 70, yoyo: true, ease: 'Quad.easeOut', onComplete: () => g.setY(y0) });
   }
 
   /** Слияние: дрожь, схлопывание в центр, вспышка, искры, тряска; новая деталь выпрыгивает. */
   private animateMerge(fx: Effects, done: () => void) {
     const m = fx.merge!;
-    const box = this.layout.shelves[m.shelf];
-    const { pitch } = this.layout;
     const col = this.pieces[m.shelf];
     const four = col.splice(col.length - 4, 4);
-    const cx = box.x;
-    const cy = slotY(box, pitch, col.length + 1.5);
+    const { x: cx, y: cy } = this.slot(m.shelf, col.length + 1.5);
     const rank = rankOf(m.result);
     const tint = PIECE_COLORS[colorOf(m.result)].hex;
 
     // 1. Предвкушение: детали дрожат и светлеют.
     four.forEach((img, k) => {
-      this.tweens.add({ targets: img, x: box.x + (k % 2 ? 6 : -6), duration: 35, yoyo: true, repeat: 2 });
+      this.tweens.add({ targets: img, y: img.y + (k % 2 ? 6 : -6), duration: 35, yoyo: true, repeat: 2 });
       img.setTintFill(0xffffff);
       this.time.delayedCall(60, () => img.active && img.clearTint());
       this.time.delayedCall(120, () => img.active && img.setTintFill(0xfff4dc));
@@ -637,13 +677,17 @@ export class GameScene extends Phaser.Scene {
         const k = col.length;
         col.push(img);
         this.time.delayedCall(380, () => {
+          // Новая деталь съезжает к стойке и встаёт на своё место.
+          const pos = this.slot(m.shelf, k);
           this.tweens.add({
             targets: img,
-            y: slotY(box, pitch, k),
-            duration: 260,
+            x: pos.x,
+            y: pos.y,
+            rotation: -Math.PI * 0.5,
+            duration: 300,
             ease: 'Bounce.easeOut',
             onComplete: () => {
-              img.setDepth(10 + k);
+              img.setDepth(10 + k).setRotation(0);
               done();
             },
           });
@@ -799,9 +843,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private shelfPoint(i: number) {
-    const box = this.layout.shelves[i];
     const n = this.state.shelves[i].length;
-    return { x: box.x, y: slotY(box, this.layout.pitch, Math.max(0, n - 1)) };
+    return this.slot(i, Math.max(0, n - 1));
   }
 
   private showActionHand(a: Action, loops: number) {

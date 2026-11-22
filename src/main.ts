@@ -1,8 +1,11 @@
 import Phaser from 'phaser';
+import '@fontsource/russo-one/400.css';
 import { GameScene } from './scenes/GameScene';
 import { MenuScene } from './scenes/MenuScene';
 import { StatsScene } from './scenes/StatsScene';
 import { LEVELS } from './levels/index';
+import { Account } from './cloud/account';
+import { openAuthDialog } from './ui/AuthDialog';
 import { loadProgress, logEvent } from './storage';
 import { createTextures } from './ui/draw';
 import { C, H, W } from './ui/theme';
@@ -25,7 +28,16 @@ class BootScene extends Phaser.Scene {
   }
 }
 
-const game = new Phaser.Game({
+/** Холст рисует текст только загруженным шрифтом — ждём Russo One (не дольше 1,5 с, иначе запасной шрифт). */
+function fontsReady(): Promise<unknown> {
+  if (typeof document === 'undefined' || !document.fonts) return Promise.resolve();
+  const load = Promise.all([document.fonts.load('48px "Russo One"', 'Уровень 1'), document.fonts.load('48px "Russo One"', 'Tinker')]);
+  return Promise.race([load, new Promise((r) => setTimeout(r, 1500))]).catch(() => undefined);
+}
+
+let game: Phaser.Game;
+void fontsReady().then(() => {
+  game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
   width: W,
@@ -40,7 +52,16 @@ const game = new Phaser.Game({
   render: { antialias: true },
   banner: false,
   scene: [BootScene, MenuScene, GameScene, StatsScene],
+  });
+  // Для отладки в консоли браузера во время разработки.
+  if (import.meta.env.DEV) (window as unknown as { game: Phaser.Game }).game = game;
 });
 
-// Для отладки в консоли браузера во время разработки.
-if (import.meta.env.DEV) (window as unknown as { game: Phaser.Game }).game = game;
+// Аккаунт и облачное сохранение (если заданы ключи Supabase). Без ключей игра работает локально.
+Account.init();
+// Пришли по ссылке «сбросить пароль» — сразу просим новый пароль; ссылка устарела — объясняем.
+Account.on((e) => {
+  if (e.type === 'recovery') openAuthDialog('recovery');
+  if (e.type === 'link_error') openAuthDialog('login', { message: { text: e.message } });
+});
+

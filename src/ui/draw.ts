@@ -3,13 +3,14 @@
 import Phaser from 'phaser';
 import { COLORS, MAX_RANK } from '../core/types';
 import { code } from '../core/pieces';
-import { C, FONT, H, PIECE_COLORS, W, hex } from './theme';
+import { C, FONT, FONT_BODY, H, W } from './theme';
+import { drawPiece, PIECE_TEX } from './parts';
+import { BG_H, CAR_H, CAR_W, CONE_TEX, drawCar, drawCone, drawGarage, drawLamp, LAMP, LAMP_TEX } from './garage';
+
+export { PIECE_TEX };
 
 type G = Phaser.GameObjects.Graphics;
 type Ctx = CanvasRenderingContext2D;
-
-/** Размер текстуры детали (рисуется с запасом и уменьшается до нужного). */
-export const PIECE_TEX = 168;
 
 export const pieceKey = (p: string) => `piece-${p}`;
 
@@ -44,7 +45,10 @@ export function createTextures(scene: Phaser.Scene) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, 20, 12);
   });
-  canvasTex(scene, 'bg', W, H, drawBackground);
+  canvasTex(scene, 'bg', W, BG_H, drawGarage);
+  canvasTex(scene, 'lamp', LAMP_TEX.w, LAMP_TEX.h, drawLamp);
+  canvasTex(scene, 'cone', CONE_TEX.w, CONE_TEX.h, drawCone);
+  canvasTex(scene, 'car', CAR_W, CAR_H, (ctx) => drawCar(ctx, 0, 0, 1));
   canvasTex(scene, 'hand', 150, 190, drawHand);
   for (const c of COLORS) for (let r = 1; r <= MAX_RANK; r++) {
     const p = code(c, r as 1 | 2 | 3);
@@ -57,195 +61,6 @@ function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number, draw:
   const tex = scene.textures.createCanvas(key, w, h)!;
   draw(tex.getContext());
   tex.refresh();
-}
-
-// ---------------------------------------------------------------------------
-// Фон: стена из досок с волокнами и тёплым светом лампы сверху.
-
-function drawBackground(ctx: Ctx) {
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, hex(C.wallTop));
-  g.addColorStop(1, hex(C.wallBottom));
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  // Доски.
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const plank = 180;
-  for (let x = 0; x < W; x += plank) {
-    ctx.fillStyle = `rgba(${rnd() > 0.5 ? '255,220,180' : '0,0,0'},${0.02 + rnd() * 0.035})`;
-    ctx.fillRect(x, 0, plank, H);
-    // Волокна.
-    ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-    ctx.lineWidth = 2;
-    for (let k = 0; k < 7; k++) {
-      const gx = x + 12 + rnd() * (plank - 24);
-      ctx.beginPath();
-      ctx.moveTo(gx, 0);
-      for (let y = 0; y <= H; y += 120) ctx.lineTo(gx + Math.sin(y / 300 + k) * 6 + (rnd() - 0.5) * 4, y);
-      ctx.stroke();
-    }
-    // Сучок.
-    if (rnd() > 0.35) {
-      const kx = x + 40 + rnd() * (plank - 80);
-      const ky = 200 + rnd() * (H - 400);
-      ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-      for (let r = 6; r < 26; r += 6) {
-        ctx.beginPath();
-        ctx.ellipse(kx, ky, r * 0.7, r * 1.6, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-    // Шов между досками и гвозди.
-    ctx.fillStyle = hex(C.plankLine);
-    ctx.fillRect(x, 0, 5, H);
-    ctx.fillStyle = 'rgba(255,230,190,0.07)';
-    ctx.fillRect(x + 5, 0, 2, H);
-    for (const ny of [140, H - 140]) {
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath();
-      ctx.arc(x + 30, ny, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,220,170,0.25)';
-      ctx.beginPath();
-      ctx.arc(x + 28, ny - 2, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  // Тёплый свет лампы сверху и виньетка.
-  const lamp = ctx.createRadialGradient(W / 2, 260, 40, W / 2, 400, 1200);
-  lamp.addColorStop(0, 'rgba(255,200,120,0.28)');
-  lamp.addColorStop(0.5, 'rgba(255,170,90,0.08)');
-  lamp.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = lamp;
-  ctx.fillRect(0, 0, W, H);
-  const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.75);
-  vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.5)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, W, H);
-}
-
-// ---------------------------------------------------------------------------
-// Детали: круг (шайба) → квадрат (пластина с заклёпками) → звезда.
-
-function starPath(ctx: Ctx, cx: number, cy: number, r: number, inner = 0.5) {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    const rr = i % 2 === 0 ? r : r * inner;
-    const x = cx + Math.cos(a) * rr;
-    const y = cy + Math.sin(a) * rr;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-}
-
-function roundRectPath(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function rivet(ctx: Ctx, x: number, y: number, r: number, dark: string) {
-  ctx.fillStyle = dark;
-  ctx.beginPath();
-  ctx.arc(x, y + 1.5, r, 0, Math.PI * 2);
-  ctx.fill();
-  const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, 0, x, y, r);
-  g.addColorStop(0, '#fff8e6');
-  g.addColorStop(1, '#c9a46a');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(x, y, r * 0.85, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-export function drawPiece(ctx: Ctx, color: string, rank: number) {
-  const pc = PIECE_COLORS[color];
-  const S = PIECE_TEX;
-  const c = S / 2;
-  const R = S * 0.42;
-  ctx.lineJoin = 'round';
-  // Мягкая тень снизу.
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
-  ctx.beginPath();
-  ctx.ellipse(c, c + R * 0.95, R * 0.8, R * 0.16, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const body = (path: () => void) => {
-    // Тёмный «бортик» снизу — объём.
-    ctx.save();
-    ctx.translate(0, S * 0.035);
-    path();
-    ctx.fillStyle = pc.dark;
-    ctx.fill();
-    ctx.restore();
-    path();
-    const g = ctx.createRadialGradient(c - R * 0.35, c - R * 0.45, R * 0.1, c, c, R * 1.15);
-    g.addColorStop(0, pc.light);
-    g.addColorStop(0.45, pc.base);
-    g.addColorStop(1, pc.dark);
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.lineWidth = S * 0.03;
-    ctx.strokeStyle = pc.dark;
-    ctx.stroke();
-  };
-
-  if (rank === 1) {
-    body(() => {
-      ctx.beginPath();
-      ctx.arc(c, c, R * 0.86, 0, Math.PI * 2);
-    });
-    // Шайба: внутреннее кольцо и отверстие.
-    ctx.lineWidth = S * 0.035;
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.beginPath();
-    ctx.arc(c, c, R * 0.5, Math.PI * 0.9, Math.PI * 1.9);
-    ctx.stroke();
-    ctx.fillStyle = pc.dark;
-    ctx.beginPath();
-    ctx.arc(c, c + 2, R * 0.22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath();
-    ctx.arc(c, c + 3, R * 0.17, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (rank === 2) {
-    const s = R * 1.62;
-    body(() => roundRectPath(ctx, c - s / 2, c - s / 2, s, s, s * 0.2));
-    // Выпуклая середина и четыре заклёпки.
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-    ctx.lineWidth = S * 0.025;
-    roundRectPath(ctx, c - s * 0.26, c - s * 0.26, s * 0.52, s * 0.52, s * 0.1);
-    ctx.stroke();
-    const q = s * 0.33;
-    for (const [dx, dy] of [
-      [-1, -1],
-      [1, -1],
-      [-1, 1],
-      [1, 1],
-    ])
-      rivet(ctx, c + dx * q, c + dy * q, S * 0.04, pc.dark);
-  } else {
-    body(() => starPath(ctx, c, c + R * 0.06, R * 1.08, 0.52));
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.beginPath();
-    ctx.arc(c, c + R * 0.06, R * 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    rivet(ctx, c, c + R * 0.06, S * 0.05, pc.dark);
-  }
-  // Блик.
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
-  ctx.beginPath();
-  ctx.ellipse(c - R * 0.34, c - R * 0.42, R * 0.22, R * 0.11, -0.6, 0, Math.PI * 2);
-  ctx.fill();
 }
 
 // ---------------------------------------------------------------------------
@@ -304,46 +119,6 @@ function drawHand(ctx: Ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// Полка: деревянная стойка с задником, боковинами и латунными уголками.
-
-export function drawShelf(g: G, x: number, topY: number, baseY: number, w: number) {
-  const h = baseY - topY;
-  const post = 14;
-  g.clear();
-  // Тень на стене.
-  g.fillStyle(0x000000, 0.28);
-  g.fillRoundedRect(x - w / 2 - 4, topY + 14, w + 18, h + 30, 18);
-  // Задник.
-  g.fillStyle(C.shelfBack, 1);
-  g.fillRoundedRect(x - w / 2, topY, w, h, 14);
-  g.fillStyle(C.shelfInner, 1);
-  g.fillRoundedRect(x - w / 2 + post, topY + 6, w - post * 2, h - 6, 8);
-  // Полоски-полочки внутри (едва заметные).
-  g.fillStyle(0x000000, 0.12);
-  for (let k = 1; k < 4; k++) g.fillRect(x - w / 2 + post, baseY - (h / 4) * k, w - post * 2, 3);
-  // Боковины.
-  g.fillStyle(C.wood, 1);
-  g.fillRoundedRect(x - w / 2, topY - 6, post, h + 6, 6);
-  g.fillRoundedRect(x + w / 2 - post, topY - 6, post, h + 6, 6);
-  g.fillStyle(C.woodLight, 1);
-  g.fillRect(x - w / 2 + 3, topY - 2, 3, h - 2);
-  g.fillRect(x + w / 2 - post + 3, topY - 2, 3, h - 2);
-  // Основание.
-  g.fillStyle(C.woodDark, 1);
-  g.fillRoundedRect(x - w / 2 - 12, baseY - 2, w + 24, 34, 8);
-  g.fillStyle(C.wood, 1);
-  g.fillRoundedRect(x - w / 2 - 12, baseY - 6, w + 24, 26, 8);
-  g.fillStyle(C.woodLight, 1);
-  g.fillRect(x - w / 2 - 4, baseY - 3, w + 8, 4);
-  // Латунные уголки.
-  g.fillStyle(C.brass, 1);
-  for (const sx of [-1, 1]) {
-    g.fillCircle(x + sx * (w / 2 + 2), baseY + 7, 6);
-    g.fillCircle(x + sx * (w / 2 - post / 2), topY + 2, 5);
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Иконки интерфейса
 
 export type IconName =
@@ -362,7 +137,9 @@ export type IconName =
   | 'skip'
   | 'plus'
   | 'magnet'
-  | 'check';
+  | 'check'
+  | 'cloud'
+  | 'user';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -483,6 +260,16 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
       g.fillRect(r - s * 0.085, s * 0.18, s * 0.17, s * 0.13);
       break;
     }
+    case 'cloud':
+      g.fillCircle(-s * 0.16, s * 0.04, s * 0.17);
+      g.fillCircle(s * 0.06, -s * 0.06, s * 0.22);
+      g.fillCircle(s * 0.24, s * 0.08, s * 0.14);
+      g.fillRoundedRect(-s * 0.33, s * 0.04, s * 0.71, s * 0.18, s * 0.09);
+      break;
+    case 'user':
+      g.fillCircle(0, -s * 0.12, s * 0.17);
+      g.fillRoundedRect(-s * 0.3, s * 0.1, s * 0.6, s * 0.26, { tl: s * 0.2, tr: s * 0.2, bl: s * 0.04, br: s * 0.04 });
+      break;
     case 'check':
       g.lineStyle(s * 0.16, color, 1);
       g.beginPath();
@@ -518,10 +305,9 @@ export function drawStar(g: G, x: number, y: number, r: number, color: number, a
 export function text(scene: Phaser.Scene, x: number, y: number, str: string, size: number, color = C.text, bold = true) {
   return scene.add
     .text(x, y, str, {
-      fontFamily: FONT,
+      fontFamily: bold ? FONT : FONT_BODY,
       fontSize: `${size}px`,
       color,
-      fontStyle: bold ? 'bold' : 'normal',
       align: 'center',
     })
     .setOrigin(0.5)
@@ -529,19 +315,46 @@ export function text(scene: Phaser.Scene, x: number, y: number, str: string, siz
 }
 
 /**
- * Фон мастерской на весь экран и центрирование камеры. Игра рисуется в поле 1080×1920,
- * а в режиме EXPAND холст занимает весь экран: лишнее место по краям заполняет фон, без полос.
+ * Гараж на весь экран, качающаяся лампа с конусом света и пылинки в луче; камера центрируется.
+ * Игра рисуется в поле 1080×1920, а в режиме EXPAND холст занимает весь экран: лишнее место
+ * по краям заполняет фон (он нарисован с запасом сверху и снизу), без полос.
  */
 export function addBackground(scene: Phaser.Scene) {
   const bg = scene.add.image(W / 2, H / 2, 'bg').setDepth(-100);
   const fit = () => {
     const { width, height } = scene.scale;
     scene.cameras.main.setScroll(-(width - W) / 2, -(height - H) / 2);
-    bg.setScale(Math.max(width / W, height / H) * 1.02);
+    bg.setScale(Math.max(width / W, height / BG_H, 1));
   };
   fit();
   scene.scale.on('resize', fit);
   scene.events.once('shutdown', () => scene.scale.off('resize', fit));
+
+  // Лампа на шнуре чуть покачивается, конус света качается вместе с ней.
+  const lamp = scene.add.container(LAMP.x, LAMP.y).setDepth(-70);
+  const cone = scene.add.image(0, LAMP_TEX.bulbY - 10, 'cone').setOrigin(0.5, 0).setBlendMode(Phaser.BlendModes.ADD);
+  const glow = scene.add.image(0, LAMP_TEX.bulbY, 'glow').setTint(0xffc46b).setScale(2.4).setAlpha(0.55).setBlendMode(Phaser.BlendModes.ADD);
+  lamp.add([cone, scene.add.image(0, 0, 'lamp').setOrigin(0.5, 0), glow]);
+  lamp.setAngle(-1.6);
+  scene.tweens.add({ targets: lamp, angle: 1.6, duration: 3200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  // Лёгкое мерцание лампы накаливания.
+  scene.tweens.add({ targets: [glow, cone], alpha: { from: 1, to: 0.86 }, duration: 1700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+
+  // Пылинки, медленно плывущие в луче.
+  const dust = scene.add.particles(0, 0, 'dot', {
+    x: { min: LAMP.x - 260, max: LAMP.x + 380 },
+    y: { min: 220, max: 1500 },
+    lifespan: { min: 5000, max: 9000 },
+    speedX: { min: -8, max: 10 },
+    speedY: { min: -10, max: 6 },
+    scale: { min: 0.12, max: 0.32 },
+    alpha: { onEmit: () => 0, onUpdate: (_p: unknown, _k: string, t: number) => Math.sin(t * Math.PI) * 0.5 },
+    tint: 0xffd9a0,
+    frequency: 260,
+    blendMode: Phaser.BlendModes.ADD,
+  });
+  dust.setDepth(-60);
+  dust.fastForward(6000);
   return bg;
 }
 
@@ -580,7 +393,7 @@ export class Button extends Phaser.GameObjects.Container {
           fontFamily: FONT,
           fontSize: `${opts.fontSize ?? Math.round(opts.h * 0.36)}px`,
           color: opts.primary ? '#3a1d05' : C.text,
-          fontStyle: 'bold',
+          fontStyle: 'normal',
         })
         .setOrigin(0.5);
       this.add(this.labelT);
@@ -661,7 +474,7 @@ export class Button extends Phaser.GameObjects.Container {
     g.fillCircle(0, 0, 26);
     g.lineStyle(5, 0x3a1d05, 1);
     g.strokeCircle(0, 0, 26);
-    const t = this.scene.add.text(0, -1, value, { fontFamily: FONT, fontSize: '30px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
+    const t = this.scene.add.text(0, -1, value, { fontFamily: FONT, fontSize: '30px', color: '#fff', fontStyle: 'normal' }).setOrigin(0.5);
     c.add([g, t]);
     this.add(c);
     this.badgeC = c;

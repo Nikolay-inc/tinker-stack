@@ -132,6 +132,9 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   extra_moves: '+5 ходов',
   auto_ease: 'облегчение',
   level_skipped: 'пропущен',
+  signup: 'регистрация',
+  login: 'вход',
+  logout: 'выход',
 };
 
 export function eventLine(e: LogEvent): string {
@@ -153,7 +156,11 @@ export function eventLine(e: LogEvent): string {
 }
 
 /** Текст, который игрок копирует и присылает после плейтеста. */
-export function statsText(levelCount: number, userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '—'): string {
+export function statsText(
+  levelCount: number,
+  userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '—',
+  accountLabel = 'гость',
+): string {
   const save = SaveService.load();
   const log = save.log;
   const rows = summarize(log, levelCount);
@@ -164,7 +171,7 @@ export function statsText(levelCount: number, userAgent = typeof navigator !== '
     'Tinker Stack — статистика',
     `Пройдено уровней: ${passed} из ${levelCount}`,
     `Время в уровнях: ${fmtTime(totalMs)}, сессий: ${sessions}`,
-    `Игрок: ID ${save.profile.playerId} · подсказок ${save.profile.hintsUsed}`,
+    `Игрок: ID ${save.profile.playerId} · подсказок ${save.profile.hintsUsed} · ${accountLabel}`,
     `Первый запуск: ${log[0]?.t ?? '—'}`,
     `Устройство: ${userAgent}`,
     '',

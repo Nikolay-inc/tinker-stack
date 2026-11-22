@@ -4,7 +4,10 @@
 export const W = 1080;
 export const H = 1920;
 
-export const FONT = '"Trebuchet MS", "Avenir Next", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif';
+/** Заголовки, кнопки, цифры — «гаражный» шрифт Russo One (лежит в бандле, см. main.ts). */
+export const FONT = '"Russo One", "Trebuchet MS", "Avenir Next", "Segoe UI", system-ui, sans-serif';
+/** Мелкий поясняющий текст — системный шрифт, он читабельнее на маленьком размере. */
+export const FONT_BODY = '"Trebuchet MS", "Avenir Next", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif';
 export const MONO = 'Menlo, Consolas, "Roboto Mono", monospace';
 
 export const C = {

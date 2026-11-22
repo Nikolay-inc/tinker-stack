@@ -3,6 +3,7 @@
 import Phaser from 'phaser';
 import { LEVELS } from '../levels/index';
 import { sfx } from '../audio';
+import { Account } from '../cloud/account';
 import { fmtTime, loadLog, resetAll, statsText, summarize } from '../storage';
 import { addBackground, Button, text } from '../ui/draw';
 import { C, MONO, W } from '../ui/theme';
@@ -61,7 +62,7 @@ export class StatsScene extends Phaser.Scene {
       label: 'Скопировать',
       primary: true,
       onClick: async () => {
-        const str = statsText(LEVELS.length);
+        const str = statsText(LEVELS.length, navigator.userAgent, Account.user ? 'аккаунт (облако)' : 'гость');
         const ok = await copyText(str);
         status.setText(ok ? 'Скопировано — отправь в чат плейтеста' : 'Не получилось — скопируй текст вручную');
         if (!ok) showTextFallback(str);

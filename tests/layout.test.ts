@@ -1,30 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { CAPACITY } from '../src/core/types';
-import { boardLayout, BUTTONS_Y, ORDER_H, ORDER_Y, slotY } from '../src/ui/layout';
+import { boardLayout, BUTTONS_Y, ORDER_H, ORDER_Y, slotPos } from '../src/ui/layout';
 import { W } from '../src/ui/theme';
 
-describe('раскладка полок', () => {
+describe('раскладка стеллажа', () => {
   // 3–7 полок в уровнях + 1 полка незаметного облегчения.
   for (let n = 3; n <= 8; n++) {
-    it(`${n} полок помещаются между заказом и кнопками и не перекрываются`, () => {
+    it(`${n} полок: всё между заказом и кнопками, ряды не перекрываются, выдвинутая группа в экране`, () => {
       const L = boardLayout(n);
       expect(L.shelves).toHaveLength(n);
-      for (const b of L.shelves) {
-        expect(b.x - b.width / 2 - 12).toBeGreaterThan(0);
-        expect(b.x + b.width / 2 + 12).toBeLessThan(W);
-        // Поднятая группа не залезает на бланк заказа, основание — на кнопки.
-        const liftedTop = slotY(b, L.pitch, CAPACITY - 1) - L.lift - L.piece / 2;
-        expect(liftedTop).toBeGreaterThan(ORDER_Y + ORDER_H / 2 - 20);
-        expect(b.baseY + 34).toBeLessThan(BUTTONS_Y - 75);
-        // Все 4 детали внутри полки.
-        expect(slotY(b, L.pitch, CAPACITY - 1) - L.piece / 2).toBeGreaterThanOrEqual(b.topY - 2);
+      expect(L.rackTop).toBeGreaterThan(ORDER_Y + ORDER_H / 2 - 10);
+      expect(L.rackBottom + 20).toBeLessThan(BUTTONS_Y - 75);
+      expect(L.rackLeft).toBeGreaterThan(0);
+      for (let i = 0; i < n; i++) {
+        const b = L.shelves[i];
+        const first = slotPos(L, i, 0);
+        const last = slotPos(L, i, CAPACITY - 1);
+        // Детали на доске, между стойкой и правым краем.
+        expect(first.x - L.piece / 2).toBeGreaterThanOrEqual(b.left);
+        expect(last.x + L.piece / 2).toBeLessThanOrEqual(b.right);
+        // Выдвинутая вправо группа не уходит за край экрана.
+        expect(last.x + L.pull + L.piece / 2).toBeLessThan(W - 10);
+        // Деталь помещается в высоту ряда и не залезает на полку выше.
+        const top = first.y - L.piece / 2;
+        if (i > 0) expect(top).toBeGreaterThan(L.shelves[i - 1].baseY + 20);
+        expect(b.rowH).toBeGreaterThan(L.piece);
       }
-      const rows = new Map<number, number[]>();
-      for (const b of L.shelves) rows.set(b.baseY, [...(rows.get(b.baseY) ?? []), b.x]);
-      for (const xs of rows.values()) {
-        xs.sort((a, b) => a - b);
-        for (let i = 1; i < xs.length; i++) expect(xs[i] - xs[i - 1]).toBeGreaterThan(L.shelves[0].width + 20);
-      }
+      // Ряд по высоте не меньше пальца на 375 px (44 css px ≈ 127 пикселей поля).
+      expect(L.shelves[0].rowH).toBeGreaterThanOrEqual(127);
     });
   }
 });
