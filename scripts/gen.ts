@@ -9,6 +9,7 @@ import { parsePiece, pieceName } from '../src/core/pieces';
 import { solve } from '../src/core/solver';
 import { CAPACITY, type Level } from '../src/core/types';
 import { validateLevel } from '../src/core/level';
+import { safetyReport } from '../src/core/safety';
 
 const args = new Map<string, string>();
 const argv = process.argv.slice(2);
@@ -29,13 +30,18 @@ const min = Number(args.get('min') ?? 1);
 const max = Number(args.get('max') ?? 99);
 const tries = Number(args.get('tries') ?? 300);
 const show = Number(args.get('show') ?? 5);
+// Безопасность начала: --safe D — никакие D первых ходов не ведут в тупик/проигрыш;
+// --first N — не меньше N разных ходов на старте; --reserve R — лимит = минимум + R (иначе без лимита).
+const safe = Number(args.get('safe') ?? 0);
+const first = Number(args.get('first') ?? 0);
+const reserve = args.has('reserve') ? Number(args.get('reserve')) : null;
 let seed = Number(args.get('seed') ?? 1);
 const rnd = () => {
   seed = (seed * 1664525 + 1013904223) >>> 0;
   return seed / 2 ** 32;
 };
 
-const found: { min: number; magnet: number; shelves: string[][] }[] = [];
+const found: { min: number; magnet: number; first: number; shelves: string[][] }[] = [];
 const seen = new Set<string>();
 for (let t = 0; t < tries; t++) {
   const deal: string[][] = Array.from({ length: shelves }, () => []);
@@ -58,12 +64,15 @@ for (let t = 0; t < tries; t++) {
   seen.add(key);
   const r = solve(initialState(level), { magnet: false, maxStates: 1_500_000 });
   if (!r.solvable || r.minMoves < min || r.minMoves > max) continue;
+  const lv = { ...level, moves: reserve === null ? null : r.minMoves + reserve };
+  const sr = safetyReport(lv, safe);
+  if (sr.safeMoves < safe || sr.firstMoves < first) continue;
   const m = solve(initialState(level), { magnet: true, maxStates: 1_500_000 });
-  found.push({ min: r.minMoves, magnet: m.minMoves, shelves: deal });
+  found.push({ min: r.minMoves, magnet: m.minMoves, first: sr.firstMoves, shelves: deal });
 }
-found.sort((a, b) => b.min - a.min || a.magnet - b.magnet);
+found.sort((a, b) => b.min - a.min || b.first - a.first || a.magnet - b.magnet);
 console.log(`Найдено ${found.length} раскладок с минимумом ${min}–${max} ходов`);
 for (const f of found.slice(0, show)) {
-  console.log(`\nмин. ${f.min}, с магнитом ${f.magnet}`);
+  console.log(`\nмин. ${f.min}, с магнитом ${f.magnet}, ходов на старте ${f.first}`);
   console.log(JSON.stringify(f.shelves.map((s) => s.map(pieceName))));
 }

@@ -7,6 +7,7 @@ import { initialState, magnetTargets, starThresholds, apply, magnetCount } from 
 import { validateLevel } from '../src/core/level';
 import { colorOf, rankOf } from '../src/core/pieces';
 import { solve } from '../src/core/solver';
+import { safetyReport } from '../src/core/safety';
 import type { Level } from '../src/core/types';
 
 /** План обучающих уровней 1–10 (правила из CLAUDE.md). */
@@ -34,6 +35,14 @@ const T = (
   magnet: boolean,
   note: string,
 ): Target => ({ shelves, colors, positions, rank3, reserve, tutorial, magnet, note });
+
+/**
+ * Безопасность начала (правило проекта): на 1–5 никакие 3 первых хода, на 6–10 никакие 2
+ * не приводят в тупик или в проигрыш; на старте не меньше 4 разных ходов.
+ */
+const SAFE_EARLY = 3;
+const SAFE_LATE = 2;
+const MIN_FIRST_MOVES = 4;
 
 const CURVE: Target[] = [
   T([3, 4], 2, [1, 1], false, null, 'moves', false, 'только слияние 1→2, рука'),
@@ -63,6 +72,8 @@ for (const [i, level] of LEVELS.entries()) {
   const withMagnet = level.magnet ? solve(start, { magnet: true }) : plain;
   // Незаметное облегчение после 2 поражений: +1 пустая полка (без лимита) или +3 хода (с лимитом).
   const eased = level.moves === null ? solve(initialState(level, { extraShelves: 1 }), { magnet: false }) : plain;
+  const safeNeed = i < 5 ? SAFE_EARLY : SAFE_LATE;
+  const safety = plain.solvable ? safetyReport(level, safeNeed) : { firstMoves: 0, safeMoves: 0, trap: null };
   const ms = Math.round(performance.now() - t0);
 
   const colors = new Set(level.shelves.flat().map(colorOf)).size;
@@ -104,6 +115,10 @@ for (const [i, level] of LEVELS.entries()) {
       if (!r?.fx.merge) err.push('магнит на старте не даёт слияния — нечему учить');
       if (withMagnet.minMoves >= plain.minMoves) err.push('магнит не экономит ходы');
     }
+    if (plain.solvable && safety.safeMoves < safeNeed) {
+      err.push(`за ${safety.trap!.moves} ${safety.trap!.moves === 1 ? 'ход' : 'хода'} можно попасть ${safety.trap!.deadEnd ? 'в тупик' : 'в проигрыш'}, нужно безопасно не меньше ${safeNeed}`);
+    }
+    if (plain.solvable && safety.firstMoves < MIN_FIRST_MOVES) err.push(`на старте ходов ${safety.firstMoves}, нужно не меньше ${MIN_FIRST_MOVES}`);
     if (plain.solvable && prevMin && plain.minMoves > prevMin + 2) warn.push(`скачок сложности: ${prevMin} → ${plain.minMoves} ходов`);
     if (plain.solvable && plain.minMoves < prevMin - 1) warn.push(`уровень легче предыдущего: ${prevMin} → ${plain.minMoves} ходов`);
   } else {
@@ -126,6 +141,8 @@ for (const [i, level] of LEVELS.entries()) {
     level.magnet ? (withMagnet.solvable ? String(withMagnet.minMoves) : '—') : '·',
     reserve === null ? '∞' : `+${reserve}`,
     level.stars ? `${level.stars.two}/${level.stars.three}` : 'отмены',
+    String(safety.firstMoves),
+    safety.trap ? String(safety.safeMoves) : `≥${safety.safeMoves}`,
     String(plain.states),
     `${ms} мс`,
     err.length ? '✗' : warn.length ? '!' : '✓',
@@ -134,13 +151,14 @@ for (const [i, level] of LEVELS.entries()) {
   for (const m of warn) notes.push(`! ${level.id}. ${m}`);
 }
 
-const head = ['#', 'Уровень', 'Полок', 'Цветов', 'Деталей', 'Заказ', 'Лимит', 'Мин. ходов', 'С магнитом', 'Запас', 'Звёзды 2/3', 'Состояний', 'Время', ''];
+const head = ['#', 'Уровень', 'Полок', 'Цветов', 'Деталей', 'Заказ', 'Лимит', 'Мин. ходов', 'С магнитом', 'Запас', 'Звёзды 2/3', 'Ходов на старте', 'Безопасно', 'Состояний', 'Время', ''];
 const widths = head.map((h, c) => Math.max(h.length, ...rows.map((r) => r[c].length)));
 const line = (r: string[]) => r.map((v, c) => (c === 1 || c === 5 ? v.padEnd(widths[c]) : v.padStart(widths[c]))).join(' | ');
 console.log(line(head));
 console.log(widths.map((w) => '-'.repeat(w)).join('-|-'));
 for (const r of rows) console.log(line(r));
 console.log('\nМин. ходов — минимум по решателю (BFS) без магнита; «С магнитом» — если магнит использовать (он ходом не считается).');
+console.log('Ходов на старте — сколько разных ходов можно сделать первым. Безопасно — сколько первых ходов подряд нельзя проиграть, как ни ходи (1–5: ≥3, 6–10: ≥2).');
 console.log('Запас — лимит минус минимум. Звёзды: с лимитом — по оставшимся ходам (3 — от запаса − 1, 2 — от половины); без лимита — по отменам.');
 if (notes.length) console.log('\n' + notes.join('\n'));
 if (errors) {
