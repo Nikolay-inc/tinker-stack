@@ -151,7 +151,7 @@ export function eventLine(e: LogEvent): string {
     e.undos ? `отмен ${e.undos}` : '',
     e.reason && (e.reason === 'moves' ? 'ходы кончились' : 'ходов нет'),
     e.streak !== undefined && `серия ${e.streak}`,
-    e.ease && (e.ease === 'shelf' ? '+1 полка' : `+${e.added ?? 3} хода`),
+    e.ease && (e.ease === 'shelf' ? '+1 полка' : e.ease === 'step1' || e.ease === 'step2' ? `шаг ${e.ease.slice(4)}, лимит +${e.added ?? 0}` : `+${e.added ?? 3} хода`),
     e.method,
   ]
     .filter(Boolean)

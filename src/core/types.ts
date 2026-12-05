@@ -27,6 +27,16 @@ export interface OrderItem {
 
 export type Tutorial = 'moves' | 'magnet' | null;
 
+/** Шаг заранее посчитанного облегчения (src/core/ease.ts). */
+export interface EaseStep {
+  /** Полки снизу вверх (коды деталей). */
+  shelves: PieceCode[][];
+  /** Лимит ходов; null — без лимита. */
+  moves: number | null;
+  /** Минимум ходов по решателю (без магнита) — verify сверяет. */
+  minMoves: number;
+}
+
 export interface Level {
   id: number;
   name: string;
@@ -41,6 +51,8 @@ export interface Level {
   tutorial: Tutorial;
   /** Доступен ли магнит. */
   magnet: boolean;
+  /** Облегчение после 2 и после 4 поражений подряд (npm run ease). */
+  ease?: EaseStep[];
 }
 
 export interface State {

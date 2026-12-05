@@ -10,6 +10,8 @@
     "test": "vitest run",
     "verify": "vite-node scripts/verify.ts",
     "gen": "vite-node scripts/gen.ts",
+    "pick": "vite-node scripts/pick.ts",
+    "ease": "vite-node scripts/ease.ts",
     "i18n-check": "vite-node scripts/i18n-check.ts"
   },
   "dependencies": {

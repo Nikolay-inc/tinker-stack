@@ -69,8 +69,8 @@ export interface LogEvent {
   reason?: 'moves' | 'stuck';
   /** Серия поражений подряд. */
   streak?: number;
-  /** Что добавило облегчение: 'shelf' — пустая полка, 'moves' — +3 хода. */
-  ease?: 'shelf' | 'moves';
+  /** Облегчение: step1/step2 — заранее посчитанный шаг (npm run ease); shelf/moves — запасной вариант (+1 полка / +3 хода). */
+  ease?: 'shelf' | 'moves' | 'step1' | 'step2';
   added?: number;
   /** Способ хода (событие move): тап по двум полкам или перетаскивание. */
   method?: 'tap' | 'drag';

@@ -13,6 +13,8 @@ export interface LevelJson {
   stars?: { two: number; three: number } | null;
   tutorial?: Tutorial;
   magnet?: boolean;
+  /** Заранее посчитанное облегчение (npm run ease): полки, лимит, минимум ходов. */
+  ease?: { shelves: string[][]; moves: number | null; minMoves: number }[];
 }
 
 export function parseLevel(id: number, json: LevelJson): Level {
@@ -26,6 +28,7 @@ export function parseLevel(id: number, json: LevelJson): Level {
     stars: json.stars ?? null,
     tutorial: json.tutorial ?? null,
     magnet: json.magnet ?? true,
+    ease: json.ease?.map((e) => ({ shelves: e.shelves.map((s) => s.map(parsePiece)), moves: e.moves, minMoves: e.minMoves })),
   };
 }
 
@@ -89,4 +92,22 @@ export function validateLevel(level: Level): string[] {
     if (!level.stars) err.push('у уровня с лимитом нет порогов звёзд');
   } else if (level.stars) err.push('у уровня без лимита не должно быть порогов звёзд');
   return err;
+}
+
+/**
+ * JSON уровня в том же виде, что файлы src/levels/<мир>/NN.json: отступ 2, короткие массивы и объекты
+ * (полка, заказ, звёзды) — в одну строку. Пишут npm run ease, npm run pick и экспорт редактора.
+ */
+export function formatLevelJson(v: unknown, ind = ''): string {
+  const flat = (x: unknown) => typeof x !== 'object' || x === null;
+  if (Array.isArray(v)) {
+    if (v.every(flat)) return `[${v.map((x) => JSON.stringify(x)).join(', ')}]`;
+    return `[\n${v.map((x) => `${ind}  ${formatLevelJson(x, `${ind}  `)}`).join(',\n')}\n${ind}]`;
+  }
+  if (v && typeof v === 'object') {
+    const e = Object.entries(v).filter(([, x]) => x !== undefined);
+    if (e.every(([, x]) => flat(x))) return `{ ${e.map(([k, x]) => `${JSON.stringify(k)}: ${JSON.stringify(x)}`).join(', ')} }`;
+    return `{\n${e.map(([k, x]) => `${ind}  ${JSON.stringify(k)}: ${formatLevelJson(x, `${ind}  `)}`).join(',\n')}\n${ind}}`;
+  }
+  return JSON.stringify(v);
 }

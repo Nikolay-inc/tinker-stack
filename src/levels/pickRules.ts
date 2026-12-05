@@ -1,0 +1,56 @@
+// Правила подбора уровня из кандидатов генератора под место плана (npm run pick). Чистые функции с тестом.
+
+import type { Candidate } from '../core/generator';
+import { parsePiece, rankOf } from '../core/pieces';
+import { MAX_STEP, MIN_FIRST_MOVES, type Mechanic, type Slot } from './curve';
+
+/** Механики, которые уже есть в игре (остальные из плана появятся на этапах 5–10). */
+export const IMPLEMENTED: Mechanic[] = ['magnet'];
+
+/** Чего не хватает механик места — уровень под него пока не подобрать. */
+export function missingMechanics(slot: Slot): Mechanic[] {
+  return slot.needs.filter((m) => !IMPLEMENTED.includes(m));
+}
+
+const inRange = (v: number, r: [number, number]) => v >= r[0] && v <= r[1];
+
+/**
+ * Почему кандидат не подходит месту (null — подходит). prevMin — минимум ходов предыдущего уровня, если он есть:
+ * минимум растёт не больше чем на MAX_STEP (кроме испытаний).
+ */
+export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string | null {
+  const lv = c.level;
+  const m = c.metrics;
+  const shelves = lv.shelves.length;
+  const colors = new Set(lv.shelves.flat().map((p) => p[0])).size;
+  const positions = Object.keys(lv.order).length;
+  const wheel = Object.keys(lv.order).some((p) => rankOf(parsePiece(p)) === 3);
+  if (!inRange(shelves, slot.shelves)) return 'полки';
+  if (!inRange(colors, slot.colors)) return 'цвета';
+  if (!inRange(positions, slot.positions)) return 'позиции';
+  if (wheel && !slot.rank3) return 'колесо';
+  if (lv.magnet !== slot.needs.includes('magnet')) return 'магнит';
+  if ((lv.moves === null) !== (slot.reserve === null)) return 'лимит';
+  if (lv.moves !== null && slot.reserve && !inRange(lv.moves - m.minMoves, slot.reserve)) return 'запас';
+  if (slot.intro.includes('shelf') && shelves !== slot.shelves[1]) return 'полки (знакомство)';
+  if (slot.intro.includes('color') && colors !== slot.colors[1]) return 'цвета (знакомство)';
+  if (slot.intro.includes('positions') && positions !== slot.positions[1]) return 'позиции (знакомство)';
+  if (slot.intro.includes('chain') && !wheel) return 'колесо (знакомство)';
+  if (m.safeMoves < slot.safe) return 'безопасное начало';
+  if (m.firstMoves < MIN_FIRST_MOVES) return 'ходов на старте';
+  if (prevMin !== null && slot.role !== 'challenge' && m.minMoves > prevMin + MAX_STEP) return 'скачок сложности';
+  return null;
+}
+
+/**
+ * Чем меньше, тем лучше: отклонение минимума ходов от цели плана; лёгким и передышкам — шире выбор решений
+ * и меньше «плохих» первых ходов, испытаниям и «сложнее» — уже.
+ */
+export function score(slot: Slot, c: Candidate): number {
+  const m = c.metrics;
+  const width = Math.log10(Math.max(1, m.paths));
+  const spoil = m.firstMoves ? 1 - m.goodFirst / m.firstMoves : 1;
+  const easy = slot.role === 'easy' || slot.role === 'breather' || slot.intro.length > 0;
+  const hard = slot.role === 'harder' || slot.role === 'challenge';
+  return Math.abs(m.minMoves - slot.target) + (easy ? -0.3 * width + 2 * spoil : hard ? 0.2 * width : 0);
+}

@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { checkEase, easedLevel, easeStepFor, easeSteps, EASE_MOVES, minMovesOf } from '../src/core/ease';
+import { generateOne, mulberry32, type GenParams } from '../src/core/generator';
+import { parseLevel } from '../src/core/level';
+import { LEVELS } from '../src/levels/index';
+import { misfit, missingMechanics, score } from '../src/levels/pickRules';
+import { slotOf } from '../src/levels/curve';
+
+const params: GenParams = {
+  shelves: [6, 6],
+  colors: [4, 4],
+  positions: [2, 2],
+  wheels: [1, 1],
+  empty: [1, 1],
+  free: [5, 6],
+  reserve: [4, 4],
+  minMoves: [9, 14],
+  safe: 1,
+  first: 4,
+  magnet: true,
+};
+function candidate(seed: number) {
+  const r = mulberry32(seed);
+  for (let i = 0; i < 400; i++) {
+    const c = generateOne(r, params);
+    if (typeof c !== 'string') return c;
+  }
+  throw new Error('нет кандидата');
+}
+
+describe('облегчение при серии поражений (ease)', () => {
+  it('шаг по серии: после 2 поражений — первый, после 4 — второй', () => {
+    expect([0, 1, 2, 3, 4, 7].map(easeStepFor)).toEqual([null, null, 0, 0, 1, 1]);
+  });
+
+  it('у всех уровней облегчение посчитано и верно (как в verify)', () => {
+    for (const l of LEVELS) expect(checkEase(l, minMovesOf({ ...l, ease: undefined })!), `${l.id}`).toEqual([]);
+  });
+
+  it('обучающий уровень: раскладка прежняя, без лимита +полка, с лимитом +ходы', () => {
+    const one = LEVELS[0];
+    expect(one.ease![0].shelves).toEqual([...one.shelves, []]);
+    const five = LEVELS[4];
+    expect(five.ease![0].shelves).toEqual(five.shelves);
+    expect(five.ease![0].moves).toBe(five.moves! + EASE_MOVES);
+    expect(easedLevel(five, 1).shelves).toHaveLength(five.shelves.length + 1);
+  });
+
+  it('обычный уровень: те же детали переложены, минимум ниже, второй шаг не труднее первого', () => {
+    const c = candidate(5);
+    const level = parseLevel(40, { name: '', ...c.level });
+    const steps = easeSteps(level, false);
+    expect(steps).toHaveLength(2);
+    expect(steps[0].minMoves).toBeLessThan(c.metrics.minMoves);
+    expect(steps[1].minMoves).toBeLessThanOrEqual(steps[0].minMoves);
+    expect(checkEase({ ...level, ease: steps }, c.metrics.minMoves)).toEqual([]);
+  });
+});
+
+describe('подбор под план (pickRules)', () => {
+  it('места с нереализованной механикой пропускаются', () => {
+    expect(missingMechanics(slotOf(21)!)).toEqual(['rust']);
+    expect(missingMechanics(slotOf(15)!)).toEqual([]);
+  });
+
+  it('кандидат не подходит месту по полкам и позициям; скачок сложности отсекается', () => {
+    const c = candidate(5);
+    expect(misfit(slotOf(14)!, c, null)).toBe('полки');
+    const fake = { ...c, level: { ...c.level, shelves: [...c.level.shelves, []], order: { ...c.level.order, x: 0 } } };
+    expect(misfit(slotOf(12)!, fake, null)).not.toBeNull();
+    const ok = { ...c, level: { ...c.level, moves: c.metrics.minMoves + 4 }, metrics: { ...c.metrics, safeMoves: 2 } };
+    // 6 полок, 4 цвета, 2 позиции — подходит передышке 18 (позиции 2–3, запас 4), если нет скачка.
+    expect(misfit(slotOf(18)!, ok, c.metrics.minMoves)).toBeNull();
+    expect(misfit(slotOf(18)!, ok, c.metrics.minMoves - 3)).toBe('скачок сложности');
+  });
+
+  it('оценка: ближе к цели плана — лучше', () => {
+    const c = candidate(5);
+    const slot = { ...slotOf(15)!, target: c.metrics.minMoves };
+    expect(score(slot, c)).toBeLessThan(score({ ...slot, target: c.metrics.minMoves + 4 }, c));
+  });
+});

@@ -20,6 +20,7 @@ import {
   starsFor,
   topGroup,
 } from '../core/game';
+import { easedLevel, easeStepFor } from '../core/ease';
 import { colorOf, rankOf } from '../core/pieces';
 import { hint, solvableFrom } from '../core/solver';
 import type { Action, Effects, Level, State } from '../core/types';
@@ -66,7 +67,7 @@ export class GameScene extends Phaser.Scene {
   /** Лимит для звёзд: с облегчением, но без «+5 ходов». */
   private starLimit: number | null = null;
   private extraUsed = false;
-  private ease: 'shelf' | 'moves' | null = null;
+  private ease: 'step1' | 'step2' | 'shelf' | 'moves' | null = null;
   private undos = 0;
   private attempt = 0;
   private startTime = 0;
@@ -132,9 +133,19 @@ export class GameScene extends Phaser.Scene {
   create() {
     this.level = LEVELS[this.levelIndex];
     const streak = lossStreak(this.level.id);
-    this.ease = streak >= EASE_AFTER ? (this.level.moves === null ? 'shelf' : 'moves') : null;
-    this.state = initialState(this.level, { extraShelves: this.ease === 'shelf' ? 1 : 0 });
-    this.limit = this.level.moves === null ? null : this.level.moves + (this.ease === 'moves' ? EASE_MOVES : 0);
+    // Незаметное облегчение при серии поражений: шаги заранее посчитаны (npm run ease, поле ease в JSON);
+    // у уровня без них (например, из редактора) — по-старому: +1 пустая полка или +3 хода.
+    const step = easeStepFor(streak);
+    if (step !== null && this.level.ease) {
+      const eased = easedLevel(this.level, step);
+      this.ease = step === 0 ? 'step1' : 'step2';
+      this.state = initialState(eased);
+      this.limit = eased.moves;
+    } else {
+      this.ease = streak >= EASE_AFTER ? (this.level.moves === null ? 'shelf' : 'moves') : null;
+      this.state = initialState(this.level, { extraShelves: this.ease === 'shelf' ? 1 : 0 });
+      this.limit = this.level.moves === null ? null : this.level.moves + (this.ease === 'moves' ? EASE_MOVES : 0);
+    }
     this.starLimit = this.limit;
     this.history = [];
     this.extraUsed = false;
@@ -149,7 +160,10 @@ export class GameScene extends Phaser.Scene {
     this.guideTweens = [];
     this.attempt = startAttempt(this.level.id);
     this.startTime = Date.now();
-    if (this.ease) logEvent({ ev: 'auto_ease', level: this.level.id, attempt: this.attempt, ease: this.ease, added: this.ease === 'moves' ? EASE_MOVES : 1, streak });
+    if (this.ease) {
+      const added = this.ease === 'moves' ? EASE_MOVES : this.ease === 'shelf' ? 1 : (this.limit ?? 0) - (this.level.moves ?? 0);
+      logEvent({ ev: 'auto_ease', level: this.level.id, attempt: this.attempt, ease: this.ease, added, streak });
+    }
 
     // Высокий экран: шапка — к верху безопасной зоны, кнопки — к низу; поле остаётся по центру.
     // restart: false — при смене размера посреди уровня позиция не теряется, камера просто уменьшает раскладку.

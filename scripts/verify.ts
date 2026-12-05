@@ -11,6 +11,7 @@ import { validateLevel } from '../src/core/level';
 import { colorOf, rankOf } from '../src/core/pieces';
 import { solve } from '../src/core/solver';
 import { analyzeLevel, fmtPaths } from '../src/core/difficulty';
+import { checkEase } from '../src/core/ease';
 import type { Level } from '../src/core/types';
 import { computedIntro, CURVE, DECLARED_INTRO, MAX_STEP, MIN_FIRST_MOVES, TARGET_TOLERANCE, type Mechanic, type Role, type Slot } from '../src/levels/curve';
 
@@ -60,8 +61,6 @@ for (const level of LEVELS) {
   const start = initialState(level);
   const m = analyzeLevel(level, { safeDepth: slot?.safe ?? 2 });
   const plain = solve(start, { magnet: false });
-  // Незаметное облегчение после 2 поражений: +1 пустая полка (без лимита) или +3 хода (с лимитом).
-  const eased = level.moves === null ? solve(initialState(level, { extraShelves: 1 }), { magnet: false }) : plain;
   const ms = Math.round(performance.now() - t0);
 
   const colors = new Set(level.shelves.flat().map(colorOf)).size;
@@ -71,7 +70,8 @@ for (const level of LEVELS) {
 
   if (!m) err.push(plain.capped ? 'решатель упёрся в лимит перебора' : 'НЕ РЕШАЕТСЯ');
   if (level.moves !== null && m && m.minMoves > level.moves) err.push(`минимум ${m.minMoves} ходов больше лимита ${level.moves}`);
-  if (!eased.solvable) err.push('с лишней полкой не решается');
+  // Заранее посчитанное облегчение (npm run ease): те же детали, решается, не труднее уровня, JSON не устарел.
+  if (m) err.push(...checkEase(level, m.minMoves));
   if (level.moves !== null && level.stars && m) {
     const want = starThresholds(level.moves - m.minMoves);
     if (level.stars.two !== want.two || level.stars.three !== want.three) {
@@ -145,6 +145,7 @@ for (const level of LEVELS) {
       m ? fmtPaths(m.paths) : '—',
       m ? `${m.goodFirst}/${m.firstMoves}` : '—',
       m ? String(m.safeMoves) : '—',
+      level.ease ? level.ease.map((e) => e.minMoves).join('→') : '—',
       `${ms} мс`,
       err.length ? '✗' : warn.length ? '!' : '✓',
     ],
@@ -154,7 +155,7 @@ for (const level of LEVELS) {
 }
 
 // --- Таблица по всем 90 местам: готовые уровни и план для остальных.
-const head = ['#', 'Уровень', 'Роль', 'Новое', 'Полок', 'Цветов', 'Деталей', 'Заказ', 'Лимит', 'Мин.', 'Цель', 'С магн.', 'Запас', 'Звёзды', 'Решений', 'Старт', 'Безоп.', 'Время', ''];
+const head = ['#', 'Уровень', 'Роль', 'Новое', 'Полок', 'Цветов', 'Деталей', 'Заказ', 'Лимит', 'Мин.', 'Цель', 'С магн.', 'Запас', 'Звёзды', 'Решений', 'Старт', 'Безоп.', 'Облегч.', 'Время', ''];
 const table: string[][] = [];
 for (const slot of CURVE) {
   const world = WORLDS.find((w) => slot.num >= w.first && slot.num < w.first + w.count)!;
@@ -181,6 +182,7 @@ for (const slot of CURVE) {
       '',
       `≥${slot.safe}`,
       '',
+      '',
       '·',
     ]);
   }
@@ -195,6 +197,7 @@ console.log('\nУровни без JSON — по плану: в скобках �
 console.log('Мин. — минимум ходов по решателю без магнита; Цель — целевой минимум плана (±' + TARGET_TOLERANCE + '); «С магн.» — с магнитом (он ходом не считается).');
 console.log('Решений — сколько разных кратчайших решений (ширина). Старт — сколько первых ходов не портят уровень / всего ходов на старте.');
 console.log('Безоп. — сколько первых ходов подряд нельзя проиграть, как ни ходи (по плану: 1–5 — 3, 6–10 — 2, дальше лёгкие — 2, остальные — 1).');
+console.log('Облегч. — минимум ходов на шагах облегчения (после 2 и 4 поражений подряд, npm run ease).');
 console.log('Запас — лимит минус минимум. Звёзды: с лимитом — по оставшимся ходам (3 — от запаса − 1, 2 — от половины); без лимита — по отменам.');
 console.log(`Готово уровней: ${levelByNum.size} из ${CURVE.length}.`);
 if (notes.length) console.log('\n' + notes.join('\n'));
