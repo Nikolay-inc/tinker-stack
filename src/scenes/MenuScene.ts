@@ -4,11 +4,11 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
-import { LEVELS } from '../levels/index';
+import { LEVELS, SLOTS, WORLDS } from '../levels/index';
 import { loadProgress } from '../storage';
 import { addBackground, Button, drawIcon, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { edgeRows, stretchLayout } from '../ui/viewport';
-import { t } from '../i18n';
+import { t, tk } from '../i18n';
 import { code } from '../core/pieces';
 import { C, FONT, W } from '../ui/theme';
 import { addHeader, addTabBar, TAB_BAR_HALF, tabCenter, type Tab } from '../ui/meta';
@@ -72,22 +72,26 @@ export class MenuScene extends Phaser.Scene {
       onClick: () => this.play(next - 1),
     });
 
-    // Сетка уровней 5 × 2.
+    // Мир и сетка его мест: готовые уровни и следующее место без JSON — закрытая плитка «Скоро».
+    const world = WORLDS[0];
+    text(this, W / 2, y0 + 560, tk(`world.${world.id}`), 44, C.textDim, true, { w: 700 });
+    const shown = SLOTS.filter((sl) => sl.world === world).slice(0, Math.min(world.count, world.levels.length + 1));
     const cols = 5;
-    const size = 168;
+    const size = 150;
     const gap = 26;
-    LEVELS.forEach((lv, i) => {
+    shown.forEach((sl, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
-      const inRow = Math.min(cols, LEVELS.length - row * cols);
+      const inRow = Math.min(cols, shown.length - row * cols);
       const x = W / 2 + (col - (inRow - 1) / 2) * (size + gap);
-      const y = y0 + 650 + row * (size + 74);
-      this.levelTile(x, y, size, lv.id, lv.id <= p.unlocked, p.stars[lv.id] ?? 0, !!p.skipped[lv.id] && !p.stars[lv.id]);
+      const y = y0 + 690 + row * (size + 62);
+      if (sl.level) this.levelTile(x, y, size, sl.num, sl.num <= p.unlocked, p.stars[sl.num] ?? 0, !!p.skipped[sl.num] && !p.stars[sl.num]);
+      else this.soonTile(x, y, size, sl.num);
     });
 
     // Ретро-седан в гараже — над панелью вкладок.
-    const carY = rowY - 330;
-    const car = this.add.image(W / 2 + 10, carY, 'car').setScale(0.92);
+    const carY = rowY - 290;
+    const car = this.add.image(W / 2 + 10, carY, 'car').setScale(0.8);
     this.tweens.add({ targets: car, y: carY - 4, duration: 2400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
     const barY = rowY + 40;
@@ -151,6 +155,19 @@ export class MenuScene extends Phaser.Scene {
       this.tweens.killTweensOf(hand);
       this.tweens.add({ targets: c, alpha: 0, duration: 180, onComplete: () => c.destroy() });
     });
+  }
+
+  /** Место без уровня: тёмная плитка с номером и подписью «Скоро». */
+  private soonTile(x: number, y: number, size: number, num: number) {
+    const g = this.add.graphics().setPosition(x, y);
+    g.fillStyle(0x000000, 0.3);
+    g.fillRoundedRect(-size / 2 + 4, -size / 2 + 12, size, size, 28);
+    g.fillStyle(0x2c1d13, 1);
+    g.fillRoundedRect(-size / 2, -size / 2, size, size, 28);
+    g.lineStyle(4, 0x5e3a1c, 0.8);
+    g.strokeRoundedRect(-size / 2, -size / 2, size, size, 28);
+    text(this, x, y - 22, String(num), 56, '#8a6a4d');
+    text(this, x, y + 36, t('map_soon'), 30, '#8a6a4d', false, { w: size - 16 });
   }
 
   private levelTile(x: number, y: number, size: number, id: number, open: boolean, stars: number, skipped: boolean) {

@@ -78,6 +78,7 @@
   "level.9": "Пять цветов",
   "level_title": "Уровень {n}",
   "login": "Войти",
+  "map_soon": "Скоро",
   "menu_login": "Войти / регистрация",
   "menu_subtitle": "гаражная мастерская",
   "moves_label": "{n, plural, one {ход} few {хода} many {ходов} other {хода}}",
@@ -124,5 +125,8 @@
   "win_info_limit": "Ходов: {moves} · Осталось: {left}",
   "win_title": "Заказ готов!",
   "workshop_soon_text": "Здесь ты будешь обустраивать свой гараж: верстак, стеллажи и инструменты.",
-  "workshop_soon_title": "Мастерская скоро откроется"
+  "workshop_soon_title": "Мастерская скоро откроется",
+  "world.factory": "Завод",
+  "world.garage": "Гараж",
+  "world.scrapyard": "Свалка"
 }

@@ -78,6 +78,7 @@
   "level.9": "П’ять кольорів",
   "level_title": "Рівень {n}",
   "login": "Увійти",
+  "map_soon": "Скоро",
   "menu_login": "Увійти / реєстрація",
   "menu_subtitle": "гаражна майстерня",
   "moves_label": "{n, plural, one {хід} few {ходи} many {ходів} other {ходу}}",
@@ -124,5 +125,8 @@
   "win_info_limit": "Ходів: {moves} · Лишилося: {left}",
   "win_title": "Замовлення готове!",
   "workshop_soon_text": "Тут ти облаштовуватимеш свій гараж: верстак, стелажі та інструменти.",
-  "workshop_soon_title": "Майстерня скоро відкриється"
+  "workshop_soon_title": "Майстерня скоро відкриється",
+  "world.factory": "Завод",
+  "world.garage": "Гараж",
+  "world.scrapyard": "Звалище"
 }

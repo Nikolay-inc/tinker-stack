@@ -78,6 +78,7 @@
   "level.9": "Five Colors",
   "level_title": "Level {n}",
   "login": "Log in",
+  "map_soon": "Soon",
   "menu_login": "Log in / Sign up",
   "menu_subtitle": "garage workshop",
   "moves_label": "{n, plural, one {move} other {moves}}",
@@ -124,5 +125,8 @@
   "win_info_limit": "Moves: {moves} · Left: {left}",
   "win_title": "Order complete!",
   "workshop_soon_text": "Here you’ll fit out your garage: a workbench, racks and tools.",
-  "workshop_soon_title": "The workshop opens soon"
+  "workshop_soon_title": "The workshop opens soon",
+  "world.factory": "Factory",
+  "world.garage": "Garage",
+  "world.scrapyard": "Scrapyard"
 }

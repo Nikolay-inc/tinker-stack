@@ -1,7 +1,7 @@
 // npm run i18n-check — переводы под любой язык (статическая часть проверки Glowtrail):
 //  1) все ключи есть во всех языках (ru, en, uk), лишних нет, подстановки {…} совпадают;
 //  2) каждый ключ используется в коде (литералом или семейством `prefix.${id}`), нет неиспользуемых;
-//  3) у данных есть тексты (названия уровней level.N);
+//  3) у данных есть тексты (названия уровней level.N и миров world.<id>);
 //  4) в коде нет русского текста — новые тексты только через ключи (кроме отчётов для разработчика).
 // Вёрстку на псевдо-языке смотреть руками: ?lang=qps (английский +40 %, акценты, [скобки]).
 
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import ru from '../src/i18n/ru.json';
 import en from '../src/i18n/en.json';
 import uk from '../src/i18n/uk.json';
-import { LEVELS } from '../src/levels/index';
+import { LEVELS, WORLDS } from '../src/levels/index';
 
 const errors: string[] = [];
 const TABLES: Record<string, Record<string, string>> = { ru, en, uk };
@@ -89,12 +89,12 @@ for (const k of keys) {
   if (!literal && !prefixes.some((p) => k.startsWith(p))) errors.push(`ключ не используется: ${k}`);
 }
 
-const need = LEVELS.map((l) => `level.${l.id}`);
+const need = [...LEVELS.map((l) => `level.${l.id}`), ...WORLDS.map((w) => `world.${w.id}`)];
 for (const k of need) if (!(k in ru)) errors.push(`нет текста для данных: ${k}`);
 
 // Русский текст в коде. Исключения — текст для разработчика: отчёт плейтеста (storage), проверки
-// уровней (core/level, core/pieces), подбор шрифта по образцу (main).
-const ALLOW = /src\/(storage|core\/level|core\/pieces|main)\.ts$/;
+// уровней (core/level, core/pieces, levels/worlds), подбор шрифта по образцу (main).
+const ALLOW = /src\/(storage|core\/level|core\/pieces|levels\/worlds|main)\.ts$/;
 for (const f of files) {
   if (ALLOW.test(f)) continue;
   readFileSync(f, 'utf8')
