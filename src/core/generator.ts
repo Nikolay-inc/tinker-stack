@@ -1,0 +1,192 @@
+// Генератор кандидатов в уровни (по образцу генератора Glowtrail): случайная раскладка под параметры,
+// проверка решателем и метрики сложности. Без Phaser и без файлов — их пишет scripts/gen.ts.
+// Из кандидатов уровни под план выбирает npm run pick.
+
+import { analyzeLevel, type Metrics } from './difficulty';
+import { initialState, starThresholds } from './game';
+import { validateLevel } from './level';
+import { code, pieceName } from './pieces';
+import { solve } from './solver';
+import { CAPACITY, COLORS, MERGE_COUNT, type Level, type OrderItem } from './types';
+
+export type Range = [number, number];
+
+export interface GenParams {
+  shelves: Range;
+  colors: Range;
+  /** Позиций в заказе. */
+  positions: Range;
+  /** Сколько позиций заказа — колёса. */
+  wheels: Range;
+  /** Полностью пустых полок на старте (они сверху). */
+  empty: Range;
+  /** Свободных мест всего (вместе с пустыми полками). */
+  free: Range;
+  /** Запас ходов сверх минимума; null — без лимита. */
+  reserve: Range | null;
+  /** Допустимый минимум ходов. */
+  minMoves: Range;
+  /** Сколько первых ходов подряд нельзя проиграть. */
+  safe: number;
+  /** Не меньше стольких разных ходов на старте. */
+  first: number;
+  magnet: boolean;
+  /** Режим дизайнера: готовый набор деталей и заказ (тогда colors/positions/wheels не используются). */
+  pieces?: string[];
+  order?: OrderItem[];
+}
+
+/** Уровень в формате JSON (как в src/levels/<мир>/NN.json, без названия). */
+export interface CandidateLevel {
+  moves: number | null;
+  stars: { two: number; three: number } | null;
+  magnet: boolean;
+  order: Record<string, number>;
+  shelves: string[][];
+}
+
+export interface Candidate {
+  id: string;
+  level: CandidateLevel;
+  metrics: Metrics;
+}
+
+export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first';
+
+/** Перебор решателя в генераторе — чтобы подсказка на телефоне потом тоже справлялась. */
+export const GEN_MAX_STATES = 600_000;
+
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const pick = (r: () => number, [lo, hi]: Range) => lo + Math.floor(r() * (hi - lo + 1));
+
+function shuffle<T>(r: () => number, a: T[]): T[] {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/**
+ * Набор деталей и заказ так, чтобы количества сходились (validateLevel) и деталей было ровно на `room` мест.
+ * Цвет заказа: шестерёнки для заказа и колёс — частью из гаек (4 → 1), частью стартовые; цвет-помеха — 4 или 8 гаек.
+ */
+export function makePieces(r: () => number, colors: number, positions: number, wheels: number, room: number): { pieces: string[]; order: OrderItem[] } | null {
+  if (positions > colors || wheels > positions) return null;
+  const palette = shuffle(r, [...COLORS]).slice(0, colors);
+  const orderColors = palette.slice(0, positions);
+  const noise = palette.slice(positions);
+  // Для каждого цвета заказа: o2 шестерёнок и o3 колёс в заказе, made2 шестерёнок из гаек.
+  const plan = orderColors.map((c, i) => {
+    const o3 = i < wheels ? 1 : 0;
+    const o2 = o3 ? 0 : r() < 0.25 ? 2 : 1;
+    const need2 = o2 + MERGE_COUNT * o3;
+    return { c, o2, o3, need2, made2: o3 ? pick(r, [Math.max(o2, 1), need2 - 1]) : o2 };
+  });
+  const noiseCircles = noise.map(() => MERGE_COUNT);
+  const total = () => plan.reduce((n, p) => n + MERGE_COUNT * p.made2 + (p.need2 - p.made2), 0) + noiseCircles.reduce((a, b) => a + b, 0);
+  // Подгоняем число деталей под место: шестерёнка из гаек — +3 детали, ещё 4 гайки помехи — +4.
+  for (let guard = 0; guard < 40 && total() !== room; guard++) {
+    const diff = room - total();
+    const wheel = plan.filter((p) => p.o3);
+    if (diff > 0) {
+      const up = wheel.filter((p) => p.made2 < p.need2);
+      if (diff >= 4 && noiseCircles.length && (r() < 0.5 || !up.length)) noiseCircles[Math.floor(r() * noiseCircles.length)] += MERGE_COUNT;
+      else if (up.length && diff >= 3) up[Math.floor(r() * up.length)].made2++;
+      else break;
+    } else {
+      const down = wheel.filter((p) => p.made2 > Math.max(p.o2, 1));
+      const big = noiseCircles.findIndex((n) => n > MERGE_COUNT);
+      if (big >= 0 && (r() < 0.5 || !down.length)) noiseCircles[big] -= MERGE_COUNT;
+      else if (down.length) down[Math.floor(r() * down.length)].made2--;
+      else break;
+    }
+  }
+  const t = total();
+  if (t > room || t < room - 2) return null;
+  const pieces: string[] = [];
+  const order: OrderItem[] = [];
+  for (const p of plan) {
+    for (let k = 0; k < MERGE_COUNT * p.made2; k++) pieces.push(code(p.c, 1));
+    for (let k = 0; k < p.need2 - p.made2; k++) pieces.push(code(p.c, 2));
+    order.push({ piece: code(p.c, p.o3 ? 3 : 2), count: p.o3 ? 1 : p.o2 });
+  }
+  noise.forEach((c, i) => {
+    for (let k = 0; k < noiseCircles[i]; k++) pieces.push(code(c, 1));
+  });
+  return { pieces, order };
+}
+
+/** Раскладывает детали по полкам: пустые полки сверху, остальные — случайно, не больше CAPACITY. */
+export function deal(r: () => number, pieces: string[], shelves: number, empty: number): string[][] | null {
+  const out: string[][] = Array.from({ length: shelves }, () => []);
+  const usable = shelves - empty;
+  if (pieces.length > usable * CAPACITY) return null;
+  for (const p of shuffle(r, pieces.slice())) {
+    const free = out.slice(0, usable).map((s, i) => (s.length < CAPACITY ? i : -1)).filter((i) => i >= 0);
+    out[free[Math.floor(r() * free.length)]].push(p);
+  }
+  return out;
+}
+
+export function toJsonOrder(order: OrderItem[]): Record<string, number> {
+  return Object.fromEntries(order.map((o) => [pieceName(o.piece), o.count]));
+}
+
+/** Один кандидат или причина, по которой попытка отброшена. */
+export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
+  const shelves = pick(r, p.shelves);
+  const empty = Math.min(pick(r, p.empty), shelves - 1);
+  const free = Math.max(pick(r, p.free), empty * CAPACITY);
+  const room = shelves * CAPACITY - free;
+  let set: { pieces: string[]; order: OrderItem[] } | null;
+  if (p.pieces && p.order) set = { pieces: p.pieces, order: p.order };
+  else {
+    const colors = pick(r, p.colors);
+    const positions = Math.min(pick(r, p.positions), colors);
+    set = makePieces(r, colors, positions, Math.min(pick(r, p.wheels), positions), room);
+  }
+  if (!set) return 'pieces';
+  const layout = deal(r, set.pieces, shelves, empty);
+  if (!layout) return 'pieces';
+  const level: Level = { id: 0, name: '', shelves: layout, order: set.order, moves: null, stars: null, tutorial: null, magnet: p.magnet };
+  if (validateLevel(level).length) return 'invalid';
+  const plain = solve(initialState(level), { magnet: false, maxStates: GEN_MAX_STATES });
+  if (!plain.solvable) return 'unsolvable';
+  if (plain.minMoves < p.minMoves[0] || plain.minMoves > p.minMoves[1]) return 'min';
+  const reserve = p.reserve ? pick(r, p.reserve) : null;
+  const moves = reserve === null ? null : plain.minMoves + reserve;
+  const stars = reserve === null ? null : starThresholds(reserve);
+  const lv: Level = { ...level, moves, stars };
+  const metrics = analyzeLevel(lv, { safeDepth: p.safe, maxStates: GEN_MAX_STATES });
+  if (!metrics) return 'unsolvable';
+  if (metrics.safeMoves < p.safe) return 'safe';
+  if (metrics.firstMoves < p.first) return 'first';
+  return {
+    id: '',
+    level: { moves, stars, magnet: p.magnet, order: toJsonOrder(set.order), shelves: layout.map((s) => s.map(pieceName)) },
+    metrics,
+  };
+}
+
+/** Ключ раскладки: перестановки полок — одна и та же раскладка. */
+export function layoutKey(c: CandidateLevel): string {
+  return c.shelves.map((s) => s.join('')).sort().join('|') + '#' + JSON.stringify(c.order);
+}
+
+/** Сколько колёс и шестерёнок в заказе — для отчётов. */
+export function orderText(order: Record<string, number>): string {
+  return Object.entries(order)
+    .map(([p, n]) => `${n}×${p}`)
+    .join(' ');
+}

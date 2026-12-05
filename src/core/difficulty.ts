@@ -3,7 +3,7 @@
 
 import { apply, initialState, meaningfulMoves } from './game';
 import { safetyReport } from './safety';
-import { countShortest, solve } from './solver';
+import { countShortest, solve, winnableWithin } from './solver';
 import type { Level } from './types';
 
 export interface Metrics {
@@ -41,10 +41,13 @@ export function analyzeLevel(level: Level, opts: AnalyzeOptions = {}): Metrics |
   const width = countShortest(start, maxStates);
   const moves = opts.moves === undefined ? level.moves : opts.moves;
   const lv: Level = { ...level, moves };
-  const safety = safetyReport(lv, opts.safeDepth ?? 2);
+  // Общий кэш решённых положений: проверки соседних положений обрываются на уже известных.
+  const known = new Map<string, number>();
+  winnableWithin(start, Infinity, known, maxStates);
+  const safety = safetyReport(lv, opts.safeDepth ?? 2, known);
   const first = meaningfulMoves(start);
   const rem = moves === null ? Infinity : moves - 1;
-  const goodFirst = first.filter((a) => solve({ ...apply(start, a)!.state, magnetUsed: true }, { magnet: false, maxMoves: rem, maxStates }).solvable).length;
+  const goodFirst = first.filter((a) => winnableWithin(apply(start, a)!.state, rem, known, maxStates)).length;
   return {
     minMoves: plain.minMoves,
     magnetMin: magnet.solvable ? magnet.minMoves : plain.minMoves,

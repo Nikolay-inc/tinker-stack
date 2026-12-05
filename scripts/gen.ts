@@ -1,78 +1,118 @@
-// npm run gen -- <параметры> — подбирает случайные раскладки полок под заданный заказ
-// и печатает кандидатов с минимальным числом ходов в нужном диапазоне. Инструмент дизайнера:
-// подходящую раскладку копируем в JSON уровня, затем npm run verify.
+// npm run gen — массовый генератор кандидатов в уровни (по образцу Glowtrail). Кандидаты с метриками сложности
+// (минимум ходов, с магнитом, ширина решений, ходы на старте, безопасное начало) пишутся в generated/
+// (папка не в git, в игру не попадает). Из них уровни под план выбирает npm run pick.
 //
-// Пример: npm run gen -- --pieces r1x4,b1x4 --shelves 4 --empty 1 --order r2:1 --min 2 --max 3
+//   npm run gen -- --slot 14 --count 40 --seed 1         — параметры из плана (src/levels/curve.ts) для места 14
+//   npm run gen -- --count 50 --seed 2 --shelves 6-8 --colors 5 --positions 3 --wheels 0-1 --empty 1 --free 4-8 \
+//                  --reserve 3-4 --min 10-16 --safe 2 --first 4 [--no-magnet] [--tries N]
+//   Режим дизайнера (свой набор деталей): --pieces r1x4,b1x4 --order r2:1 --shelves 4 --empty 1 --min 2-3
+// Диапазон — «a-b» или одно число. Найденное сохраняется по ходу: длинную генерацию можно прервать.
 
-import { initialState } from '../src/core/game';
-import { parsePiece, pieceName } from '../src/core/pieces';
-import { solve } from '../src/core/solver';
-import { CAPACITY, type Level } from '../src/core/types';
-import { validateLevel } from '../src/core/level';
-import { safetyReport } from '../src/core/safety';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { fmtPaths } from '../src/core/difficulty';
+import { GEN_MAX_STATES, generateOne, layoutKey, mulberry32, orderText, type Candidate, type GenParams, type Range, type Reject } from '../src/core/generator';
+import { parsePiece } from '../src/core/pieces';
+import { CURVE, MIN_FIRST_MOVES, TARGET_TOLERANCE } from '../src/levels/curve';
 
-const args = new Map<string, string>();
-const argv = process.argv.slice(2);
-for (let i = 0; i < argv.length; i += 2) args.set(argv[i].replace(/^--/, ''), argv[i + 1]);
-
-const pieces: string[] = [];
-for (const part of (args.get('pieces') ?? '').split(',')) {
-  const [p, n] = part.split('x');
-  for (let i = 0; i < Number(n ?? 1); i++) pieces.push(parsePiece(p));
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : undefined;
 }
-const shelves = Number(args.get('shelves') ?? 4);
-const empty = Number(args.get('empty') ?? 0);
-const order = (args.get('order') ?? '').split(',').map((s) => {
-  const [p, n] = s.split(':');
-  return { piece: parsePiece(p), count: Number(n ?? 1) };
-});
-const min = Number(args.get('min') ?? 1);
-const max = Number(args.get('max') ?? 99);
-const tries = Number(args.get('tries') ?? 300);
-const show = Number(args.get('show') ?? 5);
-// Безопасность начала: --safe D — никакие D первых ходов не ведут в тупик/проигрыш;
-// --first N — не меньше N разных ходов на старте; --reserve R — лимит = минимум + R (иначе без лимита).
-const safe = Number(args.get('safe') ?? 0);
-const first = Number(args.get('first') ?? 0);
-const reserve = args.has('reserve') ? Number(args.get('reserve')) : null;
-let seed = Number(args.get('seed') ?? 1);
-const rnd = () => {
-  seed = (seed * 1664525 + 1013904223) >>> 0;
-  return seed / 2 ** 32;
+const range = (s: string | undefined, def: Range): Range => {
+  if (!s) return def;
+  const [a, b] = s.split('-').map(Number);
+  return [a, b ?? a];
 };
 
-const found: { min: number; magnet: number; first: number; shelves: string[][] }[] = [];
-const seen = new Set<string>();
-for (let t = 0; t < tries; t++) {
-  const deal: string[][] = Array.from({ length: shelves }, () => []);
-  const usable = deal.map((_, i) => i).slice(empty);
-  const bag = pieces.slice().sort(() => rnd() - 0.5);
-  let ok = true;
-  for (const p of bag) {
-    const free = usable.filter((i) => deal[i].length < CAPACITY);
-    if (!free.length) {
-      ok = false;
-      break;
+const count = Number(arg('count') ?? 30);
+const seed = Number(arg('seed') ?? 1);
+const tries = Number(arg('tries') ?? count * 400);
+const slotNum = arg('slot') ? Number(arg('slot')) : null;
+const slot = slotNum ? CURVE[slotNum - 1] : null;
+if (slotNum && !slot) throw new Error(`Нет места ${slotNum} в плане (1–${CURVE.length})`);
+
+// Параметры: из плана места (если --slot), явные ключи — поверх.
+const base: GenParams = slot
+  ? {
+      shelves: slot.shelves,
+      colors: slot.colors,
+      positions: slot.positions,
+      wheels: slot.rank3 ? [slot.intro.includes('chain') ? 1 : 0, Math.min(2, slot.positions[1])] : [0, 0],
+      empty: [1, 1],
+      free: [4, 8],
+      reserve: slot.reserve,
+      minMoves: [slot.target - TARGET_TOLERANCE, slot.target + TARGET_TOLERANCE],
+      safe: slot.safe,
+      first: MIN_FIRST_MOVES,
+      magnet: slot.needs.includes('magnet'),
     }
-    deal[free[Math.floor(rnd() * free.length)]].push(p);
-  }
-  if (!ok) continue;
-  const level: Level = { id: 0, name: '', shelves: deal, order, moves: null, stars: null, tutorial: null, magnet: true };
-  if (validateLevel(level).length) continue;
-  const key = deal.map((s) => s.join('')).sort().join('|');
-  if (seen.has(key)) continue;
-  seen.add(key);
-  const r = solve(initialState(level), { magnet: false, maxStates: 1_500_000 });
-  if (!r.solvable || r.minMoves < min || r.minMoves > max) continue;
-  const lv = { ...level, moves: reserve === null ? null : r.minMoves + reserve };
-  const sr = safetyReport(lv, safe);
-  if (sr.safeMoves < safe || sr.firstMoves < first) continue;
-  const m = solve(initialState(level), { magnet: true, maxStates: 1_500_000 });
-  found.push({ min: r.minMoves, magnet: m.minMoves, first: sr.firstMoves, shelves: deal });
+  : { shelves: [6, 7], colors: [4, 5], positions: [2, 3], wheels: [0, 1], empty: [1, 1], free: [4, 8], reserve: [3, 4], minMoves: [8, 16], safe: 1, first: MIN_FIRST_MOVES, magnet: true };
+const params: GenParams = {
+  shelves: range(arg('shelves'), base.shelves),
+  colors: range(arg('colors'), base.colors),
+  positions: range(arg('positions'), base.positions),
+  wheels: range(arg('wheels'), base.wheels),
+  empty: range(arg('empty'), base.empty),
+  free: range(arg('free'), base.free),
+  reserve: arg('reserve') === 'none' ? null : arg('reserve') ? range(arg('reserve'), [3, 3]) : base.reserve,
+  minMoves: range(arg('min'), base.minMoves),
+  safe: Number(arg('safe') ?? base.safe),
+  first: Number(arg('first') ?? base.first),
+  magnet: process.argv.includes('--no-magnet') ? false : base.magnet,
+};
+if (arg('pieces')) {
+  params.pieces = arg('pieces')!.split(',').flatMap((part) => {
+    const [p, n] = part.split('x');
+    return Array.from({ length: Number(n ?? 1) }, () => parsePiece(p));
+  });
+  params.order = (arg('order') ?? '').split(',').map((s) => {
+    const [p, n] = s.split(':');
+    return { piece: parsePiece(p), count: Number(n ?? 1) };
+  });
+  // Место под детали задаёт их число: свободно всё остальное.
+  params.free = [0, 99];
 }
-found.sort((a, b) => b.min - a.min || b.first - a.first || a.magnet - b.magnet);
-console.log(`Найдено ${found.length} раскладок с минимумом ${min}–${max} ходов`);
-for (const f of found.slice(0, show)) {
-  console.log(`\nмин. ${f.min}, с магнитом ${f.magnet}, ходов на старте ${f.first}`);
-  console.log(JSON.stringify(f.shelves.map((s) => s.map(pieceName))));
+
+const r = (a: Range) => (a[0] === a[1] ? String(a[0]) : `${a[0]}-${a[1]}`);
+const label = slot ? `slot${slot.num}` : params.pieces ? 'pieces' : `sh${r(params.shelves)}-c${r(params.colors)}-p${r(params.positions)}-w${r(params.wheels)}-m${r(params.minMoves)}`;
+mkdirSync('generated', { recursive: true });
+const file = `generated/${label}-s${seed}.json`;
+const out: Candidate[] = [];
+const save = () => writeFileSync(file, JSON.stringify({ params, slot: slot?.num ?? null, seed, candidates: out }, null, 1) + '\n');
+
+console.log(`Генерация ${count} кандидатов${slot ? ` для места ${slot.num} (${slot.name})` : ''}, seed ${seed}, перебор до ${GEN_MAX_STATES} состояний`);
+const rnd = mulberry32(seed);
+const seen = new Set<string>();
+const rejects: Partial<Record<Reject | 'dup', number>> = {};
+const t0 = performance.now();
+let done = 0;
+while (out.length < count && done < tries) {
+  done++;
+  const c = generateOne(rnd, params);
+  if (typeof c === 'string') {
+    rejects[c] = (rejects[c] ?? 0) + 1;
+    continue;
+  }
+  const key = layoutKey(c.level);
+  if (seen.has(key)) {
+    rejects.dup = (rejects.dup ?? 0) + 1;
+    continue;
+  }
+  seen.add(key);
+  c.id = `${label}-s${seed}-${out.length + 1}`;
+  out.push(c);
+  save();
+  if (out.length % 10 === 0) console.log(`  ${out.length}/${count} (попыток ${done})`);
+}
+save();
+
+const hist = new Map<number, number>();
+for (const c of out) hist.set(c.metrics.minMoves, (hist.get(c.metrics.minMoves) ?? 0) + 1);
+console.log(`\nКандидатов: ${out.length} из ${done} попыток за ${Math.round((performance.now() - t0) / 1000)} с → ${file}`);
+console.log('Отброшено:', Object.entries(rejects).map(([k, v]) => `${k} ${v}`).join(', ') || 'ничего');
+console.log('Минимум ходов:', [...hist.entries()].sort((a, b) => a[0] - b[0]).map(([k, v]) => `${k}: ${v}`).join('  '));
+for (const c of out.slice(0, Number(arg('show') ?? 3))) {
+  const m = c.metrics;
+  console.log(`\n${c.id}: мин. ${m.minMoves}, с магнитом ${m.magnetMin}, решений ${fmtPaths(m.paths)}, старт ${m.goodFirst}/${m.firstMoves}, безопасно ${m.safeMoves}, лимит ${c.level.moves ?? '∞'}, заказ ${orderText(c.level.order)}`);
+  console.log(JSON.stringify(c.level.shelves));
 }

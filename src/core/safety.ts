@@ -2,7 +2,7 @@
 // Обучающие уровни должны прощать ошибки: случайные первые ходы не должны заканчивать игру.
 
 import { apply, initialState, isDeadEnd, isWon, meaningfulMoves } from './game';
-import { solve, stateKey } from './solver';
+import { stateKey, winnableWithin } from './solver';
 import type { Level, State } from './types';
 
 export interface SafetyReport {
@@ -19,7 +19,7 @@ export interface SafetyReport {
 }
 
 /** Проверяет все последовательности до depth ходов (магнит не учитывается — им можно и спастись). */
-export function safetyReport(level: Level, depth: number): SafetyReport {
+export function safetyReport(level: Level, depth: number, known: Map<string, number> = new Map()): SafetyReport {
   const start = initialState(level);
   const firstMoves = meaningfulMoves(start).length;
   let frontier: State[] = [start];
@@ -35,7 +35,7 @@ export function safetyReport(level: Level, depth: number): SafetyReport {
         seen.add(key);
         if (isDeadEnd(st)) return { firstMoves, safeMoves: d - 1, trap: { moves: d, deadEnd: true } };
         const rem = level.moves === null ? Infinity : level.moves - st.moves;
-        if (!solve({ ...st, magnetUsed: true }, { magnet: false, maxMoves: rem }).solvable) {
+        if (!winnableWithin(st, rem, known)) {
           return { firstMoves, safeMoves: d - 1, trap: { moves: d, deadEnd: false } };
         }
         next.push(st);

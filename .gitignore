@@ -6,3 +6,6 @@ dist
 # Локальные ключи (не коммитим)
 .env.local
 .env.*.local
+
+# Кандидаты генератора (npm run gen) — не в git
+generated/

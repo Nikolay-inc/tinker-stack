@@ -12,6 +12,11 @@ export interface SolveOptions {
   maxMoves?: number;
   /** Ограничение перебора (защита от зависания в браузере). */
   maxStates?: number;
+  /**
+   * Уже известные положения: ключ → за сколько ходов (не больше) из него точно выигрывается. Дойдя до такого
+   * положения в пределах maxMoves, поиск сразу отвечает «решается» (minMoves тогда — верхняя оценка).
+   */
+  known?: Map<string, number>;
 }
 
 export interface SolveResult {
@@ -65,6 +70,10 @@ export function solve(start: State, opts: SolveOptions = {}): SolveResult {
     const s = states[n];
     if (isWon(s)) return result(n);
     const d = dist[n];
+    if (opts.known) {
+      const k = opts.known.get(stateKey(s));
+      if (k !== undefined && d + k <= maxMoves) return { ...result(n), minMoves: d + k };
+    }
 
     const relax = (a: Action, cost: 0 | 1) => {
       const nd = d + cost;
@@ -164,4 +173,25 @@ export function countShortest(start: State, maxStates = 1_500_000): { minMoves: 
     layer = next;
   }
   return { minMoves: -1, paths: 0, capped: false };
+}
+
+/**
+ * Выигрывается ли положение за rem ходов (без магнита). known — общий кэш между вызовами: найденные решения
+ * дописываются в него (каждое положение на пути — с оценкой ходов до победы), и следующие проверки
+ * соседних положений обрываются, едва дойдя до уже известного.
+ */
+export function winnableWithin(s: State, rem: number, known: Map<string, number>, maxStates = 1_500_000): boolean {
+  const root: State = { ...s, magnetUsed: true };
+  const k0 = known.get(stateKey(root));
+  if (k0 !== undefined && k0 <= rem) return true;
+  const r = solve(root, { magnet: false, maxMoves: rem, maxStates, known });
+  if (!r.solvable) return false;
+  let cur = root;
+  r.path.forEach((a, i) => {
+    const key = stateKey(cur);
+    const bound = r.minMoves - i;
+    if ((known.get(key) ?? Infinity) > bound) known.set(key, bound);
+    cur = apply(cur, a)!.state;
+  });
+  return true;
 }
