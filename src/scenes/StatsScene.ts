@@ -101,7 +101,7 @@ export class StatsScene extends Phaser.Scene {
 
   private back() {
     sfx.tap();
-    this.scene.start('Menu');
+    this.scene.start('Profile');
   }
 }
 

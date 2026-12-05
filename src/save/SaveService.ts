@@ -31,6 +31,8 @@ export interface Profile {
   hintsUsed: number;
   /** Окно «войди или зарегистрируйся» после первой победы уже показывали. */
   accountAsked: boolean;
+  /** Какие подсказки обучения уже показаны (каждая — один раз), src/tutorial.ts. */
+  tipsSeen: string[];
 }
 
 export type EventType =
@@ -136,7 +138,7 @@ export function newPlayerId(): string {
   return `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`;
 }
 
-export const defaultProfile = (): Profile => ({ playerId: newPlayerId(), createdAt: new Date().toISOString(), hintsUsed: 0, accountAsked: false });
+export const defaultProfile = (): Profile => ({ playerId: newPlayerId(), createdAt: new Date().toISOString(), hintsUsed: 0, accountAsked: false, tipsSeen: [] });
 
 export const emptySave = (): SaveData => ({ version: SAVE_VERSION, profile: defaultProfile(), progress: defaultProgress(), economy: defaultEconomy(), log: [] });
 
@@ -170,6 +172,7 @@ function normalizeProfile(raw: unknown): Profile {
   if (typeof raw.createdAt === 'string') p.createdAt = raw.createdAt;
   if (typeof raw.hintsUsed === 'number' && raw.hintsUsed >= 0) p.hintsUsed = Math.floor(raw.hintsUsed);
   if (typeof raw.accountAsked === 'boolean') p.accountAsked = raw.accountAsked;
+  if (Array.isArray(raw.tipsSeen)) p.tipsSeen = [...new Set(raw.tipsSeen.filter((x): x is string => typeof x === 'string'))];
   return p;
 }
 
@@ -181,7 +184,8 @@ function normalizeLog(raw: unknown): LogEvent[] {
  * Приводит сырые данные любой версии к текущей. Шаги идут цепочкой (v1 → v2 → …), поэтому любое старое
  * сохранение доходит до текущей версии; playerId не теряется.
  * v1 — профиль, прогресс и лог.
- * v2 — добавлен раздел economy (монеты и болты; у старого игрока — с нуля) и progress.language (пусто — язык системы).
+ * v2 — добавлен раздел economy (монеты и болты; у старого игрока — с нуля), progress.language (пусто — язык системы)
+ *      и profile.tipsSeen (показанные подсказки обучения, у старого игрока — пусто).
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();

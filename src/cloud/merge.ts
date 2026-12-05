@@ -51,6 +51,7 @@ export function mergeSaves(local: SaveData, cloud: CloudPayload | null): SaveDat
     createdAt: c.createdAt < l.createdAt ? c.createdAt : l.createdAt,
     hintsUsed: Math.max(l.hintsUsed, c.hintsUsed),
     accountAsked: l.accountAsked || c.accountAsked,
+    tipsSeen: [...new Set([...l.tipsSeen, ...(c.tipsSeen ?? [])])],
   };
   // Валюты: счётчики «заработано / потрачено» — максимум; облако v1 без раздела — экономика с устройства.
   const economy = mergeEconomy(normalizeEconomy(local.economy), cloud.economy ? normalizeEconomy(cloud.economy) : null);

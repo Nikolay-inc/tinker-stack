@@ -1,16 +1,25 @@
-// Меню: выбор уровня, статистика, звук.
+// Вкладка «Трасса»: шапка (профиль, монеты и болты, «Войти»), вывеска, кнопка следующего уровня,
+// сетка уровней, ретро-седан и нижняя панель вкладок. При первом показе вкладок — подсказка с рукой.
 
 import Phaser from 'phaser';
-import { isMuted, setMuted, sfx } from '../audio';
+import { sfx } from '../audio';
 import { Account } from '../cloud/account';
-import { openAuthDialog } from '../ui/AuthDialog';
 import { LEVELS } from '../levels/index';
 import { loadProgress } from '../storage';
-import { addBackground, Button, drawIcon, drawStar, layoutRow, PIECE_TEX, pieceKey, text } from '../ui/draw';
-import { stretchLayout } from '../ui/viewport';
+import { addBackground, Button, drawIcon, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
+import { edgeRows, stretchLayout } from '../ui/viewport';
 import { t } from '../i18n';
 import { code } from '../core/pieces';
 import { C, FONT, W } from '../ui/theme';
+import { addHeader, addTabBar, TAB_BAR_HALF, tabCenter, type Tab } from '../ui/meta';
+import { markTip, tipSeen } from '../tutorial';
+import { uiText } from '../ui/UIText';
+import { TYPE } from '../ui/typo';
+
+/** Переход между вкладками (общий для экранов с вкладками). */
+export function goTab(scene: Phaser.Scene, key: Tab) {
+  scene.scene.start(key);
+}
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -20,44 +29,50 @@ export class MenuScene extends Phaser.Scene {
   private syncedOnce = false;
 
   create() {
-    // Высокий экран: кнопка аккаунта — к верху безопасной зоны, нижний ряд — к низу.
-    const b = stretchLayout(this, 200);
+    // Высокий экран: шапка — к верху безопасной зоны, панель вкладок — к низу.
+    const b = stretchLayout(this);
+    const { topY, rowY } = edgeRows(b);
     addBackground(this);
     this.cameras.main.fadeIn(220, 34, 21, 13);
     const p = loadProgress();
+    const go = (k: Tab) => goTab(this, k);
 
-    // Заголовок: вывеска мастерской и три детали — круг, квадрат, звезда.
+    addHeader(this, topY, go);
+
+    // Вывеска мастерской и три детали — гайка, шестерёнка, колесо.
+    const y0 = topY + 95;
     const sign = this.add.graphics();
     sign.fillStyle(0x000000, 0.35);
-    sign.fillRoundedRect(W / 2 - 400 + 8, 150 + 14, 800, 230, 30);
+    sign.fillRoundedRect(W / 2 - 400 + 8, y0 + 14, 800, 210, 30);
     sign.fillStyle(0x5e3a1c, 1);
-    sign.fillRoundedRect(W / 2 - 400, 156, 800, 230, 30);
+    sign.fillRoundedRect(W / 2 - 400, y0 + 6, 800, 210, 30);
     sign.fillStyle(0x9a6233, 1);
-    sign.fillRoundedRect(W / 2 - 400, 150, 800, 224, 30);
+    sign.fillRoundedRect(W / 2 - 400, y0, 800, 204, 30);
     sign.lineStyle(4, 0x5e3a1c, 0.6);
-    sign.strokeRoundedRect(W / 2 - 380, 168, 760, 188, 20);
+    sign.strokeRoundedRect(W / 2 - 380, y0 + 18, 760, 168, 20);
     sign.fillStyle(C.brass, 1);
-    for (const x of [W / 2 - 370, W / 2 + 370]) sign.fillCircle(x, 180, 10);
-    text(this, W / 2, 232, 'Tinker Stack', 104);
-    text(this, W / 2, 322, t('menu_subtitle'), 38, C.textDim, false, { w: 700 });
+    for (const x of [W / 2 - 370, W / 2 + 370]) sign.fillCircle(x, y0 + 30, 10);
+    text(this, W / 2, y0 + 82, 'Tinker Stack', 100);
+    text(this, W / 2, y0 + 160, t('menu_subtitle'), 38, C.textDim, false, { w: 700 });
     ['r1', 'b2', 'y3'].forEach((name, i) => {
-      const img = this.add.image(W / 2 + (i - 1) * 170, 520, pieceKey(code(name[0] as 'r', Number(name[1]) as 1))).setScale(130 / PIECE_TEX);
-      this.tweens.add({ targets: img, y: 500, duration: 900 + i * 120, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: i * 160 });
+      const py = y0 + 300;
+      const img = this.add.image(W / 2 + (i - 1) * 170, py, pieceKey(code(name[0] as 'r', Number(name[1]) as 1))).setScale(120 / PIECE_TEX);
+      this.tweens.add({ targets: img, y: py - 18, duration: 900 + i * 120, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: i * 160 });
       // Шестерёнка и колесо медленно крутятся.
       if (i > 0) this.tweens.add({ targets: img, angle: i === 1 ? 360 : -360, duration: i === 1 ? 6000 : 9000, repeat: -1 });
     });
 
     const next = Math.min(p.unlocked, LEVELS.length);
-    new Button(this, W / 2, 720, {
+    new Button(this, W / 2, y0 + 450, {
       w: 640,
-      h: 160,
+      h: 150,
       icon: 'play',
       label: t('level_title', { n: next }),
       primary: true,
       onClick: () => this.play(next - 1),
     });
 
-    // Сетка уровней 4 × 3.
+    // Сетка уровней 5 × 2.
     const cols = 5;
     const size = 168;
     const gap = 26;
@@ -66,28 +81,18 @@ export class MenuScene extends Phaser.Scene {
       const row = Math.floor(i / cols);
       const inRow = Math.min(cols, LEVELS.length - row * cols);
       const x = W / 2 + (col - (inRow - 1) / 2) * (size + gap);
-      const y = 905 + row * (size + 74);
+      const y = y0 + 650 + row * (size + 74);
       this.levelTile(x, y, size, lv.id, lv.id <= p.unlocked, p.stars[lv.id] ?? 0, !!p.skipped[lv.id] && !p.stars[lv.id]);
     });
 
-    // Ретро-седан в гараже — под сеткой уровней.
-    const car = this.add.image(W / 2 + 10, 1490, 'car').setScale(0.92);
-    this.tweens.add({ targets: car, y: 1486, duration: 2400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    // Ретро-седан в гараже — над панелью вкладок.
+    const carY = rowY - 330;
+    const car = this.add.image(W / 2 + 10, carY, 'car').setScale(0.92);
+    this.tweens.add({ targets: car, y: carY - 4, duration: 2400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
-    // Аккаунт: гость — «Войти», вошёл — email (управление аккаунтом). Без ключей Supabase окно объяснит, что вход скоро.
-    const user = Account.user;
-    new Button(this, W / 2, b.top + 72, {
-      w: 600,
-      h: 96,
-      icon: user ? 'cloud' : 'user',
-      label: user ? shortEmail(user.email) : t('menu_login'),
-      fontSize: user ? 32 : 36,
-      primary: !user,
-      onClick: () => {
-        sfx.tap();
-        openAuthDialog(user ? 'account' : 'register', { onClose: () => this.scene.isActive() && this.scene.restart() });
-      },
-    });
+    const barY = rowY + 40;
+    addTabBar(this, 'Menu', barY, go);
+
     // Вошли/вышли или облако подтянуло прогресс с другого устройства — обновляем экран.
     const off = Account.on((e) => {
       if (e.type === 'changed' || (e.type === 'sync' && e.status === 'synced' && !this.syncedOnce)) {
@@ -97,18 +102,55 @@ export class MenuScene extends Phaser.Scene {
     });
     this.events.once('shutdown', off);
 
-    const stats = new Button(this, 0, b.bottom - 160, { w: 300, h: 130, icon: 'stats', label: t('btn_stats'), fontSize: 36, onClick: () => this.scene.start('Stats') });
-    const sound = new Button(this, 0, b.bottom - 160, {
-      w: 150,
-      h: 130,
-      icon: isMuted() ? 'mute' : 'sound',
-      onClick: () => {
-        setMuted(!isMuted());
-        sound.setIcon(isMuted() ? 'mute' : 'sound');
-        sfx.tap();
-      },
+    if (!tipSeen('tabs')) this.time.delayedCall(700, () => this.showTabsTip(barY));
+  }
+
+  /**
+   * Обучение (один раз): облачко над панелью вкладок и рука, которая показывает вкладки по очереди.
+   * Закрывается тапом в любом месте.
+   */
+  private showTabsTip(barY: number) {
+    if (!this.scene.isActive()) return;
+    markTip('tabs');
+    const c = this.add.container(0, 0).setDepth(80);
+    const dim = this.add.rectangle(W / 2, barY, W * 4, 4000, 0x120a05, 0.45).setInteractive();
+    const bubbleY = barY - TAB_BAR_HALF - 120;
+    const label = uiText(this, W / 2, bubbleY, t('tip_tabs'), { w: W - 200, lines: 2, size: TYPE.body, color: '#3a1d05' });
+    const bw = Math.min(W - 80, label.width + 90);
+    const bh = label.height + 60;
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.3);
+    g.fillRoundedRect(W / 2 - bw / 2 + 6, bubbleY - bh / 2 + 10, bw, bh, 28);
+    g.fillStyle(C.paper, 1);
+    g.fillRoundedRect(W / 2 - bw / 2, bubbleY - bh / 2, bw, bh, 28);
+    g.fillTriangle(W / 2 - 24, bubbleY + bh / 2 - 2, W / 2 + 24, bubbleY + bh / 2 - 2, W / 2, bubbleY + bh / 2 + 28);
+    const hand = this.add.image(0, 0, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setScale(0.75);
+    c.add([dim, g, label, hand]);
+    c.setAlpha(0);
+    this.tweens.add({ targets: c, alpha: 1, duration: 250 });
+    // Рука по очереди «нажимает» на «Мастерскую», «Магазин» и «Профиль».
+    const points = (['Workshop', 'Shop', 'Profile'] as Tab[]).map((k) => tabCenter(k, barY - 30));
+    let i = 0;
+    const step = () => {
+      if (!hand.active) return;
+      const pt = points[i++ % points.length];
+      this.tweens.add({
+        targets: hand,
+        x: pt.x + 16,
+        y: pt.y + 16,
+        duration: i === 1 ? 0 : 420,
+        ease: 'Sine.easeInOut',
+        onComplete: () =>
+          hand.active &&
+          this.tweens.add({ targets: hand, scale: 0.64, duration: 130, yoyo: true, hold: 80, onComplete: () => this.time.delayedCall(300, step) }),
+      });
+    };
+    step();
+    dim.once('pointerup', () => {
+      sfx.tap();
+      this.tweens.killTweensOf(hand);
+      this.tweens.add({ targets: c, alpha: 0, duration: 180, onComplete: () => c.destroy() });
     });
-    layoutRow([stats, sound], W / 2, 60);
   }
 
   private levelTile(x: number, y: number, size: number, id: number, open: boolean, stars: number, skipped: boolean) {
@@ -156,8 +198,3 @@ export class MenuScene extends Phaser.Scene {
   }
 }
 
-/** Длинный email укорачиваем, чтобы влез в кнопку. */
-function shortEmail(email: string | null): string {
-  if (!email) return t('account');
-  return email.length > 26 ? `${email.slice(0, 23)}…` : email;
-}
