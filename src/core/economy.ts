@@ -1,69 +1,159 @@
-// Экономика (сохранение v2): две валюты — монеты и болты. Чистые функции без Phaser, по образцу Glowtrail.
-// Баланс хранится как «заработано за всё время» и «потрачено за всё время»: при слиянии двух устройств
-// берём максимум каждого счётчика — валюта не дублируется и не пропадает, баланс = разница.
+// Экономика (сохранение v3): две валюты — монеты и болты. Чистые функции без Phaser, по образцу Glowtrail.
+//
+// Монеты копятся: «заработано за всё время» и «потрачено за всё время», баланс — разница; при слиянии двух устройств
+// берём максимум каждого счётчика — валюта не дублируется и не пропадает. За победу: первое прохождение — 10 + 5
+// за звезду, переигровка — 5 за каждую новую звезду, повтор без улучшения — 6 → 3 → 1 → 0 монет в день.
+//
+// Болты не хранятся: они считаются из лучших результатов уровней (2 за звезду) плюс бонусные (на будущее — награды
+// мастерской и заданий) минус потраченные. Поэтому переигровка добавляет только разницу, а слияние с облаком
+// не может «удвоить» болты.
 
 export type Currency = 'coins' | 'bolts';
 
 export interface Economy {
   coinsEarned: number;
   coinsSpent: number;
-  boltsEarned: number;
+  /** Болты сверх заработанных звёздами (награды, не связанные с уровнями). */
+  boltsBonus: number;
   boltsSpent: number;
-  /** За сколько звёзд уровня уже выдана награда (id уровня → звёзды; нет записи — ещё не выдавали). */
+  /** За сколько звёзд уровня уже выданы монеты (id уровня → звёзды; нет записи — уровень ещё не проходили). */
   paidStars: Record<string, number>;
+  /** Повторы уровней без улучшения за день: награда убывает 6 → 3 → 1 → 0, сброс раз в сутки. */
+  replays: { day: string; counts: Record<string, number> };
 }
 
+/** Монеты за первое прохождение и за каждую звезду. */
+export const FIRST_WIN_COINS = 10;
+export const COINS_PER_STAR = 5;
+/** Монеты за повтор уровня без улучшения: 1-й, 2-й, 3-й, дальше — за день. */
+export const REPLAY_COINS: readonly number[] = [6, 3, 1, 0];
+/** Болтов за звезду (по лучшему результату уровня). */
+export const BOLTS_PER_STAR = 2;
+
 export function defaultEconomy(): Economy {
-  return { coinsEarned: 0, coinsSpent: 0, boltsEarned: 0, boltsSpent: 0, paidStars: {} };
+  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} } };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** Неотрицательное целое (мусор, NaN, дробь, минус — в 0 или вниз). */
 const num = (v: unknown, def = 0): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : def);
 
-/** Экономика из сырых данных любой версии: неизвестное отбрасывается, потрачено не больше заработанного. */
+/** Местный день «ГГГГ-ММ-ДД» — граница сброса повторов. */
+export function localDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Болты, заработанные звёздами: 2 за каждую звезду лучшего результата уровня. */
+export function boltsOfStars(stars: Record<string | number, number>): number {
+  return Object.values(stars).reduce((n, s) => n + BOLTS_PER_STAR * Math.min(3, num(s)), 0);
+}
+
+/**
+ * Экономика из сырых данных любой версии: неизвестное отбрасывается, монет потрачено не больше заработанного.
+ * У v2 болты хранились счётчиком boltsEarned — он становится бонусом (в v2 болты ещё нигде не начислялись).
+ */
 export function normalizeEconomy(raw: unknown): Economy {
   const e = defaultEconomy();
   if (!isObj(raw)) return e;
   e.coinsEarned = num(raw.coinsEarned);
   e.coinsSpent = Math.min(num(raw.coinsSpent), e.coinsEarned);
-  e.boltsEarned = num(raw.boltsEarned);
-  e.boltsSpent = Math.min(num(raw.boltsSpent), e.boltsEarned);
+  e.boltsBonus = num(raw.boltsBonus ?? raw.boltsEarned);
+  e.boltsSpent = num(raw.boltsSpent);
   if (isObj(raw.paidStars)) for (const [k, v] of Object.entries(raw.paidStars)) if (num(v) > 0) e.paidStars[k] = Math.min(3, num(v));
+  if (isObj(raw.replays) && typeof raw.replays.day === 'string' && isObj(raw.replays.counts)) {
+    e.replays.day = raw.replays.day;
+    for (const [k, v] of Object.entries(raw.replays.counts)) if (num(v) > 0) e.replays.counts[k] = num(v);
+  }
   return e;
 }
 
-/** Слияние двух устройств: счётчики — максимум (потрачено не больше заработанного), выданные звёзды — максимум. */
+/** Слияние двух устройств: счётчики и выданные звёзды — максимум; повторы — за более поздний день (в один день — максимум). */
 export function mergeEconomy(local: Economy, cloud: Economy | null): Economy {
   if (!cloud) return local;
   const paidStars: Record<string, number> = { ...cloud.paidStars };
   for (const [k, v] of Object.entries(local.paidStars)) paidStars[k] = Math.max(paidStars[k] ?? 0, v);
   const coinsEarned = Math.max(local.coinsEarned, cloud.coinsEarned);
-  const boltsEarned = Math.max(local.boltsEarned, cloud.boltsEarned);
+  let replays = local.replays.day >= cloud.replays.day ? local.replays : cloud.replays;
+  if (local.replays.day === cloud.replays.day) {
+    const counts: Record<string, number> = { ...cloud.replays.counts };
+    for (const [k, v] of Object.entries(local.replays.counts)) counts[k] = Math.max(counts[k] ?? 0, v);
+    replays = { day: local.replays.day, counts };
+  }
   return {
     coinsEarned,
     coinsSpent: Math.min(coinsEarned, Math.max(local.coinsSpent, cloud.coinsSpent)),
-    boltsEarned,
-    boltsSpent: Math.min(boltsEarned, Math.max(local.boltsSpent, cloud.boltsSpent)),
+    boltsBonus: Math.max(local.boltsBonus, cloud.boltsBonus),
+    boltsSpent: Math.max(local.boltsSpent, cloud.boltsSpent),
     paidStars,
+    replays: { day: replays.day, counts: { ...replays.counts } },
   };
 }
 
-/** Сколько валюты сейчас на руках. */
-export function balance(e: Economy, c: Currency): number {
-  return c === 'coins' ? e.coinsEarned - e.coinsSpent : e.boltsEarned - e.boltsSpent;
+/** Сколько валюты сейчас на руках. Для болтов нужны лучшие звёзды уровней (progress.stars). */
+export function balance(e: Economy, c: Currency, stars: Record<string | number, number> = {}): number {
+  if (c === 'coins') return e.coinsEarned - e.coinsSpent;
+  // Не меньше нуля — на случай несогласованных данных после слияния устройств.
+  return Math.max(0, boltsOfStars(stars) + e.boltsBonus - e.boltsSpent);
 }
 
-/** Начислить валюту (неположительное количество ничего не меняет). */
+/** Начислить валюту (неположительное количество ничего не меняет). Болты — в бонус. */
 export function earn(e: Economy, c: Currency, amount: number): Economy {
   const n = num(amount);
   if (!n) return e;
-  return c === 'coins' ? { ...e, coinsEarned: e.coinsEarned + n } : { ...e, boltsEarned: e.boltsEarned + n };
+  return c === 'coins' ? { ...e, coinsEarned: e.coinsEarned + n } : { ...e, boltsBonus: e.boltsBonus + n };
 }
 
 /** Потратить валюту; не хватает — null (ничего не списано). */
-export function spend(e: Economy, c: Currency, amount: number): Economy | null {
+export function spend(e: Economy, c: Currency, amount: number, stars: Record<string | number, number> = {}): Economy | null {
   const n = num(amount);
-  if (balance(e, c) < n) return null;
+  if (balance(e, c, stars) < n) return null;
   return c === 'coins' ? { ...e, coinsSpent: e.coinsSpent + n } : { ...e, boltsSpent: e.boltsSpent + n };
+}
+
+// ---------------------------------------------------------------------------
+// Награда за победу
+
+/** Монеты за победу с улучшением: первое прохождение — 10 + 5 за звезду, переигровка — 5 за каждую новую звезду. */
+export function coinsForWin(paid: number | undefined, stars: number): number {
+  if (paid === undefined) return FIRST_WIN_COINS + COINS_PER_STAR * stars;
+  return COINS_PER_STAR * Math.max(0, stars - paid);
+}
+
+/** Сколько монет даст следующий повтор уровня без улучшения сегодня. */
+export function replayCoinsNext(e: Economy, levelId: string, today: string): number {
+  const n = e.replays.day === today ? (e.replays.counts[levelId] ?? 0) : 0;
+  return REPLAY_COINS[Math.min(n, REPLAY_COINS.length - 1)];
+}
+
+export type WinKind = 'first' | 'better' | 'replay';
+
+export interface WinReward {
+  economy: Economy;
+  coins: number;
+  /** Новые болты: 2 за каждую звезду сверх прежнего лучшего результата. */
+  bolts: number;
+  kind: WinKind;
+}
+
+/**
+ * Победа на уровне: монеты (первое прохождение, новые звёзды или убывающий повтор) и прирост болтов.
+ * best — прежний лучший результат уровня (звёзды из progress), stars — звёзды этой победы.
+ */
+export function applyWin(e: Economy, levelId: string, stars: number, best: number, today: string): WinReward {
+  const paid = e.paidStars[levelId];
+  const bolts = BOLTS_PER_STAR * Math.max(0, stars - best);
+  if (paid === undefined || stars > paid) {
+    const coins = coinsForWin(paid, stars);
+    return { economy: { ...e, coinsEarned: e.coinsEarned + coins, paidStars: { ...e.paidStars, [levelId]: Math.max(paid ?? 0, stars) } }, coins, bolts, kind: paid === undefined ? 'first' : 'better' };
+  }
+  const coins = replayCoinsNext(e, levelId, today);
+  const counts = e.replays.day === today ? { ...e.replays.counts } : {};
+  counts[levelId] = (counts[levelId] ?? 0) + 1;
+  return { economy: { ...e, coinsEarned: e.coinsEarned + coins, replays: { day: today, counts } }, coins, bolts, kind: 'replay' };
+}
+
+/** Сколько ещё можно получить за уровень, доведя его до 3 звёзд: монеты и болты (для подсказок «где заработать»). */
+export function improveReward(stars: number): { coins: number; bolts: number } {
+  const left = Math.max(0, 3 - stars);
+  return { coins: COINS_PER_STAR * left, bolts: BOLTS_PER_STAR * left };
 }

@@ -12,8 +12,8 @@ import { Button, drawIcon, drawStar, HAND_TIP, text } from '../ui/draw';
 import { currentView, edgeRows, keepFitted, stretchLayout, type ViewRect } from '../ui/viewport';
 import { t, tk } from '../i18n';
 import { C, W } from '../ui/theme';
-import { addHeader, addTabBar, TAB_BAR_HALF, tabCenter, type Tab } from '../ui/meta';
-import { markTip, tipSeen } from '../tutorial';
+import { addHeader, addTabBar, showCurrencyIntro, TAB_BAR_HALF, tabCenter, type Tab } from '../ui/meta';
+import { markTip, tipSeen, tutorialDone } from '../tutorial';
 import { uiText } from '../ui/UIText';
 import { TYPE } from '../ui/typo';
 import {
@@ -154,6 +154,14 @@ export class MenuScene extends Phaser.Scene {
     this.events.once('shutdown', off);
 
     if (!tipSeen('tabs')) this.time.delayedCall(700, () => this.showTabsTip(barY));
+    // Обучение пройдено — один раз знакомим с валютами (дальше они только значками). Не вместе с подсказкой вкладок.
+    else if (tutorialDone() && !tipSeen('currency')) {
+      this.time.delayedCall(600, () => {
+        if (!this.scene.isActive()) return;
+        markTip('currency');
+        showCurrencyIntro(this, () => undefined);
+      });
+    }
   }
 
   update(_time: number, delta: number) {

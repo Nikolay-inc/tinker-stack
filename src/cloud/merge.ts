@@ -13,7 +13,7 @@ export interface CloudPayload {
 }
 
 export function toCloudPayload(save: SaveData): CloudPayload {
-  return { version: SAVE_VERSION, profile: { ...save.profile }, progress: { ...save.progress }, economy: { ...save.economy, paidStars: { ...save.economy.paidStars } } };
+  return { version: SAVE_VERSION, profile: { ...save.profile }, progress: { ...save.progress }, economy: { ...save.economy, paidStars: { ...save.economy.paidStars }, replays: { day: save.economy.replays.day, counts: { ...save.economy.replays.counts } } } };
 }
 
 function maxRecord(a: Record<number, number>, b: Record<number, number>): Record<number, number> {

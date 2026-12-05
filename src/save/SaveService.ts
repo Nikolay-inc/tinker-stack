@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -72,6 +72,9 @@ export interface LogEvent {
   /** Облегчение: step1/step2 — заранее посчитанный шаг (npm run ease); shelf/moves — запасной вариант (+1 полка / +3 хода). */
   ease?: 'shelf' | 'moves' | 'step1' | 'step2';
   added?: number;
+  /** Награда за победу (событие win): монеты и новые болты. */
+  coins?: number;
+  bolts?: number;
   /** Способ хода (событие move): тап по двум полкам или перетаскивание. */
   method?: 'tap' | 'drag';
 }
@@ -189,6 +192,8 @@ function normalizeLog(raw: unknown): LogEvent[] {
  * v1 — профиль, прогресс и лог.
  * v2 — добавлен раздел economy (монеты и болты; у старого игрока — с нуля), progress.language (пусто — язык системы)
  *      и profile.tipsSeen (показанные подсказки обучения, у старого игрока — пусто).
+ * v3 — болты считаются из звёзд (economy.boltsEarned → boltsBonus, в v2 болты не начислялись), economy.replays —
+ *      повторы уровней без улучшения за день. Переводит normalizeEconomy.
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();

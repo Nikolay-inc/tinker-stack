@@ -9,8 +9,9 @@ import { balance } from '../core/economy';
 import { fmt, t } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { openAuthDialog } from './AuthDialog';
-import { Button, drawIcon, text } from './draw';
-import { C, H, W } from './theme';
+import { Button, drawIcon, drawStar, text } from './draw';
+import { Modal } from './Modal';
+import { C, FONT, H, W } from './theme';
 import { uiText } from './UIText';
 import { TYPE } from './typo';
 
@@ -49,10 +50,107 @@ export function drawBolt(g: G, x: number, y: number, r: number) {
   g.fillEllipse(x - r * 0.32, y - r * 0.4, r * 0.36, r * 0.2);
 }
 
+const TOKEN = /(\{coin\}|\{bolt\}|\{star\})/;
+
+/**
+ * Текст со значками вместо слов (перенесено из Glowtrail): {coin} — монета, {bolt} — болт, {star} — звезда.
+ * Валюты в интерфейсе — только значками. Перенос по словам до maxLines строк, затем уменьшение целиком
+ * под maxWidth. Контейнер с центром в (x, y).
+ */
+export function richText(scene: Phaser.Scene, x: number, y: number, str: string, size: number, color: string = C.text, bold = true, maxWidth = 0, maxLines = 1) {
+  const c = scene.add.container(x, y);
+  const r = size * 0.42;
+  // glue — значок не уходит на новую строку отдельно от слова перед ним.
+  const items: { obj: Phaser.GameObjects.Text | G; w: number; space: boolean; glue?: boolean }[] = [];
+  for (const part of str.split(TOKEN).filter(Boolean)) {
+    if (TOKEN.test(part)) {
+      const g = scene.add.graphics();
+      if (part === '{star}') drawStar(g, r, 0, r * 1.05, C.star);
+      else (part === '{coin}' ? drawCoin : drawBolt)(g, r, 0, r);
+      items.push({ obj: g, w: r * 2 + size * 0.08, space: false, glue: true });
+      continue;
+    }
+    for (const w of maxLines > 1 ? part.split(/( +)/).filter(Boolean) : [part]) {
+      const tx = scene.add.text(0, 0, w, { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: bold ? 'bold' : 'normal' }).setOrigin(0, 0.5);
+      items.push({ obj: tx, w: tx.width, space: /^ +$/.test(w) });
+    }
+  }
+  const lines: (typeof items)[] = [[]];
+  let lw = 0;
+  for (const it of items) {
+    if (maxWidth && maxLines > 1 && lw + it.w > maxWidth && lines[lines.length - 1].length && !it.space && !it.glue && lines.length < maxLines) {
+      lines.push([]);
+      lw = 0;
+    }
+    if (it.space && !lines[lines.length - 1].length) {
+      it.obj.destroy();
+      continue;
+    }
+    lines[lines.length - 1].push(it);
+    lw += it.w;
+  }
+  const lh = size * 1.25;
+  let widest = 0;
+  lines.forEach((line, li) => {
+    const w = line.reduce((n, it) => n + it.w, 0);
+    widest = Math.max(widest, w);
+    let lx = -w / 2;
+    const ly = (li - (lines.length - 1) / 2) * lh;
+    for (const it of line) {
+      it.obj.setPosition(lx, ly);
+      c.add(it.obj);
+      lx += it.w;
+    }
+  });
+  const k = maxWidth && widest > maxWidth ? maxWidth / widest : 1;
+  c.setScale(k);
+  c.setSize(widest * k, lines.length * lh * k);
+  return c;
+}
+
+/**
+ * Знакомство с валютами (один раз, после обучения): большие значки монеты и болта с пояснением.
+ * Дальше в игре валюты — только значками, без слов.
+ */
+export function showCurrencyIntro(scene: Phaser.Scene, onClose: () => void) {
+  const m = new Modal(scene, { w: 920, closable: false, depth: 90 });
+  m.title(t('currency_title'));
+  const rows: [typeof drawCoin, string][] = [
+    [drawCoin, t('currency_coin')],
+    [drawBolt, t('currency_bolt')],
+  ];
+  rows.forEach(([draw, str], i) => {
+    const row = scene.add.container(0, 0);
+    const ig = scene.add.graphics().setPosition(-m.inner / 2 + 64, 0);
+    draw(ig, 0, 0, 52);
+    scene.tweens.add({ targets: ig, y: -8, duration: 900 + i * 150, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    const label = uiText(scene, -m.inner / 2 + 150, 0, str, { w: m.inner - 160, lines: 4, size: TYPE.body, originX: 0, align: 'left', lineSpacing: 4 });
+    row.add([ig, label]);
+    m.add(row, Math.max(140, label.height + 20), 24);
+  });
+  const note = richText(scene, 0, 0, t('currency_note'), TYPE.caption, C.textDim, false, m.inner, 2);
+  m.add(note, note.height);
+  m.buttons([
+    new Button(scene, 0, 0, {
+      w: 420,
+      h: 120,
+      label: t('ok'),
+      primary: true,
+      onClick: () => {
+        sfx.tap();
+        m.close(true);
+        onClose();
+      },
+    }),
+  ]);
+  m.open();
+  return m;
+}
+
 /** Монеты и болты на руках. */
 export function wallet() {
-  const e = SaveService.load().economy;
-  return { coins: balance(e, 'coins'), bolts: balance(e, 'bolts') };
+  const d = SaveService.load();
+  return { coins: balance(d.economy, 'coins'), bolts: balance(d.economy, 'bolts', d.progress.stars) };
 }
 
 /** Счётчики «монеты и болты» в одну плашку по центру x. refresh() — обновить числа. */

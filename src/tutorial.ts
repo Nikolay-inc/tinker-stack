@@ -3,8 +3,20 @@
 
 import { SaveService } from './save/SaveService';
 
-/** Подсказки: tabs — нижняя панель вкладок (первый показ экрана с вкладками). */
-export type TipId = 'tabs';
+/**
+ * Подсказки: tabs — нижняя панель вкладок (первый показ экрана с вкладками); currency — окно «Монеты и болты»
+ * (после обучения, на трассе).
+ */
+export type TipId = 'tabs' | 'currency';
+
+/** Последний уровень обучения. */
+export const TUTORIAL_LAST = 10;
+
+/** Обучение пройдено: последний обучающий уровень пройден или пропущен. */
+export function tutorialDone(): boolean {
+  const p = SaveService.load().progress;
+  return (p.stars[TUTORIAL_LAST] ?? 0) > 0 || !!p.skipped[TUTORIAL_LAST];
+}
 
 export function tipSeen(id: TipId): boolean {
   return SaveService.load().profile.tipsSeen.includes(id);

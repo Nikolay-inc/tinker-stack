@@ -1,5 +1,6 @@
 // Прогресс, лог событий и сводка для экрана «Статистика» — поверх SaveService.
 
+import { applyWin, localDay, type WinKind } from './core/economy';
 import { SaveService, type LogEvent, type Progress } from './save/SaveService';
 
 export type { EventType, LogEvent, Progress } from './save/SaveService';
@@ -40,13 +41,25 @@ export function startAttempt(level: number): number {
   return attempt;
 }
 
-/** Победа: звёзды, открытие следующего уровня, сброс серии поражений. */
-export function recordWin(level: number, stars: number, totalLevels: number) {
-  SaveService.update(({ progress: p }) => {
+export interface Reward {
+  coins: number;
+  bolts: number;
+  kind: WinKind;
+}
+
+/** Победа: звёзды, монеты и болты (src/core/economy.ts), открытие следующего уровня, сброс серии поражений. */
+export function recordWin(level: number, stars: number, totalLevels: number): Reward {
+  let reward: Reward = { coins: 0, bolts: 0, kind: 'replay' };
+  SaveService.update((d) => {
+    const p = d.progress;
+    const r = applyWin(d.economy, String(level), stars, p.stars[level] ?? 0, localDay(new Date()));
+    d.economy = r.economy;
+    reward = { coins: r.coins, bolts: r.bolts, kind: r.kind };
     p.stars[level] = Math.max(p.stars[level] ?? 0, stars);
     p.unlocked = Math.min(totalLevels, Math.max(p.unlocked, level + 1));
     p.lossStreak[level] = 0;
   });
+  return reward;
 }
 
 /** Поражение: увеличивает серию и возвращает её. */

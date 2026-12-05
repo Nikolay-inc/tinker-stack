@@ -1297,7 +1297,7 @@ export class GameScene extends Phaser.Scene {
     this.ended = true;
     this.hideHand();
     const stars = starsFor(this.level, { moves: this.state.moves, limit: this.starLimit, undos: this.undos });
-    recordWin(this.level.id, stars, LEVELS.length);
+    const reward = recordWin(this.level.id, stars, LEVELS.length);
     logEvent({
       ev: 'win',
       level: this.level.id,
@@ -1307,6 +1307,8 @@ export class GameScene extends Phaser.Scene {
       limit: this.limit ?? undefined,
       stars,
       undos: this.undos,
+      coins: reward.coins,
+      bolts: reward.bolts,
     });
     sfx.win();
     // Конфетти из стружки цветов уровня и прыжок оставшихся деталей.
