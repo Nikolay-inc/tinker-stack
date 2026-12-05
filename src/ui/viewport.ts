@@ -195,10 +195,13 @@ export function keepFitted(scene: Phaser.Scene, onChange?: (v: ViewRect) => void
   const handler = () => onChange?.(fitView(scene));
   scene.scale.on('resize', handler);
   const offInsets = onInsetsChange(handler);
-  scene.events.once('shutdown', () => {
-    scene.scale.off('resize', handler);
+  // shutdown — смена сцены; destroy — уничтожение всей игры (shutdown тогда не приходит)
+  const off = () => {
+    scene.scale?.off('resize', handler);
     offInsets();
-  });
+  };
+  scene.events.once('shutdown', off);
+  scene.events.once('destroy', off);
   return view;
 }
 
