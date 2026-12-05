@@ -126,3 +126,42 @@ export function solvableFrom(s: State, remaining: number | null, maxStates = 400
   const r = solve(s, { magnet: true, maxMoves: remaining ?? Infinity, maxStates });
   return r.solvable || r.capped; // при упоре в лимит не пугаем игрока ложным «тупиком»
 }
+
+/** Не считаем дальше: число решений бывает астрономическим. */
+const PATHS_CAP = 1e12;
+
+/**
+ * Ширина решений: сколько разных кратчайших последовательностей ходов (без магнита) ведут к победе.
+ * Поиск в ширину по слоям с подсчётом путей; перестановки полок — одно состояние, как в solve.
+ */
+export function countShortest(start: State, maxStates = 1_500_000): { minMoves: number; paths: number; capped: boolean } {
+  const root: State = { ...start, magnetUsed: true };
+  const rootKey = stateKey(root);
+  let layer = new Map<string, { s: State; n: number }>([[rootKey, { s: root, n: 1 }]]);
+  const seen = new Set([rootKey]);
+  for (let depth = 0; layer.size; depth++) {
+    let wins = 0;
+    for (const { s, n } of layer.values()) if (isWon(s)) wins = Math.min(PATHS_CAP, wins + n);
+    if (wins) return { minMoves: depth, paths: wins, capped: false };
+    const next = new Map<string, { s: State; n: number }>();
+    for (const { s, n } of layer.values()) {
+      for (let from = 0; from < s.shelves.length; from++) {
+        if (!s.shelves[from]) continue;
+        for (let to = 0; to < s.shelves.length; to++) {
+          if (!isMeaningful(s, from, to)) continue;
+          const st = apply(s, { kind: 'move', from, to })!.state;
+          const key = stateKey(st);
+          const entry = next.get(key);
+          if (entry) entry.n = Math.min(PATHS_CAP, entry.n + n);
+          else if (!seen.has(key)) {
+            seen.add(key);
+            next.set(key, { s: st, n });
+          }
+        }
+      }
+    }
+    if (seen.size > maxStates) return { minMoves: -1, paths: 0, capped: true };
+    layer = next;
+  }
+  return { minMoves: -1, paths: 0, capped: false };
+}
