@@ -25,6 +25,7 @@ jobs:
       # Перед деплоем: тесты и проверка решаемости уровней. Упадёт что-то — деплоя не будет.
       - run: npm test
       - run: npm run verify
+      - run: npm run i18n-check
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

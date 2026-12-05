@@ -8,6 +8,7 @@ import { LEVELS } from '../levels/index';
 import { loadProgress } from '../storage';
 import { addBackground, Button, drawIcon, drawStar, layoutRow, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { stretchLayout } from '../ui/viewport';
+import { t } from '../i18n';
 import { code } from '../core/pieces';
 import { C, FONT, W } from '../ui/theme';
 
@@ -38,7 +39,7 @@ export class MenuScene extends Phaser.Scene {
     sign.fillStyle(C.brass, 1);
     for (const x of [W / 2 - 370, W / 2 + 370]) sign.fillCircle(x, 180, 10);
     text(this, W / 2, 232, 'Tinker Stack', 104);
-    text(this, W / 2, 322, 'гаражная мастерская', 38, C.textDim, false);
+    text(this, W / 2, 322, t('menu_subtitle'), 38, C.textDim, false, { w: 700 });
     ['r1', 'b2', 'y3'].forEach((name, i) => {
       const img = this.add.image(W / 2 + (i - 1) * 170, 520, pieceKey(code(name[0] as 'r', Number(name[1]) as 1))).setScale(130 / PIECE_TEX);
       this.tweens.add({ targets: img, y: 500, duration: 900 + i * 120, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: i * 160 });
@@ -51,7 +52,7 @@ export class MenuScene extends Phaser.Scene {
       w: 640,
       h: 160,
       icon: 'play',
-      label: `Уровень ${next}`,
+      label: t('level_title', { n: next }),
       primary: true,
       onClick: () => this.play(next - 1),
     });
@@ -79,7 +80,7 @@ export class MenuScene extends Phaser.Scene {
       w: 600,
       h: 96,
       icon: user ? 'cloud' : 'user',
-      label: user ? shortEmail(user.email) : 'Войти / регистрация',
+      label: user ? shortEmail(user.email) : t('menu_login'),
       fontSize: user ? 32 : 36,
       primary: !user,
       onClick: () => {
@@ -96,7 +97,7 @@ export class MenuScene extends Phaser.Scene {
     });
     this.events.once('shutdown', off);
 
-    const stats = new Button(this, 0, b.bottom - 160, { w: 300, h: 130, icon: 'stats', label: 'Статистика', fontSize: 36, onClick: () => this.scene.start('Stats') });
+    const stats = new Button(this, 0, b.bottom - 160, { w: 300, h: 130, icon: 'stats', label: t('btn_stats'), fontSize: 36, onClick: () => this.scene.start('Stats') });
     const sound = new Button(this, 0, b.bottom - 160, {
       w: 150,
       h: 130,
@@ -157,6 +158,6 @@ export class MenuScene extends Phaser.Scene {
 
 /** Длинный email укорачиваем, чтобы влез в кнопку. */
 function shortEmail(email: string | null): string {
-  if (!email) return 'Аккаунт';
+  if (!email) return t('account');
   return email.length > 26 ? `${email.slice(0, 23)}…` : email;
 }

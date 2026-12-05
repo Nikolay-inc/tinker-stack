@@ -36,19 +36,3 @@ export function parsePiece(s: string): string {
 export function pieceName(p: string): string {
   return `${colorOf(p)}${rankOf(p)}`;
 }
-
-// Уровни деталей — автозапчасти: гайка → шестерёнка → колесо.
-const COLOR_RU: Record<Color, [string, string]> = {
-  r: ['красная', 'красное'],
-  b: ['синяя', 'синее'],
-  y: ['жёлтая', 'жёлтое'],
-  g: ['зелёная', 'зелёное'],
-  p: ['фиолетовая', 'фиолетовое'],
-};
-const RANK_RU = ['гайка', 'шестерёнка', 'колесо'];
-
-/** «красное колесо» — для подписей и логов. */
-export function pieceTitle(p: string): string {
-  const r = rankOf(p);
-  return `${COLOR_RU[colorOf(p)][r === 3 ? 1 : 0]} ${RANK_RU[r - 1]}`;
-}

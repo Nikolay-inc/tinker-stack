@@ -10,6 +10,7 @@ import { loadProgress, logEvent } from './storage';
 import { createTextures } from './ui/draw';
 import { C, H, W } from './ui/theme';
 import { refreshScaleOnRotate } from './ui/viewport';
+import { LANGS, setLocale, systemLang, type Locale } from './i18n';
 
 /** Готовит текстуры и решает, куда идти: новичок сразу попадает в уровень 1. */
 class BootScene extends Phaser.Scene {
@@ -28,6 +29,10 @@ class BootScene extends Phaser.Scene {
     else this.scene.start(firstTime ? 'Game' : 'Menu', { levelIndex: 0 });
   }
 }
+
+// Язык: ?lang=ru|en|uk|qps (qps — псевдо-язык для проверки вёрстки), иначе язык системы.
+const urlLang = new URLSearchParams(location.search).get('lang') as Locale | null;
+setLocale(urlLang && ([...LANGS, 'qps'] as string[]).includes(urlLang) ? urlLang : systemLang());
 
 /** Холст рисует текст только загруженным шрифтом — ждём Russo One (не дольше 1,5 с, иначе запасной шрифт). */
 function fontsReady(): Promise<unknown> {

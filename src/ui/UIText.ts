@@ -5,6 +5,7 @@
 // жирный не нужен), обычный — системный шрифт (читабельнее мелким).
 
 import Phaser from 'phaser';
+import { keyOfText } from '../i18n';
 import { C, FONT, FONT_BODY } from './theme';
 
 export interface UITextOpts {
@@ -27,12 +28,14 @@ export interface UITextOpts {
 }
 
 /** Что пришлось обрезать многоточием (для проверки вёрстки и отладки). */
-export const ellipsisLog: { text: string; w: number }[] = [];
+export const ellipsisLog: { text: string; key?: string; w: number }[] = [];
 
 /** Контейнер надписи для проверки вёрстки. */
 export interface UIBox {
   w: number;
   h: number;
+  /** Ключ перевода (если надпись из t()). */
+  key?: string;
   src: string;
 }
 
@@ -132,13 +135,14 @@ export function fitLines(str: string, o: { w: number; h?: number; lines?: number
 export function setFitted(t: Phaser.GameObjects.Text, str: string, o: UITextOpts) {
   const f = fitLines(str, o);
   if (f.ellipsis) {
-    ellipsisLog.push({ text: str, w: o.w });
-    console.warn(`[ui] ellipsis: "${str}" in ${o.w}px`);
+    const key = keyOfText(str);
+    ellipsisLog.push({ text: str, key, w: o.w });
+    console.warn(`[ui] ellipsis: "${str}"${key ? ` (${key})` : ''} in ${o.w}px`);
   }
   t.setFontSize(f.size);
   t.setText(f.lines.join('\n'));
   const h = o.h ?? (o.size * 1.36 + (o.lineSpacing ?? 0)) * (o.lines ?? 1);
-  t.setData('ui', { w: o.w, h, src: str } satisfies UIBox);
+  t.setData('ui', { w: o.w, h, key: keyOfText(str), src: str } satisfies UIBox);
   return t;
 }
 

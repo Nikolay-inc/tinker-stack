@@ -42,8 +42,9 @@
 - `npm test` — тесты Vitest (`tests/`).
 - `npm run verify` — решатель (BFS) проверяет каждый уровень: решается в лимит, количества сходятся, пороги звёзд по формуле, соблюдён план обучения. Печатает таблицу с минимумом ходов. Нарушение правил — код выхода 1.
 - `npm run gen -- --pieces r1x4,b1x4 --shelves 4 --empty 1 --order r2:1 --min 2 --max 3 --safe 3 --first 4 [--reserve 6]` — подбор случайных раскладок под заказ (инструмент дизайнера уровней): `--safe` — сколько первых ходов нельзя проиграть, `--first` — минимум ходов на старте, `--reserve` — лимит = минимум + запас.
+- `npm run i18n-check` — переводы: все ключи во всех языках, подстановки совпадают, неиспользуемых ключей нет, в коде нет русского текста (есть в CI). Вёрстку на длинных языках смотреть с `?lang=qps`.
 - `npm run build` — проверка типов и сборка в `dist/` (base `/tinker-stack/` в `vite.config.ts`). `npm run preview` — собранная версия на http://localhost:4173/tinker-stack/ (как на Pages).
-- Деплой: пуш в `main` → GitHub Actions (`.github/workflows/deploy.yml`: `npm test` → `npm run verify` → build) → https://nikolay-inc.github.io/tinker-stack/
+- Деплой: пуш в `main` → GitHub Actions (`.github/workflows/deploy.yml`: `npm test` → `npm run verify` → `npm run i18n-check` → build) → https://nikolay-inc.github.io/tinker-stack/
 
 ## Устройство кода
 
@@ -61,6 +62,7 @@
   - Кнопки (`Button`) растут под подпись (заданная `w` — минимум, длинная подпись — шире, потом 2 строки), срабатывают на отпускание; ряд кнопок — `layoutRow(buttons, cx, gap)` по фактической ширине.
   - `src/ui/Modal.ts` — окна: деревянная рамка, стек `title`/`text`/`add`/`row`/`buttons`, по центру безопасной зоны, растут под текст, не вылезают за экран. «Заказ готов!» и «Почти!» — через Modal.
   - `src/ui/domIsolation.ts` — `isolateFromGame`: HTML-слои поверх игры (вход, запасное «Скопировать») не пропускают нажатия к Phaser.
+- `src/i18n/` — все тексты игрока (перенесено из Glowtrail): `ru.json`, `en.json`, `uk.json` с одинаковыми ключами; `t(key, params)` / `tk(dynamicKey)`, шаблоны `{name}` и `{n, plural, one {...} few {...} many {...} other {...}}` (с `=1` для точной формы, Intl.PluralRules), числа — `fmt`, псевдо-язык `qps`, язык системы `systemLang()`. Язык — `?lang=ru|en|uk|qps`, иначе язык системы. Данные — ключами (`level.<id>` — названия уровней; `name` в JSON уровня — только для разработчика). `src/strings.ts` — реэкспорт. **Новые тексты — только через ключи**; русский текст в коде разрешён лишь в отчётах для разработчика (`storage.ts` — отчёт плейтеста, `core/level.ts`, `core/pieces.ts`, образец шрифта в `main.ts`).
 - `src/save/SaveService.ts` — сохранение, `src/storage.ts` — прогресс, лог и текст статистики, `src/audio.ts` — синтезированные звуки.
 
 ## Правила механики (как реализовано)

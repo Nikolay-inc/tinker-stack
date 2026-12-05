@@ -7,6 +7,7 @@ import { cloudConfigured, redirectUrl, SUPABASE_ANON_KEY, SUPABASE_URL } from '.
 import { CloudSync, type SyncStatus } from './sync';
 import { supabaseStore } from './store';
 import { authErrorMessage, normalizeEmail } from './validate';
+import { t } from '../i18n';
 
 export interface AccountUser {
   id: string;
@@ -66,7 +67,7 @@ class AccountService {
   }
 
   private api(): SupabaseClient {
-    if (!this.client) throw new AccountError('Вход пока не настроен');
+    if (!this.client) throw new AccountError(t('auth_not_configured'));
     return this.client;
   }
 

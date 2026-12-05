@@ -29,6 +29,8 @@ import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } 
 import { drawPlank, drawRack } from '../ui/garage';
 import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout } from '../ui/layout';
 import { Modal } from '../ui/Modal';
+import { t, tk } from '../i18n';
+import { setFitted } from '../ui/UIText';
 import { SPACE, TYPE } from '../ui/typo';
 import { stretchLayout, type LayoutBounds } from '../ui/viewport';
 import { C, FONT, H, PIECE_COLORS, W } from '../ui/theme';
@@ -181,8 +183,8 @@ export class GameScene extends Phaser.Scene {
     const top = this.bounds.top + HUD_Y;
     new Button(this, 90, top, { w: 120, h: 120, icon: 'menu', onClick: () => this.goMenu() });
     new Button(this, W - 90, top, { w: 120, h: 120, icon: 'restart', onClick: () => this.restartLevel() });
-    text(this, W / 2, top - 22, `Уровень ${this.level.id}`, 58, C.text, true, { w: W - 360 });
-    text(this, W / 2, top + 36, this.level.name, 34, C.textDim, false, { w: W - 360 });
+    text(this, W / 2, top - 22, t('level_title', { n: this.level.id }), 58, C.text, true, { w: W - 360 });
+    text(this, W / 2, top + 36, tk(`level.${this.level.id}`), 34, C.textDim, false, { w: W - 360 });
 
     // Счётчик ходов — манометр: стрелка показывает, сколько ходов осталось, цифра — точно.
     const c = this.add.container(900, ORDER_Y);
@@ -251,7 +253,7 @@ export class GameScene extends Phaser.Scene {
     g.fillCircle(-60, -h / 2 + 6, 6);
     g.fillCircle(60, -h / 2 + 6, 6);
     ticket.add(g);
-    ticket.add(this.add.text(-w / 2 + 40, -h / 2 + 36, 'ЗАКАЗ-НАРЯД', { fontFamily: FONT, fontSize: '28px', color: C.ink }));
+    ticket.add(setFitted(this.add.text(-w / 2 + 40, -h / 2 + 36, '', { fontFamily: FONT, fontSize: '28px', color: C.ink }), t('order_title'), { w: w - 260, size: 28 }));
     this.tweens.add({ targets: ticket, angle: 0.6, duration: 2600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
     const step = Math.min(190, (w - 80) / items.length);
@@ -346,12 +348,12 @@ export class GameScene extends Phaser.Scene {
     const y = this.btnY;
     const caption = (x: number, s: string) => text(this, x, y + 100, s, 32, C.textDim, false);
     this.undoBtn = new Button(this, 200, y, { w: 230, h: 150, icon: 'undo', onClick: () => this.undo() });
-    caption(200, 'Отменить');
+    caption(200, t('btn_undo'));
     this.hintBtn = new Button(this, 540, y, { w: 230, h: 150, icon: 'bulb', primary: true, onClick: () => this.onHint() });
-    caption(540, 'Подсказка');
+    caption(540, t('btn_hint'));
     if (this.level.magnet) {
       this.magnetBtn = new Button(this, 880, y, { w: 230, h: 150, icon: 'magnet', onClick: () => this.onMagnet() });
-      caption(880, 'Магнит');
+      caption(880, t('btn_magnet'));
     }
   }
 
@@ -371,10 +373,10 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: this.needle, rotation: angle, duration: 420, ease: 'Back.easeOut' });
     if (rem === null) {
       this.movesText.setText('∞').setFontSize(54);
-      this.movesLabel.setText('ходов');
+      this.movesLabel.setText(t('moves_unlimited'));
     } else {
       this.movesText.setText(String(Math.max(0, rem))).setFontSize(48);
-      this.movesLabel.setText(plural(rem, 'ход', 'хода', 'ходов'));
+      this.movesLabel.setText(t('moves_label', { n: Math.max(0, rem) }));
       this.movesText.setColor(rem <= 3 ? '#b3200f' : '#3a1d05');
     }
     this.undoBtn.setEnabled(this.history.length > 0);
@@ -857,13 +859,13 @@ export class GameScene extends Phaser.Scene {
     for (let k = 1; k <= this.history.length; k++) {
       const s = this.history[this.history.length - k];
       if (solvableFrom(s, this.remaining(s))) {
-        this.showToast(k === 1 ? 'Отмени последний ход' : `Отмени ${k} ${plural(k, 'ход', 'хода', 'ходов')}`);
+        this.showToast(t('hint_undo', { n: k }));
         this.undoBtn.setBadge(String(k)).pulse(true);
         this.pointHand([{ x: this.undoBtn.x, y: this.undoBtn.y }], 3);
         return;
       }
     }
-    this.showToast('Попробуй заново');
+    this.showToast(t('hint_restart'));
   }
 
   /** Обучение: на уровне 1 подсказка показывает каждый ход, на уровне 6 — магнит. */
@@ -1193,7 +1195,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showWin(stars: number) {
-    const m = this.modal('Заказ готов!');
+    const m = this.modal(t('win_title'));
     // Три звезды: средняя чуть выше; заработанные выпрыгивают по очереди.
     const row = this.add.container(0, 0);
     const sg = this.add.graphics();
@@ -1223,8 +1225,8 @@ export class GameScene extends Phaser.Scene {
     m.add(row, 200, SPACE.gap * 2);
     const info =
       this.level.moves === null
-        ? `Ходов: ${this.state.moves} · Отмен: ${this.undos}`
-        : `Ходов: ${this.state.moves} · Осталось: ${Math.max(0, (this.limit ?? 0) - this.state.moves)}`;
+        ? t('win_info_free', { moves: this.state.moves, undos: this.undos })
+        : t('win_info_limit', { moves: this.state.moves, left: Math.max(0, (this.limit ?? 0) - this.state.moves) });
     m.text(info, TYPE.body, C.textDim, 2);
     const last = this.levelIndex >= LEVELS.length - 1;
     m.buttons([
@@ -1232,7 +1234,7 @@ export class GameScene extends Phaser.Scene {
         w: 560,
         h: 140,
         icon: last ? 'menu' : 'play',
-        label: last ? 'В меню' : 'Дальше',
+        label: last ? t('btn_menu') : t('btn_next'),
         primary: true,
         onClick: () => (last ? this.goMenu() : this.scene.restart({ levelIndex: this.levelIndex + 1 })),
       }),
@@ -1249,8 +1251,8 @@ export class GameScene extends Phaser.Scene {
         markAccountAsked();
         openAuthDialog('register', {
           intro: {
-            title: 'Сохрани прогресс',
-            text: 'Первый заказ готов! Зарегистрируйся или войди — прогресс сохранится в облаке, и можно будет играть на любом устройстве.',
+            title: t('prompt_title'),
+            text: t('prompt_text'),
           },
           later: true,
         });
@@ -1267,8 +1269,8 @@ export class GameScene extends Phaser.Scene {
     const streakIfLost = lossStreak(this.level.id) + 1;
     const canExtra = reason === 'moves' && !this.extraUsed;
     const canSkip = streakIfLost >= SKIP_AFTER && this.levelIndex < LEVELS.length - 1;
-    const m = this.modal('Почти!');
-    m.text(reason === 'moves' ? 'Ходы закончились' : 'Ходов больше нет', TYPE.body, C.textDim, 2);
+    const m = this.modal(t('almost_title'));
+    m.text(reason === 'moves' ? t('almost_moves') : t('almost_stuck'), TYPE.body, C.textDim, 2);
 
     // Прогресс заказа: собранное — с галочкой, остальное — полупрозрачное с числом.
     const prog = orderProgress(this.level, this.state);
@@ -1294,7 +1296,7 @@ export class GameScene extends Phaser.Scene {
       150,
       30,
     );
-    m.text(`Собрано ${prog.done} из ${prog.total}`, TYPE.body, C.text, 1, true);
+    m.text(t('almost_progress', { done: prog.done, total: prog.total }), TYPE.body, C.text, 1, true);
 
     if (canExtra) {
       m.buttons([
@@ -1302,7 +1304,7 @@ export class GameScene extends Phaser.Scene {
           w: 600,
           h: 130,
           icon: 'plus',
-          label: `${EXTRA_MOVES} ходов`,
+          label: t('extra_moves', { n: EXTRA_MOVES }),
           primary: true,
           onClick: () => {
             this.extraUsed = true;
@@ -1317,9 +1319,9 @@ export class GameScene extends Phaser.Scene {
         }),
       ]);
     }
-    m.buttons([new Button(this, 0, 0, { w: 600, h: 120, icon: 'undo', label: 'Отменить ход', primary: !canExtra, onClick: () => this.undo() })]);
+    m.buttons([new Button(this, 0, 0, { w: 600, h: 120, icon: 'undo', label: t('btn_undo_move'), primary: !canExtra, onClick: () => this.undo() })]);
     m.buttons([
-      new Button(this, 0, 0, { w: 600, h: 120, icon: 'restart', label: 'Заново', onClick: () => this.endAsLoss(reason, () => this.scene.restart({ levelIndex: this.levelIndex })) }),
+      new Button(this, 0, 0, { w: 600, h: 120, icon: 'restart', label: t('btn_restart'), onClick: () => this.endAsLoss(reason, () => this.scene.restart({ levelIndex: this.levelIndex })) }),
     ]);
     if (canSkip) {
       m.buttons([
@@ -1327,7 +1329,7 @@ export class GameScene extends Phaser.Scene {
           w: 600,
           h: 110,
           icon: 'skip',
-          label: 'Пропустить',
+          label: t('btn_skip'),
           fontSize: 40,
           onClick: () =>
             this.endAsLoss(reason, () => {
@@ -1362,11 +1364,3 @@ export class GameScene extends Phaser.Scene {
   }
 }
 
-function plural(n: number, one: string, few: string, many: string) {
-  const a = Math.abs(n) % 100;
-  const b = a % 10;
-  if (a > 10 && a < 20) return many;
-  if (b === 1) return one;
-  if (b >= 2 && b <= 4) return few;
-  return many;
-}
