@@ -1,101 +1,137 @@
-// Вкладка «Трасса»: шапка (профиль, монеты и болты, «Войти»), вывеска, кнопка следующего уровня,
-// сетка уровней, ретро-седан и нижняя панель вкладок. При первом показе вкладок — подсказка с рукой.
+// Вкладка «Трасса» — вертикальная карта уровней (по образцу MenuScene из Glowtrail): асфальтовая дорога
+// с разметкой петляет снизу вверх, на ней кружки-шайбы всех 90 мест. Текущий уровень пульсирует, стоит
+// посередине экрана, рядом — машинка. Прокрутка пальцем с инерцией, колесом и стрелками; «Играть» —
+// текущий уровень. Сверху — шапка (профиль, монеты и болты, «Войти») и название мира, снизу — вкладки.
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
-import { LEVELS, SLOTS, WORLDS } from '../levels/index';
-import { loadProgress } from '../storage';
-import { addBackground, Button, drawIcon, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
-import { edgeRows, stretchLayout } from '../ui/viewport';
+import { LEVELS, SLOTS, worldOfNum, type Slot } from '../levels/index';
+import { loadProgress, type Progress } from '../storage';
+import { Button, drawIcon, drawStar, HAND_TIP, text } from '../ui/draw';
+import { currentView, edgeRows, keepFitted, stretchLayout, type ViewRect } from '../ui/viewport';
 import { t, tk } from '../i18n';
-import { code } from '../core/pieces';
-import { C, FONT, W } from '../ui/theme';
+import { C, W } from '../ui/theme';
 import { addHeader, addTabBar, TAB_BAR_HALF, tabCenter, type Tab } from '../ui/meta';
 import { markTip, tipSeen } from '../tutorial';
 import { uiText } from '../ui/UIText';
 import { TYPE } from '../ui/typo';
+import { currentLevel, mapLayout, nodeState, STEP, type MapLayout, type NodeState } from '../ui/mapLayout';
+import { WORLD_SIZE } from '../levels/worlds';
 
 /** Переход между вкладками (общий для экранов с вкладками). */
 export function goTab(scene: Phaser.Scene, key: Tab) {
   scene.scene.start(key);
 }
 
+/** Радиус кружка-шайбы. */
+const NODE_R = 70;
+/** Ширина асфальта и бордюра. */
+const ROAD_W = 190;
+const CURB_W = 214;
+/** Цвета основы трассы по мирам (детали участков — этап 2.3). */
+const WORLD_GROUND: Record<string, number> = { garage: 0x3a2418, scrapyard: 0x3b3224, factory: 0x262b31 };
+const HUD_BG = 0x1d130c;
+
+type Cullable = { obj: Phaser.GameObjects.GameObject & { setVisible: (v: boolean) => unknown }; y0: number; y1: number };
+
 export class MenuScene extends Phaser.Scene {
+  private map!: Phaser.GameObjects.Container;
+  private layout!: MapLayout;
+  private hudTop = 0;
+  private hudBottom = 0;
+  private drag: { y0: number; map0: number; moved: boolean; lastY: number; lastT: number; v: number } | null = null;
+  private velocity = 0;
+  private culled: Cullable[] = [];
+  private worldTitle!: Phaser.GameObjects.Text;
+  private shownWorld = '';
+  private current = 1;
+  private syncedOnce = false;
+
   constructor() {
     super('Menu');
   }
 
-  private syncedOnce = false;
-
   create() {
-    // Высокий экран: шапка — к верху безопасной зоны, панель вкладок — к низу.
+    this.velocity = 0;
+    this.drag = null;
+    this.culled = [];
+    this.shownWorld = '';
+    // Высокий экран: шапка — к верху безопасной зоны, «Играть» и вкладки — к низу.
     const b = stretchLayout(this);
     const { topY, rowY } = edgeRows(b);
-    addBackground(this);
-    this.cameras.main.fadeIn(220, 34, 21, 13);
+    const ground = this.add.graphics().setDepth(-100);
+    keepFitted(this, (v) => this.paintGround(ground, v));
+    this.paintGround(ground, currentView(this));
+    this.cameras.main.fadeIn(220, 29, 19, 12);
     const p = loadProgress();
     const go = (k: Tab) => goTab(this, k);
+    this.current = currentLevel(LEVELS.map((l) => l.id), p);
+
+    // Карта прокручивается между шапкой и кнопкой «Играть».
+    this.hudTop = topY + 150;
+    this.hudBottom = rowY - 250;
+    this.buildMap(p);
+
+    // Подложки шапки и низа: карта уходит под них с мягким краем.
+    const hud = this.add.graphics().setDepth(20);
+    const paintHud = (v: ViewRect) => {
+      hud.clear();
+      const headEnd = topY + 150;
+      hud.fillStyle(HUD_BG, 1);
+      hud.fillRect(v.x, v.y, v.w, headEnd - v.y);
+      hud.fillGradientStyle(HUD_BG, HUD_BG, HUD_BG, HUD_BG, 1, 1, 0, 0);
+      hud.fillRect(v.x, headEnd, v.w, 60);
+      const footStart = rowY - 150;
+      hud.fillGradientStyle(HUD_BG, HUD_BG, HUD_BG, HUD_BG, 0, 0, 0.96, 0.96);
+      hud.fillRect(v.x, footStart - 90, v.w, 90);
+      hud.fillStyle(HUD_BG, 0.96);
+      hud.fillRect(v.x, footStart, v.w, v.y + v.h - footStart);
+    };
+    paintHud(currentView(this));
+    const onResize = () =>
+      this.time.delayedCall(0, () => {
+        paintHud(currentView(this));
+        this.setMapY(this.map.y);
+      });
+    this.scale.on('resize', onResize);
+    this.events.once('shutdown', () => this.scale.off('resize', onResize));
 
     addHeader(this, topY, go);
+    this.worldTitle = text(this, W / 2, topY + 100, '', 44, C.textDim, true, { w: W - 200 }).setDepth(21);
+    this.worldTitle.setShadow(0, 0, '#ff9f43', 18, true, true);
 
-    // Вывеска мастерской и три детали — гайка, шестерёнка, колесо.
-    const y0 = topY + 95;
-    const sign = this.add.graphics();
-    sign.fillStyle(0x000000, 0.35);
-    sign.fillRoundedRect(W / 2 - 400 + 8, y0 + 14, 800, 210, 30);
-    sign.fillStyle(0x5e3a1c, 1);
-    sign.fillRoundedRect(W / 2 - 400, y0 + 6, 800, 210, 30);
-    sign.fillStyle(0x9a6233, 1);
-    sign.fillRoundedRect(W / 2 - 400, y0, 800, 204, 30);
-    sign.lineStyle(4, 0x5e3a1c, 0.6);
-    sign.strokeRoundedRect(W / 2 - 380, y0 + 18, 760, 168, 20);
-    sign.fillStyle(C.brass, 1);
-    for (const x of [W / 2 - 370, W / 2 + 370]) sign.fillCircle(x, y0 + 30, 10);
-    text(this, W / 2, y0 + 82, 'Tinker Stack', 100);
-    text(this, W / 2, y0 + 160, t('menu_subtitle'), 38, C.textDim, false, { w: 700 });
-    ['r1', 'b2', 'y3'].forEach((name, i) => {
-      const py = y0 + 300;
-      const img = this.add.image(W / 2 + (i - 1) * 170, py, pieceKey(code(name[0] as 'r', Number(name[1]) as 1))).setScale(120 / PIECE_TEX);
-      this.tweens.add({ targets: img, y: py - 18, duration: 900 + i * 120, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: i * 160 });
-      // Шестерёнка и колесо медленно крутятся.
-      if (i > 0) this.tweens.add({ targets: img, angle: i === 1 ? 360 : -360, duration: i === 1 ? 6000 : 9000, repeat: -1 });
-    });
-
-    const next = Math.min(p.unlocked, LEVELS.length);
-    new Button(this, W / 2, y0 + 450, {
-      w: 640,
-      h: 150,
-      icon: 'play',
-      label: t('level_title', { n: next }),
-      primary: true,
-      onClick: () => this.play(next - 1),
-    });
-
-    // Мир и сетка его мест: готовые уровни и следующее место без JSON — закрытая плитка «Скоро».
-    const world = WORLDS[0];
-    text(this, W / 2, y0 + 560, tk(`world.${world.id}`), 44, C.textDim, true, { w: 700 });
-    const shown = SLOTS.filter((sl) => sl.world === world).slice(0, Math.min(world.count, world.levels.length + 1));
-    const cols = 5;
-    const size = 150;
-    const gap = 26;
-    shown.forEach((sl, i) => {
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      const inRow = Math.min(cols, shown.length - row * cols);
-      const x = W / 2 + (col - (inRow - 1) / 2) * (size + gap);
-      const y = y0 + 690 + row * (size + 62);
-      if (sl.level) this.levelTile(x, y, size, sl.num, sl.num <= p.unlocked, p.stars[sl.num] ?? 0, !!p.skipped[sl.num] && !p.stars[sl.num]);
-      else this.soonTile(x, y, size, sl.num);
-    });
-
-    // Ретро-седан в гараже — над панелью вкладок.
-    const carY = rowY - 290;
-    const car = this.add.image(W / 2 + 10, carY, 'car').setScale(0.8);
-    this.tweens.add({ targets: car, y: carY - 4, duration: 2400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-
+    const playNext = () => this.play(this.current);
+    new Button(this, W / 2, rowY - 110, { w: 420, h: 136, icon: 'play', label: t('map_play'), primary: true, fontSize: 54, onClick: playNext }).setDepth(21);
     const barY = rowY + 40;
     addTabBar(this, 'Menu', barY, go);
+
+    // Прокрутка: палец (с инерцией), колесо, стрелки; Enter — играть.
+    this.input.on('pointerdown', this.onDown, this);
+    this.input.on('pointermove', this.onMove, this);
+    this.input.on('pointerup', this.onUp, this);
+    const onWheel = (_p: unknown, _o: unknown, _dx: number, dy: number) => {
+      this.velocity = 0;
+      this.setMapY(this.map.y - dy);
+    };
+    this.input.on('wheel', onWheel);
+    const up = () => this.scrollBy(STEP);
+    const down = () => this.scrollBy(-STEP);
+    this.input.keyboard?.on('keydown-UP', up);
+    this.input.keyboard?.on('keydown-DOWN', down);
+    this.input.keyboard?.on('keydown-ENTER', playNext);
+    this.events.once('shutdown', () => {
+      this.input.off('pointerdown', this.onDown, this);
+      this.input.off('pointermove', this.onMove, this);
+      this.input.off('pointerup', this.onUp, this);
+      this.input.off('wheel', onWheel);
+      this.input.keyboard?.off('keydown-UP', up);
+      this.input.keyboard?.off('keydown-DOWN', down);
+      this.input.keyboard?.off('keydown-ENTER', playNext);
+    });
+
+    // Карта открыта на текущем уровне: он посередине между шапкой и «Играть».
+    this.setMapY((this.hudTop + this.hudBottom) / 2 - this.nodePos(this.current).y);
 
     // Вошли/вышли или облако подтянуло прогресс с другого устройства — обновляем экран.
     const off = Account.on((e) => {
@@ -108,6 +144,250 @@ export class MenuScene extends Phaser.Scene {
 
     if (!tipSeen('tabs')) this.time.delayedCall(700, () => this.showTabsTip(barY));
   }
+
+  update(_time: number, delta: number) {
+    // Инерция после броска пальцем.
+    if (!this.drag && Math.abs(this.velocity) > 0.02) {
+      this.setMapY(this.map.y + this.velocity * delta);
+      this.velocity *= Math.pow(0.992, delta);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Карта
+
+  private nodePos(num: number) {
+    return this.layout.pos[num - 1];
+  }
+
+  /** Фон всей видимой области (под картой). */
+  private paintGround(g: Phaser.GameObjects.Graphics, v: ViewRect) {
+    g.clear();
+    g.fillStyle(0x24170e, 1);
+    g.fillRect(v.x - 10, v.y - 10, v.w + 20, v.h + 20);
+  }
+
+  private buildMap(p: Progress) {
+    const breaks = [WORLD_SIZE, WORLD_SIZE * 2];
+    this.layout = mapLayout(SLOTS.length, breaks);
+    this.map = this.add.container(0, 0).setDepth(0);
+    const { pos, height } = this.layout;
+
+    // Земля участков: полоса мира от середины ворот до середины следующих.
+    const edges = [height + 600, ...this.layout.gates, -600];
+    for (let wi = 0; wi < edges.length - 1; wi++) {
+      const g = this.add.graphics();
+      const y1 = edges[wi];
+      const y0 = edges[wi + 1];
+      g.fillStyle(WORLD_GROUND[SLOTS[wi * WORLD_SIZE].world.id], 1);
+      g.fillRect(-W, y0, W * 3, y1 - y0);
+      this.addCulled(g, y0, y1);
+    }
+
+    this.buildRoad(pos);
+    SLOTS.forEach((slot) => this.drawNode(slot, nodeState(slot.num, !!slot.level, p), p));
+
+    // Машинка — маркер текущего уровня: стоит у кружка со стороны, где больше места.
+    const cur = this.nodePos(this.current);
+    const side = cur.x > W / 2 ? -1 : 1;
+    const car = this.add.image(cur.x + side * (NODE_R + 120), cur.y + 10, 'car').setScale(0.17).setFlipX(side < 0);
+    this.tweens.add({ targets: car, y: car.y - 6, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.map.add(car);
+  }
+
+  private addCulled(obj: Cullable['obj'], y0: number, y1: number) {
+    this.map.add(obj as unknown as Phaser.GameObjects.GameObject);
+    this.culled.push({ obj, y0, y1 });
+  }
+
+  /** Дорога: гладкая кривая через кружки, бордюр, асфальт и прерывистая разметка; куски — для отсечения. */
+  private buildRoad(pos: { x: number; y: number }[]) {
+    const pts = [
+      new Phaser.Math.Vector2(pos[0].x, pos[0].y + 700),
+      ...pos.map((q) => new Phaser.Math.Vector2(q.x, q.y)),
+      new Phaser.Math.Vector2(pos[pos.length - 1].x, pos[pos.length - 1].y - 700),
+    ];
+    const spline = new Phaser.Curves.Spline(pts);
+    const samples = spline.getSpacedPoints(Math.ceil(spline.getLength() / 12));
+    const CHUNK = 160;
+    let dist = 0;
+    for (let s = 0; s < samples.length - 1; s += CHUNK) {
+      const part = samples.slice(s, Math.min(samples.length, s + CHUNK + 1));
+      const g = this.add.graphics();
+      g.lineStyle(CURB_W + 24, 0x000000, 0.25);
+      g.strokePoints(part);
+      g.lineStyle(CURB_W, 0xcfc8b6, 1);
+      g.strokePoints(part);
+      g.lineStyle(ROAD_W, 0x3b3834, 1);
+      g.strokePoints(part);
+      // Разметка: штрихи по 44, промежутки по 36.
+      g.lineStyle(9, 0xf2e3b0, 0.9);
+      for (let k = 1; k < part.length; k++) {
+        const d = Phaser.Math.Distance.BetweenPoints(part[k - 1], part[k]);
+        if (dist % 80 < 44) g.lineBetween(part[k - 1].x, part[k - 1].y, part[k].x, part[k].y);
+        dist += d;
+      }
+      const ys = part.map((q) => q.y);
+      this.addCulled(g, Math.min(...ys) - CURB_W, Math.max(...ys) + CURB_W);
+    }
+  }
+
+  /** Кружок-шайба: стальное кольцо с отверстием, номер в отверстии; звёзды или значок пропуска под ним. */
+  private drawNode(slot: Slot, state: NodeState, p: Progress) {
+    const { x, y } = this.nodePos(slot.num);
+    const r = NODE_R;
+    const current = slot.num === this.current && (state === 'open' || state === 'passed' || state === 'skipped');
+    const c = this.add.container(x, y);
+    if (current) {
+      const glow = this.add.image(0, 0, 'glow').setTint(C.primary).setBlendMode(Phaser.BlendModes.ADD).setScale((r * 4.2) / 128).setAlpha(0.6);
+      c.add(glow);
+      this.tweens.add({ targets: glow, alpha: 0.25, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+    const ring = { soon: 0x3a2a1f, locked: 0x5b4636, open: 0xaeb4ba, passed: 0xd9a441, skipped: 0x9a7a4a }[state];
+    const face = { soon: 0x4a3627, locked: 0x6e5644, open: 0xd5dade, passed: 0xf2c766, skipped: 0xbf9a5c }[state];
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.35);
+    g.fillEllipse(0, r * 0.9, r * 2.1, r * 0.5);
+    g.fillStyle(current ? C.primaryDark : ring, 1);
+    g.fillCircle(0, 4, r);
+    g.fillStyle(current ? C.primary : face, 1);
+    g.fillCircle(0, 0, r * 0.94);
+    g.fillStyle(0xffffff, state === 'soon' || state === 'locked' ? 0.06 : 0.35);
+    g.fillEllipse(-r * 0.34, -r * 0.5, r * 0.6, r * 0.24);
+    g.fillStyle(0x1f1712, 1);
+    g.fillCircle(0, 0, r * 0.6);
+    g.lineStyle(4, 0x000000, 0.35);
+    g.strokeCircle(0, 0, r * 0.6);
+    c.add(g);
+    if (state === 'locked') {
+      const lg = this.add.graphics();
+      drawIcon(lg, 'lock', 48, 0x8a6a4d);
+      c.add(lg);
+    } else {
+      const color = state === 'soon' ? '#6e5644' : state === 'passed' ? '#ffe6a8' : C.text;
+      c.add(text(this, 0, -1, String(slot.num), slot.num >= 10 ? 42 : 48, color));
+    }
+    // Под кружком: звёзды, значок пропуска или «Скоро».
+    if (state === 'soon') {
+      c.add(text(this, 0, r + 26, t('map_soon'), 28, '#8a6a4d', false, { w: 200 }));
+    } else if (state === 'skipped') {
+      const k = this.add.graphics().setPosition(r * 0.72, -r * 0.72);
+      k.fillStyle(C.bad, 1);
+      k.fillCircle(0, 0, 24);
+      drawIcon(k, 'skip', 30, 0xffffff);
+      c.add(k);
+    } else if (state !== 'locked') {
+      const stars = p.stars[slot.num] ?? 0;
+      const sg = this.add.graphics();
+      for (let k = 0; k < 3; k++) drawStar(sg, (k - 1) * 40, r + 26 + (k === 1 ? 4 : 0), k === 1 ? 20 : 17, k < stars ? C.star : C.starEmpty);
+      c.add(sg);
+    }
+    if (current) this.tweens.add({ targets: c, scale: 1.08, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    c.setData('num', slot.num).setData('state', state);
+    this.addCulled(c, y - r - 60, y + r + 60);
+  }
+
+  // -------------------------------------------------------------------------
+  // Прокрутка
+
+  /** Двигает карту, не давая уехать за верх и низ: крайние кружки остаются между шапкой и «Играть». */
+  private setMapY(y: number) {
+    const { pos } = this.layout;
+    const maxY = this.hudTop + 160 - pos[pos.length - 1].y;
+    const minY = this.hudBottom - 160 - pos[0].y;
+    const clamped = Phaser.Math.Clamp(y, minY, maxY);
+    if (clamped !== y) this.velocity = 0;
+    this.map.y = clamped;
+    this.applyCull();
+    this.updateWorld();
+  }
+
+  /** Показываем только то, что рядом с экраном (90 кружков и длинная дорога). */
+  private applyCull() {
+    const v = currentView(this);
+    const top = v.y - this.map.y - 200;
+    const bottom = v.y + v.h - this.map.y + 200;
+    for (const it of this.culled) it.obj.setVisible(it.y1 >= top && it.y0 <= bottom);
+  }
+
+  /** Название мира — того, что посередине экрана. */
+  private updateWorld() {
+    const midY = (this.hudTop + this.hudBottom) / 2 - this.map.y;
+    let best = 1;
+    let bestD = Infinity;
+    this.layout.pos.forEach((q, i) => {
+      const d = Math.abs(q.y - midY);
+      if (d < bestD) {
+        bestD = d;
+        best = i + 1;
+      }
+    });
+    const id = worldOfNum(best).id;
+    if (id !== this.shownWorld) {
+      this.shownWorld = id;
+      this.worldTitle.setText(tk(`world.${id}`));
+    }
+  }
+
+  private scrollBy(dy: number) {
+    this.velocity = 0;
+    const target = { y: this.map.y };
+    this.tweens.add({ targets: target, y: this.map.y + dy, duration: 250, ease: 'Sine.easeOut', onUpdate: () => this.setMapY(target.y) });
+  }
+
+  private onDown(ptr: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) {
+    if (over.length > 0) return; // нажали кнопку шапки, вкладку или подсказку
+    if (ptr.worldY < this.hudTop - 60 || ptr.worldY > this.hudBottom + 110) return;
+    this.velocity = 0;
+    this.drag = { y0: ptr.worldY, map0: this.map.y, moved: false, lastY: ptr.worldY, lastT: this.time.now, v: 0 };
+  }
+
+  private onMove(ptr: Phaser.Input.Pointer) {
+    const d = this.drag;
+    if (!d || !ptr.isDown) return;
+    if (Math.abs(ptr.worldY - d.y0) > 18) d.moved = true;
+    if (!d.moved) return;
+    const now = this.time.now;
+    const dt = Math.max(1, now - d.lastT);
+    d.v = d.v * 0.6 + ((ptr.worldY - d.lastY) / dt) * 0.4;
+    d.lastY = ptr.worldY;
+    d.lastT = now;
+    this.setMapY(d.map0 + (ptr.worldY - d.y0));
+  }
+
+  private onUp(ptr: Phaser.Input.Pointer) {
+    const d = this.drag;
+    this.drag = null;
+    if (!d) return;
+    if (d.moved) {
+      this.velocity = Phaser.Math.Clamp(d.v, -4, 4);
+      return;
+    }
+    // Тап: кружок под пальцем.
+    const lx = ptr.worldX;
+    const ly = ptr.worldY - this.map.y;
+    const hit = this.layout.pos.findIndex((q) => Math.hypot(q.x - lx, q.y - ly) <= NODE_R + 24);
+    if (hit < 0) return;
+    const slot = SLOTS[hit];
+    const state = nodeState(slot.num, !!slot.level, loadProgress());
+    if (state === 'open' || state === 'passed' || state === 'skipped') this.play(slot.num);
+    else {
+      // Закрытый или «Скоро» — кружок вздрагивает.
+      sfx.invalid();
+      const c = this.culled.find((it) => (it.obj as Phaser.GameObjects.Container).getData?.('num') === slot.num)?.obj as Phaser.GameObjects.Container | undefined;
+      if (c) this.tweens.add({ targets: c, x: c.x + 10, duration: 45, yoyo: true, repeat: 2 });
+    }
+  }
+
+  private play(num: number) {
+    const index = LEVELS.findIndex((l) => l.id === num);
+    if (index < 0) return;
+    sfx.tap();
+    this.scene.start('Game', { levelIndex: index });
+  }
+
+  // -------------------------------------------------------------------------
+  // Обучение
 
   /**
    * Обучение (один раз): облачко над панелью вкладок и рука, которая показывает вкладки по очереди.
@@ -156,62 +436,4 @@ export class MenuScene extends Phaser.Scene {
       this.tweens.add({ targets: c, alpha: 0, duration: 180, onComplete: () => c.destroy() });
     });
   }
-
-  /** Место без уровня: тёмная плитка с номером и подписью «Скоро». */
-  private soonTile(x: number, y: number, size: number, num: number) {
-    const g = this.add.graphics().setPosition(x, y);
-    g.fillStyle(0x000000, 0.3);
-    g.fillRoundedRect(-size / 2 + 4, -size / 2 + 12, size, size, 28);
-    g.fillStyle(0x2c1d13, 1);
-    g.fillRoundedRect(-size / 2, -size / 2, size, size, 28);
-    g.lineStyle(4, 0x5e3a1c, 0.8);
-    g.strokeRoundedRect(-size / 2, -size / 2, size, size, 28);
-    text(this, x, y - 22, String(num), 56, '#8a6a4d');
-    text(this, x, y + 36, t('map_soon'), 30, '#8a6a4d', false, { w: size - 16 });
-  }
-
-  private levelTile(x: number, y: number, size: number, id: number, open: boolean, stars: number, skipped: boolean) {
-    const c = this.add.container(x, y);
-    const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.3);
-    g.fillRoundedRect(-size / 2 + 4, -size / 2 + 12, size, size, 30);
-    g.fillStyle(open ? C.woodDark : 0x3a2618, 1);
-    g.fillRoundedRect(-size / 2, -size / 2 + 6, size, size, 30);
-    g.fillStyle(open ? C.wood : 0x4a3122, 1);
-    g.fillRoundedRect(-size / 2, -size / 2, size, size - 6, 30);
-    g.fillStyle(0xffffff, open ? 0.12 : 0.04);
-    g.fillRoundedRect(-size / 2 + 12, -size / 2 + 10, size - 24, size * 0.26, 14);
-    c.add(g);
-    if (open) {
-      c.add(this.add.text(0, -14, String(id), { fontFamily: FONT, fontSize: '84px', color: C.text, fontStyle: 'normal' }).setOrigin(0.5).setShadow(0, 4, 'rgba(0,0,0,0.4)', 4));
-      const sg = this.add.graphics();
-      for (let i = 0; i < 3; i++) drawStar(sg, (i - 1) * 50, size / 2 + 26, 22, i < stars ? C.star : C.starEmpty);
-      c.add(sg);
-      if (skipped) {
-        const k = this.add.graphics().setPosition(size / 2 - 26, -size / 2 + 26);
-        k.fillStyle(C.bad, 1);
-        k.fillCircle(0, 0, 24);
-        drawIcon(k, 'skip', 32, 0xffffff);
-        c.add(k);
-      }
-      c.setSize(size, size).setInteractive({ useHandCursor: true });
-      let pressed = false;
-      c.on('pointerdown', () => {
-        pressed = true;
-        this.tweens.add({ targets: c, scale: 0.92, duration: 60, yoyo: true });
-      });
-      c.on('pointerout', () => (pressed = false));
-      c.on('pointerup', () => pressed && this.play(id - 1));
-    } else {
-      const lg = this.add.graphics();
-      drawIcon(lg, 'lock', 80, 0x8a6a4d);
-      c.add(lg);
-    }
-  }
-
-  private play(levelIndex: number) {
-    sfx.tap();
-    this.scene.start('Game', { levelIndex });
-  }
 }
-
