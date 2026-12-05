@@ -5,6 +5,7 @@ import Phaser from 'phaser';
 import { isMuted, setMuted, sfx } from '../audio';
 import { Account } from '../cloud/account';
 import { LANGS, setLocale, systemLang, t, type Lang } from '../i18n';
+import { openedRules } from '../rules';
 import { SaveService } from '../save/SaveService';
 import { openAuthDialog } from '../ui/AuthDialog';
 import { addBackground, Button, layoutRow, text } from '../ui/draw';
@@ -76,6 +77,20 @@ export class ProfileScene extends Phaser.Scene {
     });
     const stats = new Button(this, 0, y0 + 680, { w: 300, h: 120, icon: 'stats', label: t('btn_stats'), fontSize: 36, onClick: () => this.scene.start('Stats') });
     layoutRow([sound, stats], W / 2, 30);
+
+    // «Как играть»: карточки правил механик, до которых игрок уже дошёл.
+    new Button(this, W / 2, y0 + 840, {
+      w: 460,
+      h: 120,
+      icon: 'bulb',
+      label: t('how_to_play'),
+      fontSize: 36,
+      onClick: () => {
+        sfx.tap();
+        this.scene.launch('Rules', { cards: openedRules(SaveService.load().progress.unlocked), from: 'Profile' });
+        this.scene.pause();
+      },
+    });
 
     const id = SaveService.load().profile.playerId;
     text(this, W / 2, rowY - 110, t('profile_id', { id: id.slice(0, 8) }), 30, C.textDim, false, { w: W - 160 });

@@ -53,6 +53,11 @@ export const SHELF_SLOPE = 0.06;
 export const SHELF_TILT = -Math.atan(SHELF_SLOPE);
 
 export function boardLayout(n: number): BoardLayout {
+  return boardLayoutIn(n, BOARD_TOP, BOARD_BOTTOM);
+}
+
+/** Стеллаж из n полок в полосе top…bottom (карточки правил рисуют мини-стеллаж той же раскладкой). */
+export function boardLayoutIn(n: number, BOARD_TOP: number, BOARD_BOTTOM: number): BoardLayout {
   const area = BOARD_BOTTOM - BOARD_TOP;
   const rowH = Math.floor(Math.min(190, area / n));
   const piece = Math.round(Math.min(rowH * 0.72, 138));

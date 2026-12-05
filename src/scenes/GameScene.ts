@@ -21,6 +21,8 @@ import {
   topGroup,
 } from '../core/game';
 import { easedLevel, easeStepFor } from '../core/ease';
+import { pendingRules } from '../rules';
+import { RULES_CLOSED } from './RulesScene';
 import { colorOf, rankOf } from '../core/pieces';
 import { hint, solvableFrom } from '../core/solver';
 import type { Action, Effects, Level, State } from '../core/types';
@@ -69,6 +71,8 @@ export class GameScene extends Phaser.Scene {
   private starLimit: number | null = null;
   private extraUsed = false;
   private ease: 'step1' | 'step2' | 'shelf' | 'moves' | null = null;
+  /** Карточка цели: пока открыта, ходить нельзя. */
+  private goalCard?: Modal;
   /** Награда последней победы — для окна «Заказ готов!». */
   private reward: Reward = { coins: 0, bolts: 0, kind: 'first' };
   private undos = 0;
@@ -214,8 +218,9 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.refreshHud();
-    // Новый ход можно делать сразу, рука появляется чуть позже — после появления сцены.
-    this.time.delayedCall(450, () => this.tutorialStep());
+    this.goalCard = undefined;
+    // Новая механика — сначала карточка правил; потом карточка цели (ходы — после «Старт»), потом рука-обучение.
+    this.time.delayedCall(450, () => this.beginLevel());
     if (streak >= EASE_AFTER) this.hintBtn.pulse(true);
   }
 
@@ -462,7 +467,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Нажал на полку: крайняя группа приподнимается сразу (если ничего не выбрано), дальше решит сдвиг пальца. */
   private onPress(i: number, ptr: Phaser.Input.Pointer) {
-    if (this.busy || this.ended || this.press) return;
+    if (this.busy || this.ended || this.press || this.goalCard) return;
     this.hideHand();
     this.clearToast();
     const down = { x: ptr.worldX, y: ptr.worldY };
@@ -1020,6 +1025,60 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.showToast(t('hint_restart'));
+  }
+
+  /** Начало уровня: карточки правил новой механики (один раз), карточка цели, затем обучение рукой. */
+  private beginLevel() {
+    if (this.ended) return;
+    const rules = pendingRules(this.level.id);
+    if (rules.length) {
+      this.game.events.once(RULES_CLOSED, () => this.showGoalCard());
+      this.scene.launch('Rules', { cards: rules, from: 'Game' });
+      this.scene.pause();
+    } else this.showGoalCard();
+  }
+
+  /**
+   * Карточка цели перед уровнем: что собрать (детали заказа), лимит ходов, магнит. Не исчезает сама — закрывается
+   * кнопкой «Старт» (или Enter/пробел); до этого ходить нельзя. На уровне 1 карточки нет: там учит рука, без текста.
+   */
+  private showGoalCard() {
+    if (this.ended || this.level.tutorial === 'moves') return this.tutorialStep();
+    const m = new Modal(this, { closable: false, w: 880 });
+    m.title(t('goal_title'));
+    m.text(t('goal_order'), TYPE.body, C.textDim, 2);
+    const icons = this.level.order.map((o) => {
+      const c = this.add.container(0, 0);
+      c.add(this.add.image(0, 0, pieceKey(o.piece)).setScale(130 / PIECE_TEX));
+      c.add(text(this, 58, 44, `×${o.count}`, 44, C.text));
+      return { obj: c, w: 170 };
+    });
+    m.row(icons, 160, 30);
+    if (this.limit !== null) m.text(t('goal_moves', { n: this.limit }), TYPE.body, C.text, 2, true);
+    if (this.level.magnet) m.text(t('goal_magnet'), TYPE.caption, C.textDim, 2);
+    const shownAt = Date.now();
+    let done = false;
+    const start = () => {
+      if (done) return;
+      done = true;
+      sfx.tap();
+      this.input.keyboard?.off('keydown-ENTER', start);
+      this.input.keyboard?.off('keydown-SPACE', start);
+      // Время уровня — с «Старт»: чтение карточки не в счёт.
+      this.startTime += Date.now() - shownAt;
+      m.close(true);
+      this.goalCard = undefined;
+      this.time.delayedCall(300, () => this.tutorialStep());
+    };
+    m.buttons([new Button(this, 0, 0, { w: 420, h: 130, icon: 'play', label: t('goal_start'), primary: true, fontSize: 52, onClick: start })]);
+    this.input.keyboard?.on('keydown-ENTER', start);
+    this.input.keyboard?.on('keydown-SPACE', start);
+    this.events.once('shutdown', () => {
+      this.input.keyboard?.off('keydown-ENTER', start);
+      this.input.keyboard?.off('keydown-SPACE', start);
+    });
+    this.goalCard = m;
+    m.open();
   }
 
   /** Обучение: на уровне 1 подсказка показывает каждый ход, на уровне 6 — магнит. */

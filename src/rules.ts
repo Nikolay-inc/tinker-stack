@@ -1,0 +1,94 @@
+// Карточки правил (по образцу Glowtrail): заголовок, живая мини-сцена на настоящей логике игры (src/core/game.ts)
+// и 2–3 строки текста с одним выделенным словом (**…**). Показываются перед уровнем, где механика появляется впервые
+// (RULE_LEVEL), ещё раз — после поражения на этом уровне, и все открытые — из профиля («Как играть»).
+// Без Phaser: сцена — src/scenes/RulesScene.ts, мини-стеллаж — src/ui/miniRack.ts.
+
+import { initialState } from './core/game';
+import { parseLevel } from './core/level';
+import type { Action, State } from './core/types';
+import { SaveService } from './save/SaveService';
+
+export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust';
+
+/** Шаг демонстрации: перенос (палец тянет группу), неудачный перенос (полка трясётся), магнит. */
+export type DemoStep = { move: [number, number] } | { fail: [number, number] } | { magnet: number };
+
+export interface DemoPhase {
+  /** Полки снизу вверх в записи JSON («r1»); ржавые детали — с «!» (этап 5.4). */
+  shelves: string[][];
+  order: Record<string, number>;
+  steps: DemoStep[];
+}
+
+export interface RuleCard {
+  id: RuleId;
+  /** Ключи i18n: rule_<id>_title, rule_<id>_text. */
+  phases: DemoPhase[];
+}
+
+export const RULE_CARDS: Record<RuleId, RuleCard> = {
+  // Четыре одинаковые гайки — шестерёнка, она из заказа и улетает в бланк.
+  merge: {
+    id: 'merge',
+    phases: [{ shelves: [['r1', 'r1', 'r1'], ['b1', 'r1'], []], order: { r2: 1 }, steps: [{ move: [1, 0] }] }],
+  },
+  // Четыре шестерёнки — колесо.
+  chain: {
+    id: 'chain',
+    phases: [{ shelves: [['b2', 'b2'], ['b2', 'b2'], []], order: { b3: 1 }, steps: [{ move: [1, 0] }] }],
+  },
+  // Магнит притягивает такие же детали с верхушек других полок.
+  magnet: {
+    id: 'magnet',
+    phases: [{ shelves: [['g1'], ['y1', 'g1'], ['g1'], ['r1', 'g1']], order: { g2: 1 }, steps: [{ magnet: 0 }] }],
+  },
+  // Ржавая деталь не берётся, пока на её полке не случится слияние (этап 5.4).
+  rust: {
+    id: 'rust',
+    phases: [{ shelves: [['b1', 'b1', 'b1'], ['r1', 'b1'], []], order: { b2: 1 }, steps: [{ move: [1, 0] }] }],
+  },
+};
+
+/** На каком уровне карточка показывается впервые. merge — только в «Как играть»: на уровне 1 учит рука, без текста. */
+export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21 };
+
+/** Порядок карточек в «Как играть». */
+export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust'];
+
+const tipId = (id: RuleId) => `rule_${id}`;
+
+export function ruleSeen(id: RuleId): boolean {
+  return SaveService.load().profile.tipsSeen.includes(tipId(id));
+}
+
+export function markRulesSeen(ids: readonly RuleId[]) {
+  SaveService.update((d) => {
+    for (const id of ids) if (!d.profile.tipsSeen.includes(tipId(id))) d.profile.tipsSeen.push(tipId(id));
+  });
+}
+
+/** Карточки, которые нужно показать перед уровнем (ещё не виденные). */
+export function pendingRules(levelId: number): RuleId[] {
+  return RULE_ORDER.filter((id) => RULE_LEVEL[id] === levelId && !ruleSeen(id));
+}
+
+/** Карточки уровня (для повтора после поражения — даже виденные). */
+export function rulesOfLevel(levelId: number): RuleId[] {
+  return RULE_ORDER.filter((id) => RULE_LEVEL[id] === levelId);
+}
+
+/** «Как играть»: карточки механик, до которых игрок уже дошёл (слияние — всегда). */
+export function openedRules(unlocked: number): RuleId[] {
+  return RULE_ORDER.filter((id) => RULE_LEVEL[id] === null || (RULE_LEVEL[id] as number) <= unlocked);
+}
+
+/** Состояние мини-сцены демонстрации. */
+export function demoState(ph: DemoPhase): State {
+  return initialState(parseLevel(0, { name: '', shelves: ph.shelves, order: ph.order, moves: null, magnet: ph.steps.some((s) => 'magnet' in s) }));
+}
+
+export function demoAction(step: DemoStep): Action {
+  if ('magnet' in step) return { kind: 'magnet', shelf: step.magnet };
+  const [from, to] = 'move' in step ? step.move : step.fail;
+  return { kind: 'move', from, to };
+}

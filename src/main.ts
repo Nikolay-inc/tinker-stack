@@ -3,6 +3,7 @@ import '@fontsource/russo-one/400.css';
 import { GameScene } from './scenes/GameScene';
 import { MenuScene } from './scenes/MenuScene';
 import { StatsScene } from './scenes/StatsScene';
+import { RulesScene } from './scenes/RulesScene';
 import { WorkshopScene } from './scenes/WorkshopScene';
 import { ShopScene } from './scenes/ShopScene';
 import { ProfileScene } from './scenes/ProfileScene';
@@ -66,7 +67,7 @@ void fontsReady().then(() => {
   input: { activePointers: 2 },
   render: { antialias: true },
   banner: false,
-  scene: [BootScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene],
+  scene: [BootScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene, RulesScene],
   });
   // Поворот экрана: Phaser иногда не замечает новый размер — перечитываем сами (из Glowtrail).
   refreshScaleOnRotate(game);

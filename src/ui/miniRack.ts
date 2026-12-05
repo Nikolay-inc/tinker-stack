@@ -1,0 +1,178 @@
+// Мини-стеллаж для карточек правил: те же доски, детали и раскладка, что в уровне (layout.ts, garage.ts), но в
+// заданной полосе экрана. Ходы — настоящие (apply из src/core/game.ts): детали переезжают, четыре одинаковые
+// сливаются, собранная деталь из заказа улетает в мини-бланк. Палец показывает ход — как рука-подсказка.
+
+import Phaser from 'phaser';
+import { apply, topGroup } from '../core/game';
+import type { Action, State } from '../core/types';
+import { HAND_TIP, pieceKey, PIECE_TEX } from './draw';
+import { drawPlank, drawRack } from './garage';
+import { boardLayoutIn, SHELF_TILT, slotPos, type BoardLayout } from './layout';
+import { C, FONT, W } from './theme';
+
+/** Притушенные детали за крайней группой — как в уровне. */
+const BLOCKED_TINT = 0x8a7a6a;
+
+export class MiniRack {
+  private L: BoardLayout;
+  private pieces: Phaser.GameObjects.Image[][] = [];
+  private planks: Phaser.GameObjects.Graphics[] = [];
+  private orderIcons: { img: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; piece: string }[] = [];
+  private hand: Phaser.GameObjects.Image;
+  private scale: number;
+  state: State;
+
+  constructor(
+    private scene: Phaser.Scene,
+    state: State,
+    top: number,
+    bottom: number,
+    /** Над стеллажом — мини-бланк заказа (высота полосы). */
+    orderH = 110,
+  ) {
+    this.state = state;
+    this.L = boardLayoutIn(state.shelves.length, top + orderH, bottom);
+    this.scale = this.L.piece / PIECE_TEX;
+    drawRack(scene.add.graphics().setDepth(1), this.L);
+    for (const box of this.L.shelves) {
+      const g = scene.add.graphics().setDepth(2);
+      drawPlank(g, box.right - box.left, Math.round(this.L.piece * 0.42));
+      g.setPosition(box.x, box.baseY).setRotation(SHELF_TILT);
+      this.planks.push(g);
+    }
+    // Мини-бланк: детали заказа с числом.
+    const items = state.orderPieces;
+    const oy = top + orderH / 2 - 6;
+    const og = scene.add.graphics().setDepth(1);
+    const ow = Math.max(220, items.length * 170);
+    og.fillStyle(0x000000, 0.3);
+    og.fillRoundedRect(W / 2 - ow / 2 + 4, oy - 44, ow, 92, 14);
+    og.fillStyle(C.paper, 1);
+    og.fillRoundedRect(W / 2 - ow / 2, oy - 48, ow, 92, 14);
+    items.forEach((p, i) => {
+      const x = W / 2 + (i - (items.length - 1) / 2) * 170 - 20;
+      const img = scene.add.image(x, oy, pieceKey(p)).setScale(76 / PIECE_TEX).setDepth(3);
+      const label = scene.add.text(x + 46, oy + 4, '', { fontFamily: FONT, fontSize: '34px', color: C.ink }).setOrigin(0, 0.5).setDepth(3);
+      this.orderIcons.push({ img, label, piece: p });
+    });
+    this.hand = scene.add.image(0, 0, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setScale(0.62).setDepth(30).setAlpha(0);
+    this.setState(state);
+  }
+
+  private slot(i: number, k: number) {
+    return slotPos(this.L, i, k);
+  }
+
+  /** Расставить детали заново (без анимации). */
+  setState(s: State) {
+    this.state = s;
+    for (const col of this.pieces) for (const img of col) img.destroy();
+    this.pieces = s.shelves.map((shelf, i) =>
+      shelf.split('').map((p, k) => {
+        const pos = this.slot(i, k);
+        return this.scene.add.image(pos.x, pos.y, pieceKey(p)).setScale(this.scale).setDepth(10 + k).setRotation(SHELF_TILT);
+      }),
+    );
+    this.orderIcons.forEach((o, i) => o.label.setText(s.need[i] > 0 ? `×${s.need[i]}` : '✓'));
+    this.refreshAccess();
+  }
+
+  private refreshAccess() {
+    this.pieces.forEach((col, i) => {
+      const g = topGroup(this.state.shelves[i]);
+      const free = g ? g.count : 0;
+      col.forEach((img, k) => (k < col.length - free ? img.setTint(BLOCKED_TINT) : img.clearTint()));
+    });
+  }
+
+  private tween(cfg: Phaser.Types.Tweens.TweenBuilderConfig): Promise<void> {
+    return new Promise((res) => this.scene.tweens.add({ ...cfg, onComplete: () => res() }));
+  }
+
+  /** Пауза на анимациях Phaser (не на таймерах) — шаги не расходятся с движением. */
+  wait(ms: number): Promise<void> {
+    return new Promise((res) => this.scene.tweens.addCounter({ from: 0, to: 1, duration: ms, onComplete: () => res() }));
+  }
+
+  /** Палец касается точки и (если задано) тянет к другой. */
+  private async finger(from: { x: number; y: number }, to?: { x: number; y: number }) {
+    this.hand.setPosition(from.x + 20, from.y + 40).setAlpha(0);
+    await this.tween({ targets: this.hand, alpha: 1, x: from.x, y: from.y, duration: 260 });
+    await this.tween({ targets: this.hand, scale: 0.54, duration: 120, yoyo: true });
+    if (to) await this.tween({ targets: this.hand, x: to.x, y: to.y, duration: 520, ease: 'Sine.easeInOut' });
+  }
+
+  hideFinger() {
+    this.hand.setAlpha(0);
+  }
+
+  /** Неудачный ход: палец тянет, полка-цель трясётся, группа возвращается. */
+  async fail(from: number, to: number) {
+    const a = this.slot(from, Math.max(0, this.state.shelves[from].length - 1));
+    const b = this.slot(to, Math.max(0, this.state.shelves[to].length - 1));
+    await this.finger(a, b);
+    const plank = this.planks[to];
+    await this.tween({ targets: plank, x: plank.x + 12, duration: 45, yoyo: true, repeat: 3 });
+    this.hideFinger();
+  }
+
+  /** Ход по настоящим правилам с анимацией; magnetPos — где на экране кнопка магнита (палец нажимает её). */
+  async play(a: Action, magnetPos?: { x: number; y: number }): Promise<boolean> {
+    const r = apply(this.state, a);
+    if (!r) return false;
+    if (a.kind === 'move') {
+      const src = this.state.shelves[a.from].length - 1;
+      await this.finger(this.slot(a.from, src), this.slot(a.to, this.state.shelves[a.to].length));
+    } else if (magnetPos) {
+      await this.finger(magnetPos, this.slot(a.shelf, this.state.shelves[a.shelf].length - 1));
+    }
+    this.hideFinger();
+    // Переезд деталей.
+    const moving = r.fx.moved.map((m) => ({ m, img: this.pieces[m.from][m.fromIndex] }));
+    await Promise.all(
+      moving.map(({ m, img }, k) => {
+        const p = this.slot(m.to, m.toIndex);
+        img.setDepth(20 + k).clearTint();
+        return this.tween({ targets: img, x: p.x, y: p.y, duration: 320, delay: k * 40, ease: 'Sine.easeInOut' });
+      }),
+    );
+    for (const { m, img } of moving) {
+      this.pieces[m.from] = this.pieces[m.from].filter((x) => x !== img);
+      this.pieces[m.to][m.toIndex] = img;
+    }
+    // Слияние: четыре детали съезжаются, на их месте — деталь следующего уровня.
+    if (r.fx.merge) {
+      const col = this.pieces[r.fx.merge.shelf];
+      const four = col.slice(col.length - 4);
+      const c = this.slot(r.fx.merge.shelf, col.length - 2.5);
+      await Promise.all(four.map((img) => this.tween({ targets: img, x: c.x, y: c.y, scale: this.scale * 0.6, alpha: 0.4, duration: 260, ease: 'Quad.easeIn' })));
+      for (const img of four) img.destroy();
+      this.pieces[r.fx.merge.shelf] = col.slice(0, col.length - 4);
+      const res = this.scene.add.image(c.x, c.y, pieceKey(r.fx.merge.result)).setScale(this.scale * 0.4).setDepth(25);
+      await this.tween({ targets: res, scale: this.scale * 1.15, duration: 240, ease: 'Back.easeOut' });
+      if (r.fx.delivered) {
+        // Деталь из заказа улетает в бланк.
+        const o = this.orderIcons[r.fx.delivered.orderIndex];
+        await this.tween({ targets: res, x: o.img.x, y: o.img.y, scale: 76 / PIECE_TEX, duration: 480, ease: 'Cubic.easeInOut' });
+        await this.tween({ targets: o.img, scale: (76 / PIECE_TEX) * 1.25, duration: 120, yoyo: true });
+        res.destroy();
+      } else {
+        const p = this.slot(r.fx.merge.shelf, this.pieces[r.fx.merge.shelf].length);
+        await this.tween({ targets: res, x: p.x, y: p.y, scale: this.scale, duration: 200 });
+        res.destroy();
+      }
+    }
+    this.setState(r.state);
+    return true;
+  }
+
+  /** Подсветить деталь (новинка): тёплое кольцо вокруг. */
+  ringAt(shelf: number, k: number): Phaser.GameObjects.Graphics {
+    const p = this.slot(shelf, k);
+    const g = this.scene.add.graphics().setDepth(28);
+    g.lineStyle(6, C.primary, 1);
+    g.strokeCircle(p.x, p.y, this.L.piece * 0.62);
+    this.scene.tweens.add({ targets: g, alpha: 0.3, duration: 600, yoyo: true, repeat: -1 });
+    return g;
+  }
+}
