@@ -136,6 +136,7 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   login: 'вход',
   logout: 'выход',
   account_prompt: 'предложили аккаунт',
+  move: 'ход',
 };
 
 export function eventLine(e: LogEvent): string {
@@ -151,6 +152,7 @@ export function eventLine(e: LogEvent): string {
     e.reason && (e.reason === 'moves' ? 'ходы кончились' : 'ходов нет'),
     e.streak !== undefined && `серия ${e.streak}`,
     e.ease && (e.ease === 'shelf' ? '+1 полка' : `+${e.added ?? 3} хода`),
+    e.method,
   ]
     .filter(Boolean)
     .join(' ');

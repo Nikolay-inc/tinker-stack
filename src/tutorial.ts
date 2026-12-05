@@ -3,8 +3,8 @@
 
 import { SaveService } from './save/SaveService';
 
-/** Подсказки: tabs — нижняя панель вкладок (первый показ экрана с вкладками), drag — перенос перетаскиванием. */
-export type TipId = 'tabs' | 'drag';
+/** Подсказки: tabs — нижняя панель вкладок (первый показ экрана с вкладками). */
+export type TipId = 'tabs';
 
 export function tipSeen(id: TipId): boolean {
   return SaveService.load().profile.tipsSeen.includes(id);

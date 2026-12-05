@@ -11,7 +11,6 @@ describe('подсказки обучения: каждая один раз', ()
     markTip('tabs');
     markTip('tabs');
     expect(tipSeen('tabs')).toBe(true);
-    expect(tipSeen('drag')).toBe(false);
     expect(SaveService.load().profile.tipsSeen).toEqual(['tabs']);
   });
 

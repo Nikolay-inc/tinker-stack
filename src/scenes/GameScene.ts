@@ -29,6 +29,7 @@ import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } 
 import { drawPlank, drawRack } from '../ui/garage';
 import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout } from '../ui/layout';
 import { Modal } from '../ui/Modal';
+import { dropResult, gestureOf, isDrag, shelfAt, type Box, type Pt } from '../ui/gesture';
 import { t, tk } from '../i18n';
 import { setFitted } from '../ui/UIText';
 import { SPACE, TYPE } from '../ui/typo';
@@ -89,6 +90,23 @@ export class GameScene extends Phaser.Scene {
   private magnetBtn?: Button;
   private hand!: Img;
   private handToken = 0;
+  /** Нажатие на полку: тап или перетаскивание (src/ui/gesture.ts). */
+  private press: {
+    shelf: number;
+    down: Pt;
+    /** Группу подняли этим нажатием (до него ничего не было выбрано). */
+    liftedOnDown: boolean;
+    magnet: boolean;
+    dragging: boolean;
+    /** Перетаскивать нечего (пустая полка, некуда положить). */
+    noDrag: boolean;
+    /** Детали группы и их положение «в руке» до сдвига пальца. */
+    group: { img: Img; x: number; y: number }[];
+  } | null = null;
+  /** Над какой полкой сейчас перетаскиваемая группа (−1 — мимо). */
+  private dragHover = -1;
+  /** Каким способом сделан следующий ход — для лога. */
+  private moveMethod: 'tap' | 'drag' = 'tap';
   /** Объекты наглядной подсказки (стрелки, «призраки», свечение) и их анимации. */
   private guide: Phaser.GameObjects.GameObject[] = [];
   private guideTweens: Phaser.Tweens.Tween[] = [];
@@ -165,7 +183,15 @@ export class GameScene extends Phaser.Scene {
 
     this.hand = this.add.image(0, 0, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setDepth(90).setVisible(false).setScale(0.8);
 
+    this.press = null;
+    this.dragHover = -1;
+    this.input.on('pointermove', this.onPointerMove, this);
+    this.input.on('pointerup', this.onRelease, this);
+    this.input.on('pointerupoutside', this.onRelease, this);
     this.events.once('shutdown', () => {
+      this.input.off('pointermove', this.onPointerMove, this);
+      this.input.off('pointerup', this.onRelease, this);
+      this.input.off('pointerupoutside', this.onRelease, this);
       if (!this.ended) logEvent({ ev: 'abandon', level: this.level.id, attempt: this.attempt, ms: Date.now() - this.startTime, moves: this.state.moves, undos: this.undos });
       this.tweens.killAll();
     });
@@ -302,7 +328,7 @@ export class GameScene extends Phaser.Scene {
       const x0 = box.left - 10;
       const x1 = box.right + L.pull + 40;
       const zone = this.add.zone((x0 + x1) / 2, box.baseY - box.rowH / 2 + 12, x1 - x0, box.rowH).setInteractive({ useHandCursor: true });
-      zone.on('pointerdown', () => this.onShelfTap(i));
+      zone.on('pointerdown', (ptr: Phaser.Input.Pointer) => this.onPress(i, ptr));
     });
     this.buildPieces();
   }
@@ -412,6 +438,109 @@ export class GameScene extends Phaser.Scene {
   // -------------------------------------------------------------------------
   // Ввод
 
+/** Прямоугольники полок для броска: весь ряд по ширине экрана (бросить можно и правее стеллажа). */
+  private dropBoxes(): Box[] {
+    return this.layout.shelves.map((b) => ({ x: -W, y: b.baseY - b.rowH + 12, w: W * 3, h: b.rowH }));
+  }
+
+  /** Нажал на полку: крайняя группа приподнимается сразу (если ничего не выбрано), дальше решит сдвиг пальца. */
+  private onPress(i: number, ptr: Phaser.Input.Pointer) {
+    if (this.busy || this.ended || this.press) return;
+    this.hideHand();
+    this.clearToast();
+    const down = { x: ptr.worldX, y: ptr.worldY };
+    let liftedOnDown = false;
+    if (!this.magnetArmed && this.selected === null && this.state.shelves[i] && canPick(this.state, i)) {
+      this.select(i);
+      liftedOnDown = true;
+    }
+    this.press = { shelf: i, down, liftedOnDown, magnet: this.magnetArmed, dragging: false, noDrag: false, group: [] };
+  }
+
+  private onPointerMove(ptr: Phaser.Input.Pointer) {
+    const pr = this.press;
+    if (!pr || pr.magnet || pr.noDrag || this.busy) return;
+    const cur = { x: ptr.worldX, y: ptr.worldY };
+    if (!pr.dragging) {
+      if (!isDrag(pr.down, cur)) return;
+      this.startDrag(pr);
+      if (!pr.dragging) return;
+    }
+    // Группа едет за пальцем.
+    const dx = cur.x - pr.down.x;
+    const dy = cur.y - pr.down.y;
+    for (const g of pr.group) g.img.setPosition(g.x + dx, g.y + dy);
+    const over = shelfAt(cur, this.dropBoxes());
+    if (over !== this.dragHover) {
+      this.dragHover = over;
+      this.drawHighlights();
+    }
+  }
+
+  /** Палец сдвинулся дальше порога: берём крайнюю группу этой полки в руку. */
+  private startDrag(pr: NonNullable<GameScene['press']>) {
+    const i = pr.shelf;
+    if (!this.state.shelves[i] || !canPick(this.state, i)) {
+      pr.noDrag = true;
+      return;
+    }
+    if (this.selected !== null && this.selected !== i) this.deselect(false);
+    if (this.selected !== i) this.select(i);
+    const g = topGroup(this.state.shelves[i])!;
+    const col = this.pieces[i];
+    pr.group = col.slice(col.length - g.count).map((img, j) => {
+      this.tweens.killTweensOf(img);
+      const k = col.length - g.count + j;
+      const pos = this.slot(i, k);
+      const x = pos.x + this.layout.pull;
+      const y = pos.y - this.layout.pull * SHELF_SLOPE - this.layout.piece * 0.16;
+      img.setScale(this.pieceScale * 1.12).setDepth(70 + k);
+      return { img, x, y };
+    });
+    pr.dragging = true;
+    this.setDragDim(i);
+    this.drawHighlights();
+  }
+
+  /** Во время перетаскивания полки, куда класть нельзя, тускнеют; подходящие подсвечены (drawHighlights). */
+  private setDragDim(from: number | null) {
+    this.layout.shelves.forEach((_, j) => {
+      const dim = from !== null && j !== from && moveCount(this.state, from, j) === 0;
+      this.shelfG[j].setAlpha(dim ? 0.55 : 1);
+      for (const img of this.pieces[j]) img.setAlpha(dim ? 0.4 : 1);
+    });
+  }
+
+  /** Отпустил палец: тап — как раньше, перетаскивание — перенос или возврат группы. */
+  private onRelease(ptr: Phaser.Input.Pointer) {
+    const pr = this.press;
+    if (!pr) return;
+    this.press = null;
+    const up = { x: ptr.worldX, y: ptr.worldY };
+    if (pr.dragging) {
+      this.setDragDim(null);
+      this.dragHover = -1;
+      const res = dropResult(this.state, pr.shelf, shelfAt(up, this.dropBoxes()));
+      if (res.kind === 'move') {
+        this.selected = null;
+        this.drawHighlights();
+        this.moveMethod = 'drag';
+        this.doAction({ kind: 'move', from: pr.shelf, to: res.to });
+      } else {
+        this.deselect(true);
+        this.tutorialStep();
+      }
+      return;
+    }
+    if (gestureOf(pr.down, up) === 'drag' && !pr.magnet) {
+      // Палец уехал, а взять было нечего: просто отпустить.
+      this.tutorialStep();
+      return;
+    }
+    if (pr.liftedOnDown) this.tutorialStep();
+    else this.onShelfTap(pr.shelf);
+  }
+
   private onShelfTap(i: number) {
     if (this.busy || this.ended) return;
     this.hideHand();
@@ -446,6 +575,7 @@ export class GameScene extends Phaser.Scene {
       const from = this.selected;
       this.selected = null;
       this.drawHighlights();
+      this.moveMethod = 'tap';
       this.doAction({ kind: 'move', from, to: i });
       return;
     } else {
@@ -522,7 +652,10 @@ export class GameScene extends Phaser.Scene {
       let color: number | null = null;
       let width = 8;
       if (i === this.selected) color = C.select;
-      else if (targets.has(i)) {
+      else if (targets.has(i) && i === this.dragHover) {
+        color = C.good;
+        width = 10;
+      } else if (targets.has(i)) {
         color = 0xfff0c0;
         width = 5;
       } else if (magnet.has(i)) color = 0x7fd0ff;
@@ -569,7 +702,11 @@ export class GameScene extends Phaser.Scene {
       sfx.magnet();
       logEvent({ ev: 'magnet_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
       this.magnetBtn && this.tweens.add({ targets: this.magnetBtn, angle: { from: -18, to: 0 }, duration: 420, ease: 'Elastic.easeOut' });
-    } else this.bumpMoves();
+    } else {
+      this.bumpMoves();
+      logEvent({ ev: 'move', level: this.level.id, attempt: this.attempt, moves: this.state.moves, method: this.moveMethod });
+    }
+    this.moveMethod = 'tap';
     this.refreshHud();
     this.animateMove(r.fx, a.kind === 'magnet', () => {
       if (r.fx.merge) this.animateMerge(r.fx, () => this.afterAction());

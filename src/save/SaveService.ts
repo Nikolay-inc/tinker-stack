@@ -49,7 +49,8 @@ export type EventType =
   | 'signup'
   | 'login'
   | 'logout'
-  | 'account_prompt';
+  | 'account_prompt'
+  | 'move';
 
 export interface LogEvent {
   /** Время события, ISO. */
@@ -71,6 +72,8 @@ export interface LogEvent {
   /** Что добавило облегчение: 'shelf' — пустая полка, 'moves' — +3 хода. */
   ease?: 'shelf' | 'moves';
   added?: number;
+  /** Способ хода (событие move): тап по двум полкам или перетаскивание. */
+  method?: 'tap' | 'drag';
 }
 
 export interface SaveData {
