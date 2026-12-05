@@ -2,6 +2,7 @@
 // Это обычные HTML-формы (не Phaser): так работают менеджеры паролей, автозаполнение и клавиатура телефона.
 
 import { Account, AccountError } from '../cloud/account';
+import { isolateFromGame } from './domIsolation';
 import { PASSWORD_MIN, validateEmail, validatePassword, validatePasswordPair } from '../cloud/validate';
 
 export type AuthMode = 'login' | 'register' | 'forgot' | 'recovery' | 'change' | 'account';
@@ -75,21 +76,15 @@ function passwordField(id: string, label: string, autocomplete: string) {
 let current: { close: () => void } | null = null;
 
 /**
- * Phaser слушает нажатия на всём окне и считает клик вне холста нажатием в игре — поэтому
- * под HTML-окном срабатывали полки, кнопки и их звуки. Окно гасит всплытие нажатий,
- * а на время показа ввод игры выключается (хуки ставит main.ts).
+ * Phaser слушает нажатия на всём окне и считает клик вне холста нажатием в игре — поэтому окно
+ * изолировано от игры (isolateFromGame), а на время показа ввод игры выключается (хуки ставит main.ts).
  */
-const POINTER_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'touchcancel', 'click', 'wheel'] as const;
 let gameInput: { pause: () => void; resume: () => void } | null = null;
 
 export function setGameInputHooks(hooks: { pause: () => void; resume: () => void }) {
   gameInput = hooks;
 }
 
-/** Не пропускать нажатия сквозь HTML-слой к игре (используется и окном статистики). */
-export function shieldFromGame(node: HTMLElement) {
-  for (const type of POINTER_EVENTS) node.addEventListener(type, (e) => e.stopPropagation());
-}
 
 /**
  * Открывает окно аккаунта. onClose вызывается при закрытии (после входа/выхода — чтобы экран обновился).
@@ -117,7 +112,7 @@ export function openAuthDialog(mode: AuthMode, opts: AuthDialogOptions = {}) {
     if (e.key === 'Escape') close();
   });
   root.addEventListener('keyup', (e) => e.stopPropagation());
-  shieldFromGame(root);
+  isolateFromGame(root);
   // Закрываем по затемнению на 'click' — последнем событии нажатия. Если закрыть раньше
   // (на pointerdown), остаток того же нажатия (mousedown/click) попадёт уже в игру.
   root.addEventListener('click', (e) => {

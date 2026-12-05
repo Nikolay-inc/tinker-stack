@@ -9,6 +9,7 @@ import { openAuthDialog, setGameInputHooks } from './ui/AuthDialog';
 import { loadProgress, logEvent } from './storage';
 import { createTextures } from './ui/draw';
 import { C, H, W } from './ui/theme';
+import { refreshScaleOnRotate } from './ui/viewport';
 
 /** Готовит текстуры и решает, куда идти: новичок сразу попадает в уровень 1. */
 class BootScene extends Phaser.Scene {
@@ -53,6 +54,8 @@ void fontsReady().then(() => {
   banner: false,
   scene: [BootScene, MenuScene, GameScene, StatsScene],
   });
+  // Поворот экрана: Phaser иногда не замечает новый размер — перечитываем сами (из Glowtrail).
+  refreshScaleOnRotate(game);
   // Пока открыто окно входа — игра не принимает нажатия.
   setGameInputHooks({
     pause: () => (game.input.enabled = false),

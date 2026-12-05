@@ -5,6 +5,8 @@ import { COLORS, MAX_RANK } from '../core/types';
 import { code } from '../core/pieces';
 import { C, FONT, FONT_BODY, H, W } from './theme';
 import { drawPiece, PIECE_TEX } from './parts';
+import { setFitted } from './UIText';
+import { keepFitted, type ViewRect } from './viewport';
 import { BG_H, CAR_H, CAR_W, CONE_TEX, drawCar, drawCone, drawGarage, drawLamp, LAMP, LAMP_TEX } from './garage';
 
 export { PIECE_TEX };
@@ -139,7 +141,8 @@ export type IconName =
   | 'magnet'
   | 'check'
   | 'cloud'
-  | 'user';
+  | 'user'
+  | 'close';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -270,6 +273,11 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
       g.fillCircle(0, -s * 0.12, s * 0.17);
       g.fillRoundedRect(-s * 0.3, s * 0.1, s * 0.6, s * 0.26, { tl: s * 0.2, tr: s * 0.2, bl: s * 0.04, br: s * 0.04 });
       break;
+    case 'close':
+      g.lineStyle(s * 0.14, color, 1);
+      g.lineBetween(-s * 0.26, -s * 0.26, s * 0.26, s * 0.26);
+      g.lineBetween(s * 0.26, -s * 0.26, -s * 0.26, s * 0.26);
+      break;
     case 'check':
       g.lineStyle(s * 0.16, color, 1);
       g.beginPath();
@@ -302,8 +310,12 @@ export function drawStar(g: G, x: number, y: number, r: number, color: number, a
 // ---------------------------------------------------------------------------
 // Текст и кнопки
 
-export function text(scene: Phaser.Scene, x: number, y: number, str: string, size: number, color = C.text, bold = true) {
-  return scene.add
+/**
+ * Надпись по центру (x, y). fit — контейнер: ширина w, строк lines (по умолчанию 1), высота h — тогда текст
+ * переносится, уменьшается до 70% и в крайнем случае обрезается (src/ui/UIText.ts). Без fit — как есть.
+ */
+export function text(scene: Phaser.Scene, x: number, y: number, str: string, size: number, color = C.text, bold = true, fit?: { w: number; lines?: number; h?: number }) {
+  const t = scene.add
     .text(x, y, str, {
       fontFamily: bold ? FONT : FONT_BODY,
       fontSize: `${size}px`,
@@ -312,23 +324,23 @@ export function text(scene: Phaser.Scene, x: number, y: number, str: string, siz
     })
     .setOrigin(0.5)
     .setShadow(0, 3, 'rgba(0,0,0,0.35)', 4);
+  if (fit) setFitted(t, str, { ...fit, size, bold });
+  return t;
 }
 
 /**
- * Гараж на весь экран, качающаяся лампа с конусом света и пылинки в луче; камера центрируется.
- * Игра рисуется в поле 1080×1920, а в режиме EXPAND холст занимает весь экран: лишнее место
- * по краям заполняет фон (он нарисован с запасом сверху и снизу), без полос.
+ * Гараж на весь экран, качающаяся лампа с конусом света и пылинки в луче.
+ * Камера ставит раскладку 1080×1920 в безопасную зону экрана (вырез, полоска «домой») — keepFitted;
+ * фон нарисован с запасом сверху и снизу и растягивается на всю видимую область, без полос.
+ * На растянутых сценах (stretchLayout) вызывать после stretchLayout.
  */
 export function addBackground(scene: Phaser.Scene) {
   const bg = scene.add.image(W / 2, H / 2, 'bg').setDepth(-100);
-  const fit = () => {
-    const { width, height } = scene.scale;
-    scene.cameras.main.setScroll(-(width - W) / 2, -(height - H) / 2);
-    bg.setScale(Math.max(width / W, height / BG_H, 1));
+  const cover = (v: ViewRect) => {
+    bg.setPosition(v.cx, v.cy);
+    bg.setScale(Math.max(v.w / W, v.h / BG_H, 1));
   };
-  fit();
-  scene.scale.on('resize', fit);
-  scene.events.once('shutdown', () => scene.scale.off('resize', fit));
+  cover(keepFitted(scene, cover));
 
   // Лампа на шнуре чуть покачивается, конус света качается вместе с ней.
   const lamp = scene.add.container(LAMP.x, LAMP.y).setDepth(-70);
@@ -365,16 +377,26 @@ export interface ButtonOpts {
   label?: string;
   fontSize?: number;
   primary?: boolean;
+  /** Самая большая ширина кнопки (по умолчанию — ширина экрана с полями): длиннее — подпись в 2 строки и мельче. */
+  maxW?: number;
   onClick: () => void;
 }
 
-/** Деревянная кнопка (основная — оранжевая латунь) с иконкой и/или подписью; нажатие «вдавливает» её. */
+/**
+ * Деревянная кнопка (основная — оранжевая латунь) с иконкой и/или подписью; нажатие «вдавливает» её.
+ * Растёт под содержимое (из Glowtrail): заданная w — минимум, длинная подпись на любом языке не вылезает —
+ * сначала кнопка шире, потом 2 строки и до 70% размера. Срабатывает на отпускание, если нажатие началось на ней.
+ */
 export class Button extends Phaser.GameObjects.Container {
   private bg: G;
   private iconG: G;
   private labelT?: Phaser.GameObjects.Text;
   private badgeC?: Phaser.GameObjects.Container;
   private enabledState = true;
+  /** Ширина, заданная при создании: кнопка не бывает уже, но растёт под содержимое. */
+  private minW: number;
+  /** Масштаб, заданный раскладкой (layoutRow), — к нему возвращается пульсация. */
+  private baseScale = 1;
 
   constructor(
     scene: Phaser.Scene,
@@ -383,34 +405,74 @@ export class Button extends Phaser.GameObjects.Container {
     private opts: ButtonOpts,
   ) {
     super(scene, x, y);
+    this.minW = opts.w;
     this.bg = scene.add.graphics();
     this.iconG = scene.add.graphics();
     this.add([this.bg, this.iconG]);
     if (opts.label) {
-      const iconShift = opts.icon ? opts.h * 0.32 : 0;
       this.labelT = scene.add
-        .text(iconShift, -3, opts.label, {
+        .text(0, -3, opts.label, {
           fontFamily: FONT,
           fontSize: `${opts.fontSize ?? Math.round(opts.h * 0.36)}px`,
           color: opts.primary ? '#3a1d05' : C.text,
-          fontStyle: 'normal',
+          align: 'center',
         })
         .setOrigin(0.5);
       this.add(this.labelT);
+      this.fitLabel(opts.label);
     }
     this.redraw();
-    this.setSize(opts.w, opts.h);
+    this.setSize(this.opts.w, opts.h);
     this.setInteractive({ useHandCursor: true });
+    let pressed = false;
     this.on('pointerdown', () => {
       if (!this.enabledState) return;
-      scene.tweens.add({ targets: this, scaleX: 0.93, scaleY: 0.9, duration: 60, yoyo: true, ease: 'Quad.easeOut' });
+      pressed = true;
+      scene.tweens.add({ targets: this, scaleX: this.baseScale * 0.93, scaleY: this.baseScale * 0.9, duration: 60, yoyo: true, ease: 'Quad.easeOut' });
+    });
+    this.on('pointerout', () => (pressed = false));
+    this.on('pointerup', () => {
+      if (!this.enabledState || !pressed) return;
+      pressed = false;
       this.opts.onClick();
     });
     scene.add.existing(this);
   }
 
+  /** Подпись не шире кнопки на экране: сначала кнопка растёт, потом — 2 строки и до 70% размера. */
+  private fitLabel(label: string) {
+    const { h, icon } = this.opts;
+    const base = this.opts.fontSize ?? Math.round(h * 0.36);
+    const avail = (this.opts.maxW ?? W - 80) - h * 0.6 - (icon ? h * 0.66 : 0);
+    setFitted(this.labelT!, label, { w: avail, h: h * 0.84, lines: 2, size: base, lineSpacing: -4 });
+  }
+
+  /** Текущая ширина кнопки (с учётом роста под содержимое). */
+  get buttonWidth() {
+    return this.opts.w;
+  }
+
+  /** Масштаб от раскладки (ряд не влезает — все кнопки ряда меньше). */
+  setBaseScale(k: number) {
+    this.baseScale = k;
+    this.setScale(k);
+    return this;
+  }
+
   private redraw() {
-    const { w, h, primary, icon, label } = this.opts;
+    const { h, primary, icon } = this.opts;
+    // Ширина по содержимому: иконка + промежуток + подпись и поля по краям (не меньше заданной).
+    const iconW = h * 0.5;
+    const gap = h * 0.16;
+    const labelW = this.labelT?.width ?? 0;
+    const content = this.labelT ? (icon ? iconW + gap : 0) + labelW : 0;
+    const w = Math.max(this.minW, Math.ceil(content + h * 0.6));
+    if (w !== this.opts.w) {
+      this.opts.w = w;
+      this.setSize(w, h);
+      const area = this.input?.hitArea as Phaser.Geom.Rectangle | undefined;
+      area?.setTo(0, 0, w, h);
+    }
     const g = this.bg;
     g.clear();
     const top = primary ? C.primary : C.buttonTop;
@@ -426,17 +488,20 @@ export class Button extends Phaser.GameObjects.Container {
     g.fillRoundedRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.28, h * 0.14);
     this.iconG.clear();
     if (icon) {
-      const s = h * 0.62;
-      const ix = label ? -this.labelWidth() / 2 - s * 0.1 : 0;
-      this.iconG.setPosition(ix, -3);
-      drawIcon(this.iconG, icon, s, primary ? 0x3a1d05 : 0xfff4dc);
+      drawIcon(this.iconG, icon, h * 0.62, primary ? 0x3a1d05 : 0xfff4dc);
       this.iconG.setAlpha(alpha);
     }
+    if (this.labelT && icon) {
+      // Иконка и подпись — одной группой по центру кнопки.
+      const left = -(iconW + gap + labelW) / 2;
+      this.iconG.setPosition(left + iconW / 2, -3);
+      this.labelT.setX(left + iconW + gap + labelW / 2);
+    } else {
+      this.iconG.setPosition(0, -3);
+      this.labelT?.setX(0);
+    }
     this.labelT?.setAlpha(this.enabledState ? 1 : 0.5);
-  }
-
-  private labelWidth() {
-    return this.labelT ? this.labelT.width : 0;
+    if (this.badgeC) this.badgeC.setPosition(w / 2 - 18, -h / 2 + 14);
   }
 
   setEnabled(v: boolean) {
@@ -457,7 +522,7 @@ export class Button extends Phaser.GameObjects.Container {
   }
 
   setLabel(label: string) {
-    this.labelT?.setText(label);
+    if (this.labelT) this.fitLabel(label);
     this.redraw();
     return this;
   }
@@ -474,7 +539,7 @@ export class Button extends Phaser.GameObjects.Container {
     g.fillCircle(0, 0, 26);
     g.lineStyle(5, 0x3a1d05, 1);
     g.strokeCircle(0, 0, 26);
-    const t = this.scene.add.text(0, -1, value, { fontFamily: FONT, fontSize: '30px', color: '#fff', fontStyle: 'normal' }).setOrigin(0.5);
+    const t = this.scene.add.text(0, -1, value, { fontFamily: FONT, fontSize: '30px', color: '#fff' }).setOrigin(0.5);
     c.add([g, t]);
     this.add(c);
     this.badgeC = c;
@@ -485,13 +550,26 @@ export class Button extends Phaser.GameObjects.Container {
   pulse(on: boolean) {
     const tw = this.getData('pulse') as Phaser.Tweens.Tween | undefined;
     tw?.stop();
-    this.setScale(1);
+    this.setScale(this.baseScale);
     if (on) {
-      this.setData(
-        'pulse',
-        this.scene.tweens.add({ targets: this, scaleX: 1.08, scaleY: 1.08, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' }),
-      );
+      const k = this.baseScale * 1.08;
+      this.setData('pulse', this.scene.tweens.add({ targets: this, scaleX: k, scaleY: k, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' }));
     } else this.setData('pulse', undefined);
     return this;
+  }
+}
+
+/**
+ * Ряд кнопок по центру cx — по их фактической ширине (кнопки растут под текст на любом языке).
+ * Если ряд шире maxW, все кнопки ряда уменьшаются одинаково.
+ */
+export function layoutRow(buttons: Button[], cx: number, gap = 30, maxW = W - 60) {
+  const total = buttons.reduce((s, b) => s + b.buttonWidth, 0) + gap * (buttons.length - 1);
+  const k = Math.min(1, maxW / total);
+  let x = cx - (total * k) / 2;
+  for (const b of buttons) {
+    b.setBaseScale(k);
+    b.setX(x + (b.buttonWidth * k) / 2);
+    x += (b.buttonWidth + gap) * k;
   }
 }

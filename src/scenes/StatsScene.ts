@@ -6,7 +6,8 @@ import { sfx } from '../audio';
 import { Account } from '../cloud/account';
 import { fmtTime, loadLog, resetAll, statsText, summarize } from '../storage';
 import { addBackground, Button, text } from '../ui/draw';
-import { shieldFromGame } from '../ui/AuthDialog';
+import { isolateFromGame } from '../ui/domIsolation';
+import { stretchLayout } from '../ui/viewport';
 import { C, MONO, W } from '../ui/theme';
 
 export class StatsScene extends Phaser.Scene {
@@ -18,11 +19,13 @@ export class StatsScene extends Phaser.Scene {
 
   create() {
     this.confirmReset = false;
+    // Высокий экран: «Назад» и заголовок — к верху безопасной зоны, кнопки — к низу.
+    const b = stretchLayout(this, 200);
     addBackground(this);
     this.cameras.main.fadeIn(200, 34, 21, 13);
 
-    new Button(this, 90, 100, { w: 120, h: 120, icon: 'back', onClick: () => this.back() });
-    text(this, W / 2, 100, 'Статистика', 70);
+    new Button(this, 90, b.top + 100, { w: 120, h: 120, icon: 'back', onClick: () => this.back() });
+    text(this, W / 2, b.top + 100, 'Статистика', 70, C.text, true, { w: W - 360 });
 
     const log = loadLog();
     const rows = summarize(log, LEVELS.length);
@@ -55,8 +58,8 @@ export class StatsScene extends Phaser.Scene {
       .setOrigin(0.5, 0);
     text(this, W / 2, 1345, 'Помощь — подсказки, магнит, «+5 ходов» и облегчение', 30, C.textDim, false);
 
-    const status = text(this, W / 2, 1580, '', 38, C.textDim, false);
-    new Button(this, W / 2, 1470, {
+    const status = text(this, W / 2, b.bottom - 340, '', 38, C.textDim, false);
+    new Button(this, W / 2, b.bottom - 450, {
       w: 640,
       h: 150,
       icon: 'copy',
@@ -71,7 +74,7 @@ export class StatsScene extends Phaser.Scene {
       },
     });
 
-    new Button(this, W / 2, 1720, {
+    new Button(this, W / 2, b.bottom - 200, {
       w: 520,
       h: 110,
       icon: 'trash',
@@ -128,7 +131,7 @@ function showTextFallback(str: string) {
   btn.textContent = 'Закрыть';
   btn.style.cssText = 'font:bold 18px sans-serif;padding:14px;border:0;border-radius:12px;background:#ff9f43;';
   btn.onclick = () => wrap.remove();
-  shieldFromGame(wrap);
+  isolateFromGame(wrap);
   wrap.append(ta, btn);
   document.body.appendChild(wrap);
   ta.focus();

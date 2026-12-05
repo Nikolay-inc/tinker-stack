@@ -28,6 +28,9 @@ import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt }
 import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { drawPlank, drawRack } from '../ui/garage';
 import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout } from '../ui/layout';
+import { Modal } from '../ui/Modal';
+import { SPACE, TYPE } from '../ui/typo';
+import { stretchLayout, type LayoutBounds } from '../ui/viewport';
 import { C, FONT, H, PIECE_COLORS, W } from '../ui/theme';
 
 /** Сколько ходов добавляет «+5 ходов» на экране «Почти!». */
@@ -88,7 +91,13 @@ export class GameScene extends Phaser.Scene {
   private guide: Phaser.GameObjects.GameObject[] = [];
   private guideTweens: Phaser.Tweens.Tween[] = [];
   private toast?: Phaser.GameObjects.Text;
-  private overlay?: Phaser.GameObjects.Container;
+  private overlay?: Modal;
+  /** Границы раскладки по высоте (растянуты на высоком экране). */
+  private bounds: LayoutBounds = { top: 0, bottom: H };
+  /** Нижний ряд кнопок — у низа безопасной зоны. */
+  private get btnY() {
+    return this.bounds.bottom - (H - BUTTONS_Y);
+  }
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
   private dust!: Phaser.GameObjects.Particles.ParticleEmitter;
 
@@ -122,6 +131,9 @@ export class GameScene extends Phaser.Scene {
     this.startTime = Date.now();
     if (this.ease) logEvent({ ev: 'auto_ease', level: this.level.id, attempt: this.attempt, ease: this.ease, added: this.ease === 'moves' ? EASE_MOVES : 1, streak });
 
+    // Высокий экран: шапка — к верху безопасной зоны, кнопки — к низу; поле остаётся по центру.
+    // restart: false — при смене размера посреди уровня позиция не теряется, камера просто уменьшает раскладку.
+    this.bounds = stretchLayout(this, 200, { restart: false });
     addBackground(this);
     this.cameras.main.fadeIn(220, 34, 21, 13);
     this.buildHud();
@@ -166,10 +178,11 @@ export class GameScene extends Phaser.Scene {
   // Построение экрана
 
   private buildHud() {
-    new Button(this, 90, HUD_Y, { w: 120, h: 120, icon: 'menu', onClick: () => this.goMenu() });
-    new Button(this, W - 90, HUD_Y, { w: 120, h: 120, icon: 'restart', onClick: () => this.restartLevel() });
-    text(this, W / 2, HUD_Y - 22, `Уровень ${this.level.id}`, 58);
-    text(this, W / 2, HUD_Y + 36, this.level.name, 34, C.textDim, false);
+    const top = this.bounds.top + HUD_Y;
+    new Button(this, 90, top, { w: 120, h: 120, icon: 'menu', onClick: () => this.goMenu() });
+    new Button(this, W - 90, top, { w: 120, h: 120, icon: 'restart', onClick: () => this.restartLevel() });
+    text(this, W / 2, top - 22, `Уровень ${this.level.id}`, 58, C.text, true, { w: W - 360 });
+    text(this, W / 2, top + 36, this.level.name, 34, C.textDim, false, { w: W - 360 });
 
     // Счётчик ходов — манометр: стрелка показывает, сколько ходов осталось, цифра — точно.
     const c = this.add.container(900, ORDER_Y);
@@ -330,7 +343,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private buildButtons() {
-    const y = BUTTONS_Y;
+    const y = this.btnY;
     const caption = (x: number, s: string) => text(this, x, y + 100, s, 32, C.textDim, false);
     this.undoBtn = new Button(this, 200, y, { w: 230, h: 150, icon: 'undo', onClick: () => this.undo() });
     caption(200, 'Отменить');
@@ -1060,7 +1073,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.killTweensOf(this.hand);
     // У нижних кнопок рука переворачивается и показывает сверху, чтобы не уходить за край экрана.
     const aim = (p: { y: number }) => {
-      const flip = p.y > H - 320;
+      const flip = p.y > this.btnY - 200;
       this.hand.setFlipY(flip).setOrigin(HAND_TIP.x, flip ? 1 - HAND_TIP.y : HAND_TIP.y);
       return flip ? -20 : 20;
     };
@@ -1112,9 +1125,9 @@ export class GameScene extends Phaser.Scene {
 
   private showToast(msg: string) {
     this.clearToast();
-    const t = text(this, W / 2, BUTTONS_Y - 150, msg, 42).setDepth(80).setAlpha(0);
+    const t = text(this, W / 2, this.btnY - 150, msg, 42).setDepth(80).setAlpha(0);
     t.setBackgroundColor('rgba(40,22,10,0.85)').setPadding(28, 14, 28, 14);
-    this.tweens.add({ targets: t, alpha: 1, y: BUTTONS_Y - 165, duration: 200 });
+    this.tweens.add({ targets: t, alpha: 1, y: this.btnY - 165, duration: 200 });
     this.toast = t;
   }
 
@@ -1165,37 +1178,13 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(750, () => this.showWin(stars));
   }
 
-  private panel(h: number, title: string) {
+  /** Новое окно поверх уровня (старое убирается). Modal ставит его по центру безопасной зоны. */
+  private modal(title: string) {
     this.closeOverlay();
-    const c = this.add.container(0, 0).setDepth(100);
-    const dim = this.add.rectangle(W / 2, H / 2, W * 4, H * 4, 0x120a05, 0.7).setInteractive();
-    const w = 880;
-    const y0 = H / 2 - h / 2;
-    const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.4);
-    g.fillRoundedRect(W / 2 - w / 2 + 8, y0 + 16, w, h, 40);
-    g.fillStyle(C.woodDark, 1);
-    g.fillRoundedRect(W / 2 - w / 2, y0 + 8, w, h, 40);
-    g.fillStyle(C.wood, 1);
-    g.fillRoundedRect(W / 2 - w / 2, y0, w, h - 6, 40);
-    g.fillStyle(C.panel, 1);
-    g.fillRoundedRect(W / 2 - w / 2 + 24, y0 + 24, w - 48, h - 54, 26);
-    g.fillStyle(C.brass, 1);
-    for (const [x, y] of [
-      [W / 2 - w / 2 + 12, y0 + 12],
-      [W / 2 + w / 2 - 12, y0 + 12],
-      [W / 2 - w / 2 + 12, y0 + h - 18],
-      [W / 2 + w / 2 - 12, y0 + h - 18],
-    ])
-      g.fillCircle(x, y, 8);
-    c.add([dim, g, text(this, W / 2, y0 + 100, title, 76)]);
-    c.setAlpha(0);
-    this.tweens.add({ targets: c, alpha: 1, duration: 200 });
-    g.setScale(0.9);
-    g.setPosition((W / 2) * 0.1, (H / 2) * 0.1);
-    this.tweens.add({ targets: g, scale: 1, x: 0, y: 0, duration: 320, ease: 'Back.easeOut' });
-    this.overlay = c;
-    return { c, y0 };
+    const m = new Modal(this, { closable: false, w: 880 });
+    m.title(title);
+    this.overlay = m;
+    return m;
   }
 
   private closeOverlay() {
@@ -1204,18 +1193,20 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showWin(stars: number) {
-    const { c, y0 } = this.panel(860, 'Заказ готов!');
+    const m = this.modal('Заказ готов!');
+    // Три звезды: средняя чуть выше; заработанные выпрыгивают по очереди.
+    const row = this.add.container(0, 0);
     const sg = this.add.graphics();
-    c.add(sg);
-    const sy = y0 + 300;
-    for (let i = 0; i < 3; i++) drawStar(sg, W / 2 + (i - 1) * 190, sy + (i === 1 ? -26 : 0), 82, C.starEmpty);
+    row.add(sg);
+    const pos = (i: number) => ({ x: (i - 1) * 190, y: (i === 1 ? -26 : 0) + 13 });
+    for (let i = 0; i < 3; i++) drawStar(sg, pos(i).x, pos(i).y, 82, C.starEmpty);
     for (let i = 0; i < stars; i++) {
-      const s = this.add.graphics().setPosition(W / 2 + (i - 1) * 190, sy + (i === 1 ? -26 : 0)).setScale(0);
-      drawStar(s, 0, 0, 82, C.star);
-      drawStar(s, -12, -14, 26, 0xffffff, 0.45);
-      c.add(s);
+      const st = this.add.graphics().setPosition(pos(i).x, pos(i).y).setScale(0);
+      drawStar(st, 0, 0, 82, C.star);
+      drawStar(st, -12, -14, 26, 0xffffff, 0.45);
+      row.add(st);
       this.tweens.add({
-        targets: s,
+        targets: st,
         scale: 1,
         angle: { from: -40, to: 0 },
         duration: 380,
@@ -1223,19 +1214,21 @@ export class GameScene extends Phaser.Scene {
         ease: 'Back.easeOut',
         onStart: () => sfx.star(i),
         onComplete: () => {
+          const w = st.getWorldTransformMatrix();
           this.sparks.setParticleTint(C.star);
-          this.sparks.explode(10, s.x, s.y);
+          this.sparks.explode(10, w.tx, w.ty);
         },
       });
     }
+    m.add(row, 200, SPACE.gap * 2);
     const info =
       this.level.moves === null
-        ? `Ходов: ${this.state.moves}   Отмен: ${this.undos}`
-        : `Ходов: ${this.state.moves}   Осталось: ${Math.max(0, (this.limit ?? 0) - this.state.moves)}`;
-    c.add(text(this, W / 2, y0 + 470, info, 40, C.textDim, false));
+        ? `Ходов: ${this.state.moves} · Отмен: ${this.undos}`
+        : `Ходов: ${this.state.moves} · Осталось: ${Math.max(0, (this.limit ?? 0) - this.state.moves)}`;
+    m.text(info, TYPE.body, C.textDim, 2);
     const last = this.levelIndex >= LEVELS.length - 1;
-    c.add(
-      new Button(this, W / 2, y0 + 600, {
+    m.buttons([
+      new Button(this, 0, 0, {
         w: 560,
         h: 140,
         icon: last ? 'menu' : 'play',
@@ -1243,9 +1236,12 @@ export class GameScene extends Phaser.Scene {
         primary: true,
         onClick: () => (last ? this.goMenu() : this.scene.restart({ levelIndex: this.levelIndex + 1 })),
       }),
-    );
-    c.add(new Button(this, W / 2 - 150, y0 + 745, { w: 250, h: 100, icon: 'restart', onClick: () => this.restartLevel() }));
-    c.add(new Button(this, W / 2 + 150, y0 + 745, { w: 250, h: 100, icon: 'menu', onClick: () => this.goMenu() }));
+    ]);
+    m.buttons([
+      new Button(this, 0, 0, { w: 250, h: 100, icon: 'restart', onClick: () => this.restartLevel() }),
+      new Button(this, 0, 0, { w: 250, h: 100, icon: 'menu', onClick: () => this.goMenu() }),
+    ], 50);
+    m.open();
     // Первая победа гостя: один раз предлагаем войти или зарегистрироваться, чтобы прогресс не потерялся.
     if (shouldAskForAccount(SaveService.load(), { signedIn: Account.user !== null, configured: Account.configured })) {
       this.time.delayedCall(1400, () => {
@@ -1271,38 +1267,38 @@ export class GameScene extends Phaser.Scene {
     const streakIfLost = lossStreak(this.level.id) + 1;
     const canExtra = reason === 'moves' && !this.extraUsed;
     const canSkip = streakIfLost >= SKIP_AFTER && this.levelIndex < LEVELS.length - 1;
-    const h = 900 + (canSkip ? 140 : 0);
-    const { c, y0 } = this.panel(h, 'Почти!');
-    c.add(text(this, W / 2, y0 + 180, reason === 'moves' ? 'Ходы закончились' : 'Ходов больше нет', 42, C.textDim, false));
+    const m = this.modal('Почти!');
+    m.text(reason === 'moves' ? 'Ходы закончились' : 'Ходов больше нет', TYPE.body, C.textDim, 2);
 
-    // Прогресс заказа.
+    // Прогресс заказа: собранное — с галочкой, остальное — полупрозрачное с числом.
     const prog = orderProgress(this.level, this.state);
-    const n = this.level.order.length;
-    this.level.order.forEach((o, i) => {
-      const x = W / 2 + (i - (n - 1) / 2) * 200;
-      const y = y0 + 310;
-      const done = this.state.need[i] === 0;
-      const icon = this.add.image(x, y, pieceKey(o.piece)).setScale(120 / PIECE_TEX).setAlpha(done ? 1 : 0.55);
-      c.add(icon);
-      if (done) {
-        const g = this.add.graphics().setPosition(x + 44, y + 36);
-        g.fillStyle(C.good, 1);
-        g.fillCircle(0, 0, 28);
-        g.lineStyle(8, 0xffffff, 1);
-        g.beginPath();
-        g.moveTo(-12, 0);
-        g.lineTo(-3, 10);
-        g.lineTo(14, -10);
-        g.strokePath();
-        c.add(g);
-      } else c.add(text(this, x + 48, y + 42, `×${this.state.need[i]}`, 36));
-    });
-    c.add(text(this, W / 2, y0 + 425, `Собрано ${prog.done} из ${prog.total}`, 40));
+    m.row(
+      this.level.order.map((o, i) => {
+        const c = this.add.container(0, 0);
+        const done = this.state.need[i] === 0;
+        c.add(this.add.image(0, 0, pieceKey(o.piece)).setScale(120 / PIECE_TEX).setAlpha(done ? 1 : 0.55));
+        if (done) {
+          const g = this.add.graphics().setPosition(44, 36);
+          g.fillStyle(C.good, 1);
+          g.fillCircle(0, 0, 28);
+          g.lineStyle(8, 0xffffff, 1);
+          g.beginPath();
+          g.moveTo(-12, 0);
+          g.lineTo(-3, 10);
+          g.lineTo(14, -10);
+          g.strokePath();
+          c.add(g);
+        } else c.add(text(this, 48, 42, `×${this.state.need[i]}`, 36));
+        return { obj: c, w: 170 };
+      }),
+      150,
+      30,
+    );
+    m.text(`Собрано ${prog.done} из ${prog.total}`, TYPE.body, C.text, 1, true);
 
-    let y = y0 + 545;
     if (canExtra) {
-      c.add(
-        new Button(this, W / 2, y, {
+      m.buttons([
+        new Button(this, 0, 0, {
           w: 600,
           h: 130,
           icon: 'plus',
@@ -1319,25 +1315,15 @@ export class GameScene extends Phaser.Scene {
             this.tutorialStep();
           },
         }),
-      );
-      y += 150;
+      ]);
     }
-    c.add(
-      new Button(this, W / 2, y, {
-        w: 600,
-        h: 120,
-        icon: 'undo',
-        label: 'Отменить ход',
-        primary: !canExtra,
-        onClick: () => this.undo(),
-      }),
-    );
-    y += 145;
-    c.add(new Button(this, W / 2, y, { w: 600, h: 120, icon: 'restart', label: 'Заново', onClick: () => this.endAsLoss(reason, () => this.scene.restart({ levelIndex: this.levelIndex })) }));
-    y += 145;
+    m.buttons([new Button(this, 0, 0, { w: 600, h: 120, icon: 'undo', label: 'Отменить ход', primary: !canExtra, onClick: () => this.undo() })]);
+    m.buttons([
+      new Button(this, 0, 0, { w: 600, h: 120, icon: 'restart', label: 'Заново', onClick: () => this.endAsLoss(reason, () => this.scene.restart({ levelIndex: this.levelIndex })) }),
+    ]);
     if (canSkip) {
-      c.add(
-        new Button(this, W / 2, y, {
+      m.buttons([
+        new Button(this, 0, 0, {
           w: 600,
           h: 110,
           icon: 'skip',
@@ -1350,8 +1336,9 @@ export class GameScene extends Phaser.Scene {
               this.scene.restart({ levelIndex: this.levelIndex + 1 });
             }),
         }),
-      );
+      ]);
     }
+    m.open();
   }
 
   /** Игрок признал поражение (заново / пропустить): пишем в лог и серию. */

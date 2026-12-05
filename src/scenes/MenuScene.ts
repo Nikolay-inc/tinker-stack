@@ -6,7 +6,8 @@ import { Account } from '../cloud/account';
 import { openAuthDialog } from '../ui/AuthDialog';
 import { LEVELS } from '../levels/index';
 import { loadProgress } from '../storage';
-import { addBackground, Button, drawIcon, drawStar, PIECE_TEX, pieceKey, text } from '../ui/draw';
+import { addBackground, Button, drawIcon, drawStar, layoutRow, PIECE_TEX, pieceKey, text } from '../ui/draw';
+import { stretchLayout } from '../ui/viewport';
 import { code } from '../core/pieces';
 import { C, FONT, W } from '../ui/theme';
 
@@ -18,6 +19,8 @@ export class MenuScene extends Phaser.Scene {
   private syncedOnce = false;
 
   create() {
+    // Высокий экран: кнопка аккаунта — к верху безопасной зоны, нижний ряд — к низу.
+    const b = stretchLayout(this, 200);
     addBackground(this);
     this.cameras.main.fadeIn(220, 34, 21, 13);
     const p = loadProgress();
@@ -72,7 +75,7 @@ export class MenuScene extends Phaser.Scene {
 
     // Аккаунт: гость — «Войти», вошёл — email (управление аккаунтом). Без ключей Supabase окно объяснит, что вход скоро.
     const user = Account.user;
-    new Button(this, W / 2, 72, {
+    new Button(this, W / 2, b.top + 72, {
       w: 600,
       h: 96,
       icon: user ? 'cloud' : 'user',
@@ -93,8 +96,8 @@ export class MenuScene extends Phaser.Scene {
     });
     this.events.once('shutdown', off);
 
-    new Button(this, W / 2 - 170, 1760, { w: 300, h: 130, icon: 'stats', label: 'Статистика', fontSize: 36, onClick: () => this.scene.start('Stats') });
-    const sound = new Button(this, W / 2 + 230, 1760, {
+    const stats = new Button(this, 0, b.bottom - 160, { w: 300, h: 130, icon: 'stats', label: 'Статистика', fontSize: 36, onClick: () => this.scene.start('Stats') });
+    const sound = new Button(this, 0, b.bottom - 160, {
       w: 150,
       h: 130,
       icon: isMuted() ? 'mute' : 'sound',
@@ -104,6 +107,7 @@ export class MenuScene extends Phaser.Scene {
         sfx.tap();
       },
     });
+    layoutRow([stats, sound], W / 2, 60);
   }
 
   private levelTile(x: number, y: number, size: number, id: number, open: boolean, stars: number, skipped: boolean) {
@@ -131,10 +135,13 @@ export class MenuScene extends Phaser.Scene {
         c.add(k);
       }
       c.setSize(size, size).setInteractive({ useHandCursor: true });
+      let pressed = false;
       c.on('pointerdown', () => {
+        pressed = true;
         this.tweens.add({ targets: c, scale: 0.92, duration: 60, yoyo: true });
-        this.play(id - 1);
       });
+      c.on('pointerout', () => (pressed = false));
+      c.on('pointerup', () => pressed && this.play(id - 1));
     } else {
       const lg = this.add.graphics();
       drawIcon(lg, 'lock', 80, 0x8a6a4d);
