@@ -50,7 +50,8 @@ export type EventType =
   | 'login'
   | 'logout'
   | 'account_prompt'
-  | 'move';
+  | 'move'
+  | 'earn_hint_click';
 
 export interface LogEvent {
   /** Время события, ISO. */

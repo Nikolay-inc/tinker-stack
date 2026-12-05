@@ -25,7 +25,8 @@ import { colorOf, rankOf } from '../core/pieces';
 import { hint, solvableFrom } from '../core/solver';
 import type { Action, Effects, Level, State } from '../core/types';
 import { LEVELS } from '../levels/index';
-import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt } from '../storage';
+import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, type Reward } from '../storage';
+import { drawBolt, drawCoin } from '../ui/currency';
 import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { drawPlank, drawRack } from '../ui/garage';
 import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout } from '../ui/layout';
@@ -68,6 +69,8 @@ export class GameScene extends Phaser.Scene {
   private starLimit: number | null = null;
   private extraUsed = false;
   private ease: 'step1' | 'step2' | 'shelf' | 'moves' | null = null;
+  /** Награда последней победы — для окна «Заказ готов!». */
+  private reward: Reward = { coins: 0, bolts: 0, kind: 'first' };
   private undos = 0;
   private attempt = 0;
   private startTime = 0;
@@ -1298,6 +1301,7 @@ export class GameScene extends Phaser.Scene {
     this.hideHand();
     const stars = starsFor(this.level, { moves: this.state.moves, limit: this.starLimit, undos: this.undos });
     const reward = recordWin(this.level.id, stars, LEVELS.length);
+    this.reward = reward;
     logEvent({
       ev: 'win',
       level: this.level.id,
@@ -1331,6 +1335,50 @@ export class GameScene extends Phaser.Scene {
       col.forEach((img, k) => this.tweens.add({ targets: img, y: img.y - 40, duration: 180, delay: i * 50 + k * 20, yoyo: true, ease: 'Quad.easeOut' })),
     );
     this.time.delayedCall(750, () => this.showWin(stars));
+  }
+
+  /**
+   * Награда в окне победы: монеты и болты выпрыгивают после звёзд, число набегает от 0 (валюты — только значками).
+   * Повтор без монет — короткое пояснение вместо ряда.
+   */
+  private addRewardRow(m: Modal, delay: number) {
+    const parts = [
+      { n: this.reward.coins, draw: drawCoin, color: '#ffd45a' },
+      { n: this.reward.bolts, draw: drawBolt, color: '#e9ecef' },
+    ].filter((p) => p.n > 0);
+    if (!parts.length) {
+      if (this.reward.kind === 'replay') m.text(t('reward_replay_none'), TYPE.caption, C.textDim, 2);
+      return;
+    }
+    const row = this.add.container(0, 0);
+    const gap = 70;
+    const items = parts.map((p) => {
+      const c = this.add.container(0, 0);
+      const ig = this.add.graphics();
+      p.draw(ig, 0, 0, 34);
+      const label = text(this, 52, 0, t('plus_n', { n: p.n }), 58, p.color).setOrigin(0, 0.5);
+      c.add([ig, label]);
+      return { c, ig, label, n: p.n, w: 52 + label.width };
+    });
+    const total = items.reduce((s, it) => s + it.w, 0) + gap * (items.length - 1);
+    let x = -total / 2;
+    items.forEach((it, i) => {
+      it.c.setPosition(x + 34, 0).setScale(0);
+      x += it.w + gap;
+      row.add(it.c);
+      const counter = { v: 0 };
+      this.tweens.add({ targets: it.c, scale: 1, duration: 320, delay: delay + i * 220, ease: 'Back.easeOut', onStart: () => sfx.star(2) });
+      this.tweens.add({
+        targets: counter,
+        v: it.n,
+        duration: Math.min(700, 120 + it.n * 25),
+        delay: delay + i * 220,
+        onUpdate: () => it.label.setText(t('plus_n', { n: Math.round(counter.v) })),
+      });
+      this.tweens.add({ targets: it.ig, angle: { from: -25, to: 0 }, duration: 500, delay: delay + i * 220, ease: 'Back.easeOut' });
+    });
+    row.setScale(Math.min(1, m.inner / Math.max(1, total)));
+    m.add(row, 90, SPACE.gap * 1.5);
   }
 
   /** Новое окно поверх уровня (старое убирается). Modal ставит его по центру безопасной зоны. */
@@ -1376,6 +1424,7 @@ export class GameScene extends Phaser.Scene {
       });
     }
     m.add(row, 200, SPACE.gap * 2);
+    this.addRewardRow(m, 250 + stars * 260 + 200);
     const info =
       this.level.moves === null
         ? t('win_info_free', { moves: this.state.moves, undos: this.undos })

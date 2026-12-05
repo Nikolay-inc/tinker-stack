@@ -157,3 +157,30 @@ export function improveReward(stars: number): { coins: number; bolts: number } {
   const left = Math.max(0, 3 - stars);
   return { coins: COINS_PER_STAR * left, bolts: BOLTS_PER_STAR * left };
 }
+
+export interface Improve {
+  /** Номер уровня. */
+  num: number;
+  coins: number;
+  bolts: number;
+  /** Новый (ещё не пройденный) уровень. */
+  fresh: boolean;
+}
+
+/**
+ * Где заработать (для окон «Не хватает…» и «Где заработать»): пройденные уровни, где меньше 3 звёзд, — сначала
+ * с наибольшей наградой, при равенстве — ранние; если мест не хватило — следующий непройденный открытый уровень.
+ * levels — номера готовых уровней по порядку.
+ */
+export function improveSuggestions(levels: number[], p: { stars: Record<number, number>; skipped: Record<number, boolean>; unlocked: number }, limit = 2): Improve[] {
+  const out: Improve[] = [];
+  for (const num of levels) {
+    const stars = p.stars[num] ?? 0;
+    if (stars > 0 && stars < 3) out.push({ num, ...improveReward(stars), fresh: false });
+  }
+  out.sort((a, b) => b.coins - a.coins || a.num - b.num);
+  const res = out.slice(0, limit);
+  const next = levels.find((n) => n <= p.unlocked && !(p.stars[n] > 0) && !p.skipped[n]);
+  if (next !== undefined && res.length < limit) res.push({ num: next, coins: FIRST_WIN_COINS + 3 * COINS_PER_STAR, bolts: 3 * BOLTS_PER_STAR, fresh: true });
+  return res;
+}

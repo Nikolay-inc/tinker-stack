@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { applyWin, balance, boltsOfStars, coinsForWin, defaultEconomy, earn, improveReward, localDay, mergeEconomy, normalizeEconomy, replayCoinsNext, spend } from '../src/core/economy';
+import { applyWin, balance, boltsOfStars, coinsForWin, defaultEconomy, earn, improveReward, improveSuggestions, localDay, mergeEconomy, normalizeEconomy, replayCoinsNext, spend } from '../src/core/economy';
 import { emptySave, memoryBackend, migrate, SAVE_KEY, SAVE_VERSION, SaveService } from '../src/save/SaveService';
 import { mergeSaves, toCloudPayload, type CloudPayload } from '../src/cloud/merge';
 
@@ -71,6 +71,18 @@ describe('награда за победу', () => {
     expect(got).toEqual([6, 3, 1, 0, 0]);
     expect(replayCoinsNext(e, '3', '2026-12-07')).toBe(6);
     expect(replayCoinsNext(e, '4', today)).toBe(6);
+  });
+
+  it('где заработать: сначала уровни с наибольшей наградой до 3 звёзд, иначе — новый уровень', () => {
+    const levels = [1, 2, 3, 4, 5];
+    const p = { stars: { 1: 3, 2: 2, 3: 1 }, skipped: {}, unlocked: 4 };
+    expect(improveSuggestions(levels, p, 2)).toEqual([
+      { num: 3, coins: 10, bolts: 4, fresh: false },
+      { num: 2, coins: 5, bolts: 2, fresh: false },
+    ]);
+    expect(improveSuggestions(levels, p, 3).at(-1)).toEqual({ num: 4, coins: 25, bolts: 6, fresh: true });
+    // Пропущенный уровень — не «новый»; закрытый — тоже.
+    expect(improveSuggestions(levels, { stars: { 1: 3 }, skipped: { 2: true }, unlocked: 3 }, 2)).toEqual([{ num: 3, coins: 25, bolts: 6, fresh: true }]);
   });
 
   it('сколько ещё можно получить за уровень; местный день', () => {

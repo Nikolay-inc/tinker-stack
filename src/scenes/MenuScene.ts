@@ -427,6 +427,22 @@ export class MenuScene extends Phaser.Scene {
       for (let k = 0; k < 3; k++) drawStar(sg, (k - 1) * 40, r + 26 + (k === 1 ? 4 : 0), k === 1 ? 20 : 17, k < stars ? C.star : C.starEmpty);
       c.add(sg);
     }
+    // «Можно улучшить»: пройден меньше чем на 3 звезды — зелёный значок со стрелкой вверх (такие уровни советует
+    // «Где заработать»). У испытаний слева ключ — значок справа.
+    if (state === 'passed' && (p.stars[slot.num] ?? 0) < 3) {
+      const side = slot.challenge ? 1 : -1;
+      const ig = this.add.graphics().setPosition(side * r * 0.74, -r * 0.74);
+      ig.fillStyle(0x000000, 0.4);
+      ig.fillCircle(0, 4, 24);
+      ig.fillStyle(0x3f9a52, 1);
+      ig.fillCircle(0, 0, 24);
+      ig.lineStyle(4, 0xc8ffb0, 1);
+      ig.strokeCircle(0, 0, 24);
+      ig.fillStyle(0xffffff, 1);
+      ig.fillTriangle(-11, 2, 11, 2, 0, -13);
+      ig.fillRect(-4.5, 1, 9, 11);
+      c.add(ig);
+    }
     if (current) this.tweens.add({ targets: c, scale: 1.08, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     c.setData('num', slot.num).setData('state', state);
     this.addCulled(c, y - r - 60, y + r + 60);
