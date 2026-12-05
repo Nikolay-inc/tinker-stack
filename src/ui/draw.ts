@@ -142,7 +142,8 @@ export type IconName =
   | 'check'
   | 'cloud'
   | 'user'
-  | 'close';
+  | 'close'
+  | 'wrench';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -240,6 +241,17 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
       g.fillTriangle(-s * 0.04, -s * 0.26, -s * 0.04, s * 0.26, s * 0.3, 0);
       g.fillRect(s * 0.26, -s * 0.26, s * 0.08, s * 0.52);
       break;
+    case 'wrench': {
+      // Гаечный ключ по диагонали: ручка и открытый зев сверху справа.
+      g.lineStyle(s * 0.15, color, 1);
+      g.lineBetween(-s * 0.3, s * 0.3, s * 0.08, -s * 0.08);
+      g.fillCircle(-s * 0.3, s * 0.3, s * 0.1);
+      g.lineStyle(s * 0.13, color, 1);
+      g.beginPath();
+      g.arc(s * 0.17, -s * 0.17, s * 0.15, Math.PI * 0.05, Math.PI * 1.45, false);
+      g.strokePath();
+      break;
+    }
     case 'plus':
       g.fillRoundedRect(-s * 0.07, -s * 0.3, s * 0.14, s * 0.6, s * 0.04);
       g.fillRoundedRect(-s * 0.3, -s * 0.07, s * 0.6, s * 0.14, s * 0.04);

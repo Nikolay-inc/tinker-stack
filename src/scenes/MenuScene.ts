@@ -6,7 +6,7 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
-import { LEVELS, SLOTS, worldOfNum, type Slot } from '../levels/index';
+import { LEVELS, levelByNum, SLOTS, worldOfNum, WORLDS, type Slot } from '../levels/index';
 import { loadProgress, type Progress } from '../storage';
 import { Button, drawIcon, drawStar, HAND_TIP, text } from '../ui/draw';
 import { currentView, edgeRows, keepFitted, stretchLayout, type ViewRect } from '../ui/viewport';
@@ -16,7 +16,22 @@ import { addHeader, addTabBar, TAB_BAR_HALF, tabCenter, type Tab } from '../ui/m
 import { markTip, tipSeen } from '../tutorial';
 import { uiText } from '../ui/UIText';
 import { TYPE } from '../ui/typo';
-import { currentLevel, mapLayout, nodeState, STEP, type MapLayout, type NodeState } from '../ui/mapLayout';
+import {
+  carSpot,
+  CHALLENGE_R,
+  currentLevel,
+  mapLayout,
+  NODE_R,
+  nodeState,
+  roadX,
+  sceneryPlan,
+  STEP,
+  type MapLayout,
+  type NodeState,
+  type Prop,
+  type Zone,
+} from '../ui/mapLayout';
+import { createMapTextures, GROUND_TILE, groundKey, LIGHT_AT, propKey } from '../ui/mapScenery';
 import { WORLD_SIZE } from '../levels/worlds';
 
 /** Переход между вкладками (общий для экранов с вкладками). */
@@ -24,13 +39,9 @@ export function goTab(scene: Phaser.Scene, key: Tab) {
   scene.scene.start(key);
 }
 
-/** Радиус кружка-шайбы. */
-const NODE_R = 70;
 /** Ширина асфальта и бордюра. */
 const ROAD_W = 190;
 const CURB_W = 214;
-/** Цвета основы трассы по мирам (детали участков — этап 2.3). */
-const WORLD_GROUND: Record<string, number> = { garage: 0x3a2418, scrapyard: 0x3b3224, factory: 0x262b31 };
 const HUD_BG = 0x1d130c;
 
 type Cullable = { obj: Phaser.GameObjects.GameObject & { setVisible: (v: boolean) => unknown }; y0: number; y1: number };
@@ -160,6 +171,11 @@ export class MenuScene extends Phaser.Scene {
     return this.layout.pos[num - 1];
   }
 
+  /** Радиус кружка: испытания (10, 20, 30 мира) крупнее. */
+  private nodeR(num: number) {
+    return SLOTS[num - 1].challenge ? CHALLENGE_R : NODE_R;
+  }
+
   /** Фон всей видимой области (под картой). */
   private paintGround(g: Phaser.GameObjects.Graphics, v: ViewRect) {
     g.clear();
@@ -173,24 +189,29 @@ export class MenuScene extends Phaser.Scene {
     this.map = this.add.container(0, 0).setDepth(0);
     const { pos, height } = this.layout;
 
-    // Земля участков: полоса мира от середины ворот до середины следующих.
+    createMapTextures(this);
+
+    // Земля участков (кирпич, утоптанная земля, бетон): полоса мира от ворот до ворот, кусками — для отсечения.
     const edges = [height + 600, ...this.layout.gates, -600];
     for (let wi = 0; wi < edges.length - 1; wi++) {
-      const g = this.add.graphics();
-      const y1 = edges[wi];
-      const y0 = edges[wi + 1];
-      g.fillStyle(WORLD_GROUND[SLOTS[wi * WORLD_SIZE].world.id], 1);
-      g.fillRect(-W, y0, W * 3, y1 - y0);
-      this.addCulled(g, y0, y1);
+      const zone = SLOTS[wi * WORLD_SIZE].world.id as Zone;
+      for (let y0 = edges[wi + 1]; y0 < edges[wi]; y0 += GROUND_TILE * 4) {
+        const h = Math.min(GROUND_TILE * 4, edges[wi] - y0);
+        const ts = this.add.tileSprite(-W, y0, W * 3, h, groundKey(zone)).setOrigin(0, 0);
+        ts.tilePositionY = y0;
+        this.addCulled(ts, y0, y0 + h);
+      }
     }
 
     this.buildRoad(pos);
+    const zones = SLOTS.map((sl) => sl.world.id as Zone);
+    for (const prop of sceneryPlan(this.layout, zones, (n) => SLOTS[n - 1].challenge)) this.drawProp(prop);
+    this.layout.gates.forEach((gy, k) => this.drawGate(gy, k, p));
     SLOTS.forEach((slot) => this.drawNode(slot, nodeState(slot.num, !!slot.level, p), p));
 
     // Машинка — маркер текущего уровня: стоит у кружка со стороны, где больше места.
-    const cur = this.nodePos(this.current);
-    const side = cur.x > W / 2 ? -1 : 1;
-    const car = this.add.image(cur.x + side * (NODE_R + 120), cur.y + 10, 'car').setScale(0.17).setFlipX(side < 0);
+    const spot = carSpot(this.layout, this.current, this.nodeR(this.current));
+    const car = this.add.image(spot.x, spot.y, 'car').setScale(0.17).setFlipX(spot.flip);
     this.tweens.add({ targets: car, y: car.y - 6, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.map.add(car);
   }
@@ -232,10 +253,105 @@ export class MenuScene extends Phaser.Scene {
     }
   }
 
+  /** Предмет у дороги; у фонарей и прожекторов — тёплый свет, у гаража — номер уровня на табличке. */
+  private drawProp(prop: Prop) {
+    const { x, y, h, flip } = prop;
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    parts.push(this.add.image(x, y, propKey(prop.kind)).setOrigin(0.5, 1).setFlipX(flip));
+    const light = LIGHT_AT[prop.kind];
+    if (light) {
+      const lx = x + (flip ? -light.x : light.x);
+      const ly = y + light.y;
+      if (prop.kind === 'floodlight') {
+        const beam = this.add.image(lx, ly, 'map_beam').setOrigin(flip ? 0 : 1, 0).setFlipX(flip).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.2);
+        parts.push(beam);
+      }
+      const glow = this.add.image(lx, ly, 'glow').setTint(0xffd27a).setBlendMode(Phaser.BlendModes.ADD).setScale(0.85).setAlpha(0.6);
+      this.tweens.add({ targets: glow, alpha: 0.4, duration: 1400 + (prop.num % 5) * 230, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      parts.push(glow);
+    }
+    if (prop.kind === 'garage') parts.push(text(this, x, y - h + 70, String(prop.num), 22, '#3b2414'));
+    for (const o of parts) this.addCulled(o as Cullable['obj'], y - h - 40, y + 260);
+  }
+
+  /**
+   * Ворота перед следующим миром: два столба, перекладина с названием мира и шлагбаум.
+   * Мир ещё закрыт (или его уровней пока нет) — шлагбаум опущен и висит замок; открыт — шлагбаум поднят.
+   */
+  private drawGate(gy: number, k: number, p: Progress) {
+    const next = WORLDS[k + 1];
+    const open = !!levelByNum(next.first) && next.first <= p.unlocked;
+    const rx = roadX(this.layout, gy);
+    const c = this.add.container(rx, gy);
+    const g = this.add.graphics();
+    // Шов между участками.
+    g.fillStyle(0x000000, 0.35);
+    g.fillRect(-W * 2, -16, W * 4, 32);
+    g.fillStyle(0x000000, 0.3);
+    g.fillEllipse(0, 56, 420, 40);
+    const px = CURB_W / 2 + 46;
+    for (const sx of [-1, 1]) {
+      const x = sx * px;
+      g.fillStyle(0x3a3f45, 1);
+      g.fillRect(x - 32, -230, 64, 284);
+      g.fillStyle(0x4b525a, 1);
+      g.fillRect(x - 32, -230, 12, 284);
+      // Жёлто-чёрная полоса на столбе.
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle(i % 2 ? 0x1d1d1d : 0xe3a72f, 1);
+        g.fillRect(x - 32, -40 + i * 18, 64, 18);
+      }
+      g.fillStyle(0x2b2f34, 1);
+      g.fillRect(x - 40, -244, 80, 18);
+      g.fillRect(x - 40, 44, 80, 14);
+    }
+    // Перекладина с вывеской.
+    g.fillStyle(0x2f2a27, 1);
+    g.fillRoundedRect(-px - 50, -300, (px + 50) * 2, 64, 10);
+    g.lineStyle(4, 0xd9a441, 1);
+    g.strokeRoundedRect(-px - 50, -300, (px + 50) * 2, 64, 10);
+    for (const sx of [-1, 1]) {
+      g.fillStyle(0xffd98a, 1);
+      g.fillCircle(sx * (px + 28), -268, 7);
+    }
+    // Шлагбаум: красно-белые полосы.
+    const bar = this.add.graphics();
+    const len = px * 2 - 64;
+    for (let i = 0; i < 8; i++) {
+      bar.fillStyle(i % 2 ? 0xf2efe8 : C.bad, 1);
+      bar.fillRect((i * len) / 8, -12, len / 8 + 0.5, 24);
+    }
+    bar.lineStyle(3, 0x000000, 0.35);
+    bar.strokeRect(0, -12, len, 24);
+    bar.setPosition(-px + 32, -6);
+    if (open) bar.setAngle(-80);
+    c.add([g, bar]);
+    if (!open) {
+      // Замок на шлагбауме.
+      const lock = this.add.graphics();
+      lock.lineStyle(11, 0xaeb4ba, 1);
+      lock.beginPath();
+      lock.arc(0, -30, 24, Math.PI, Math.PI * 2, false);
+      lock.strokePath();
+      lock.fillStyle(0x000000, 0.3);
+      lock.fillRoundedRect(-36, -26, 76, 62, 12);
+      lock.fillStyle(0xd9a441, 1);
+      lock.fillRoundedRect(-38, -30, 76, 60, 12);
+      lock.fillStyle(0xf2c766, 1);
+      lock.fillRoundedRect(-38, -30, 76, 14, { tl: 12, tr: 12, bl: 0, br: 0 });
+      lock.fillStyle(0x3b2414, 1);
+      lock.fillCircle(0, -4, 8);
+      lock.fillTriangle(-6, 0, 6, 0, 0, 16);
+      c.add(lock);
+    }
+    c.add(text(this, 0, -268, tk(`world.${next.id}`), 34, '#f2e3b0', true, { w: px * 2 }));
+    this.addCulled(c, gy - 320, gy + 80);
+  }
+
   /** Кружок-шайба: стальное кольцо с отверстием, номер в отверстии; звёзды или значок пропуска под ним. */
   private drawNode(slot: Slot, state: NodeState, p: Progress) {
     const { x, y } = this.nodePos(slot.num);
-    const r = NODE_R;
+    const r = this.nodeR(slot.num);
     const current = slot.num === this.current && (state === 'open' || state === 'passed' || state === 'skipped');
     const c = this.add.container(x, y);
     if (current) {
@@ -248,6 +364,15 @@ export class MenuScene extends Phaser.Scene {
     const g = this.add.graphics();
     g.fillStyle(0x000000, 0.35);
     g.fillEllipse(0, r * 0.9, r * 2.1, r * 0.5);
+    if (slot.challenge) {
+      // Испытание: зубчатый венец, как у звёздочки цепи.
+      g.fillStyle(current ? C.primaryDark : ring, 1);
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
+        const at = (da: number, k2: number) => ({ x: Math.cos(a + da) * r * k2, y: 4 + Math.sin(a + da) * r * k2 });
+        g.fillPoints([at(-0.11, 0.9), at(-0.07, 1.16), at(0.07, 1.16), at(0.11, 0.9)], true);
+      }
+    }
     g.fillStyle(current ? C.primaryDark : ring, 1);
     g.fillCircle(0, 4, r);
     g.fillStyle(current ? C.primary : face, 1);
@@ -265,7 +390,19 @@ export class MenuScene extends Phaser.Scene {
       c.add(lg);
     } else {
       const color = state === 'soon' ? '#6e5644' : state === 'passed' ? '#ffe6a8' : C.text;
-      c.add(text(this, 0, -1, String(slot.num), slot.num >= 10 ? 42 : 48, color));
+      c.add(text(this, 0, -1, String(slot.num), (slot.num >= 10 ? 42 : 48) * (r / NODE_R), color));
+    }
+    if (slot.challenge) {
+      // Значок испытания — гаечный ключ.
+      const wg = this.add.graphics().setPosition(-r * 0.74, -r * 0.74);
+      wg.fillStyle(0x000000, 0.3);
+      wg.fillCircle(2, 4, 30);
+      wg.fillStyle(0x2f2a27, 1);
+      wg.fillCircle(0, 0, 30);
+      wg.lineStyle(4, 0xd9a441, 1);
+      wg.strokeCircle(0, 0, 30);
+      drawIcon(wg, 'wrench', 44, 0xf2c766);
+      c.add(wg);
     }
     // Под кружком: звёзды, значок пропуска или «Скоро».
     if (state === 'soon') {
@@ -366,7 +503,7 @@ export class MenuScene extends Phaser.Scene {
     // Тап: кружок под пальцем.
     const lx = ptr.worldX;
     const ly = ptr.worldY - this.map.y;
-    const hit = this.layout.pos.findIndex((q) => Math.hypot(q.x - lx, q.y - ly) <= NODE_R + 24);
+    const hit = this.layout.pos.findIndex((q, i) => Math.hypot(q.x - lx, q.y - ly) <= this.nodeR(i + 1) + 24);
     if (hit < 0) return;
     const slot = SLOTS[hit];
     const state = nodeState(slot.num, !!slot.level, loadProgress());
