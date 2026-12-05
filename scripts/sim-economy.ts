@@ -1,0 +1,64 @@
+// npm run sim-economy — модель экономики на 90 уровней (src/core/economyModel.ts, по образцу Glowtrail): три профиля
+// игрока (слабый 1,8★, средний 2,4★, сильный 2,9★), каждый без перепрохождений и с 15 мин перепрохождений в день.
+// Печатает цены мастерской и прокачки (src/core/workshopData.ts), что куплено к концу каждой главы, сколько дней
+// «добирать» после уровня 90. Падает (код 1), если не выполнены цели экономики (GOALS): средний без перепрохождений —
+// ≥ 85% восстановленных и улучшенных построек района к концу главы, слабый — ≥ 75%; первая покупка ≤ 20 мин;
+// пауза между покупками в первый час ≤ 8 мин; «хвост» среднего с 15 мин в день — 14–45 дней.
+
+import { checkGoals, EXTRA_MINUTES, GOALS, PROFILES, priceTable, simulate, type ModelLevel, type SimResult } from '../src/core/economyModel';
+import { SKIN_PRICES, UPGRADE_ORDER, UPGRADE_PRICES, REPUTATION_BOLTS, REPUTATION_STEP } from '../src/core/workshopData';
+import { CURVE } from '../src/levels/curve';
+import { isChallenge } from '../src/levels/worlds';
+
+const levels: ModelLevel[] = CURVE.map((s) => ({ num: s.num, target: s.target, challenge: isChallenge(s.num) }));
+const NAMES = { weak: 'слабый', average: 'средний', strong: 'сильный' } as const;
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const dd = (x: number | null) => (x === null ? '> 400' : String(x));
+function table(head: string[], rows: (string | number)[][]) {
+  const cells = rows.map((r) => r.map(String));
+  const w = head.map((h, i) => Math.max(h.length, ...cells.map((r) => r[i].length)));
+  console.log(head.map((h, i) => h.padEnd(w[i])).join(' | '));
+  console.log(w.map((x) => '-'.repeat(x)).join('-|-'));
+  for (const r of cells) console.log(r.map((v, i) => (i === 0 ? v.padEnd(w[i]) : v.padStart(w[i]))).join(' | '));
+}
+
+console.log('Цены мастерской (болты — постройки, монеты — дороги и украшения):\n');
+table(
+  ['Район', 'Восстановить', 'Улучшить', 'Тюнинг', 'Дороги', 'Украшения'],
+  priceTable().map((r) => [r.district, `${r.restore} болт.`, `${r.upgrade} болт.`, `${r.tuning} болт.`, `${r.roads} мон.`, `${r.decor} мон.`]),
+);
+console.log(`\nРепутация: каждые ${REPUTATION_STEP} ступеней построек и украшений — +${REPUTATION_BOLTS} болтов.`);
+console.log(`Прокачка: ${UPGRADE_ORDER.map((u) => `${u.id} ${u.level} — ${UPGRADE_PRICES[u.id][u.level - 1]}`).join(', ')} мон.; скины: ${SKIN_PRICES.join(', ')} мон.`);
+
+const runs: SimResult[] = [];
+for (const extra of [0, EXTRA_MINUTES]) for (const p of PROFILES) runs.push(simulate(levels, p, extra));
+
+console.log('\nК концу глав (доля восстановленных и улучшенных построек района главы, остаток монет / болтов):\n');
+table(
+  ['Профиль', '+мин/день', 'Глава 1', 'Глава 2', 'Глава 3', 'Дней на 90 уровней', 'Первая покупка', 'Пауза в 1-й час'],
+  runs.map((r) => [
+    NAMES[r.profile],
+    r.extra,
+    ...r.chapters.map((c) => `${pct(c.share)} (${c.coinsLeft}/${c.boltsLeft})`),
+    r.chapters[2].day,
+    `${Math.round(r.firstBuyAt ?? 0)} мин`,
+    `${r.maxGapFirstHour} мин`,
+  ]),
+);
+
+console.log('\n«Хвост» — дней после уровня 90 (только перепрохождения) до вехи; 0 — уже к концу игры:\n');
+table(
+  ['Профиль', '+мин/день', 'Тюнинг всех', 'Все дороги', 'Украшения', 'Прокачка', 'Скины', 'Хвост', 'Монет всего', 'Болтов всего'],
+  runs.map((r) => [NAMES[r.profile], r.extra, dd(r.milestones.tuning), dd(r.milestones.roads), dd(r.milestones.decor), dd(r.milestones.upgrades), dd(r.milestones.skins), r.extra ? dd(r.tailDays) : '—', r.coinsTotal, r.boltsTotal]),
+);
+
+const problems = checkGoals(runs);
+if (problems.length) {
+  console.error(`\n✗ Цели экономики не выполнены:\n${problems.map((x) => `  - ${x}`).join('\n')}`);
+  process.exit(1);
+}
+const avg0 = runs.find((r) => r.profile === 'average' && r.extra === 0)!;
+const avg15 = runs.find((r) => r.profile === 'average' && r.extra === EXTRA_MINUTES)!;
+console.log(
+  `\n✓ Цели экономики выполнены: средний без перепрохождений — ${avg0.chapters.map((c) => pct(c.share)).join('/')} построек (нужно ≥ ${pct(GOALS.averageShare)}), первая покупка на ${Math.round(avg0.firstBuyAt!)} мин; «хвост» среднего с ${EXTRA_MINUTES} мин — ${avg15.tailDays} дн. (нужно ${GOALS.tail[0]}–${GOALS.tail[1]}); уровни не блокируются.`,
+);

@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { checkGoals, EXTRA_MINUTES, GOALS, levelMinutes, PROFILES, simulate, starsFor, type ModelLevel } from '../src/core/economyModel';
+import { buildingBolts, PRICES } from '../src/core/workshopData';
+import { CURVE } from '../src/levels/curve';
+import { isChallenge } from '../src/levels/worlds';
+
+const levels: ModelLevel[] = CURVE.map((s) => ({ num: s.num, target: s.target, challenge: isChallenge(s.num) }));
+const runs = [0, EXTRA_MINUTES].flatMap((extra) => PROFILES.map((p) => simulate(levels, p, extra)));
+
+describe('модель экономики (npm run sim-economy)', () => {
+  it('цели экономики выполнены: хвост среднего с 15 мин — не меньше 14 дней', () => {
+    expect(checkGoals(runs)).toEqual([]);
+    const avg15 = runs.find((r) => r.profile === 'average' && r.extra === EXTRA_MINUTES)!;
+    expect(avg15.tailDays).toBeGreaterThanOrEqual(GOALS.tail[0]);
+  });
+
+  it('уровни не блокируются: каждый профиль проходит все 3 главы', () => {
+    for (const r of runs) expect(r.chapters.map((c) => c.chapter)).toEqual([1, 2, 3]);
+  });
+
+  it('звёзды по профилю в среднем как у профиля; сложный уровень дольше', () => {
+    for (const p of PROFILES) {
+      const s = starsFor(levels, p.stars);
+      expect(Math.abs(s.reduce((a, b) => a + b, 0) / s.length - p.stars)).toBeLessThan(0.1);
+    }
+    const avg = PROFILES[1];
+    expect(levelMinutes({ num: 1, target: 20, challenge: true }, avg)).toBeGreaterThan(levelMinutes({ num: 2, target: 8, challenge: false }, avg));
+  });
+
+  it('цены построек: улучшение дороже восстановления, тюнинг дешевле; модель детерминирована', () => {
+    expect(buildingBolts('garage', 0, 2)).toBeGreaterThan(buildingBolts('garage', 0, 1));
+    expect(buildingBolts('garage', 9, 3)).toBeLessThan(buildingBolts('garage', 9, 1));
+    expect(simulate(levels, PROFILES[1], 0, PRICES)).toEqual(runs[1]);
+  });
+});
