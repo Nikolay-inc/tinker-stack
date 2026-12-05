@@ -1,16 +1,19 @@
 // Облачное сохранение и слияние с локальным. Без сети и Supabase — чистые функции, покрыты тестами.
 // В облако уходят профиль и прогресс; лог событий остаётся на устройстве (это аналитика плейтеста).
 
+import { mergeEconomy, normalizeEconomy, type Economy } from '../core/economy';
 import { SAVE_VERSION, type Profile, type Progress, type SaveData } from '../save/SaveService';
 
 export interface CloudPayload {
   version: number;
   profile: Profile;
   progress: Progress;
+  /** Нет у облачных сохранений v1 — тогда экономика берётся с устройства. */
+  economy?: Economy;
 }
 
 export function toCloudPayload(save: SaveData): CloudPayload {
-  return { version: SAVE_VERSION, profile: { ...save.profile }, progress: { ...save.progress } };
+  return { version: SAVE_VERSION, profile: { ...save.profile }, progress: { ...save.progress }, economy: { ...save.economy, paidStars: { ...save.economy.paidStars } } };
 }
 
 function maxRecord(a: Record<number, number>, b: Record<number, number>): Record<number, number> {
@@ -39,6 +42,7 @@ export function mergeSaves(local: SaveData, cloud: CloudPayload | null): SaveDat
     lossStreak: { ...lp.lossStreak }, // серия поражений — про текущую игру на этом устройстве
     skipped,
     muted: lp.muted, // звук — настройка устройства
+    language: lp.language, // язык — тоже
   };
   const l = local.profile;
   const c = cloud.profile;
@@ -48,7 +52,9 @@ export function mergeSaves(local: SaveData, cloud: CloudPayload | null): SaveDat
     hintsUsed: Math.max(l.hintsUsed, c.hintsUsed),
     accountAsked: l.accountAsked || c.accountAsked,
   };
-  return { ...local, profile, progress };
+  // Валюты: счётчики «заработано / потрачено» — максимум; облако v1 без раздела — экономика с устройства.
+  const economy = mergeEconomy(normalizeEconomy(local.economy), cloud.economy ? normalizeEconomy(cloud.economy) : null);
+  return { ...local, profile, progress, economy };
 }
 
 /** Есть ли у гостя что терять (чтобы предложить войти и не потерять прогресс). */

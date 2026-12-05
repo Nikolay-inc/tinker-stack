@@ -30,9 +30,10 @@ class BootScene extends Phaser.Scene {
   }
 }
 
-// Язык: ?lang=ru|en|uk|qps (qps — псевдо-язык для проверки вёрстки), иначе язык системы.
+// Язык: ?lang=ru|en|uk|qps (qps — псевдо-язык для проверки вёрстки), иначе выбранный игроком, иначе язык системы.
 const urlLang = new URLSearchParams(location.search).get('lang') as Locale | null;
-setLocale(urlLang && ([...LANGS, 'qps'] as string[]).includes(urlLang) ? urlLang : systemLang());
+const savedLang = loadProgress().language as Locale;
+setLocale(urlLang && ([...LANGS, 'qps'] as string[]).includes(urlLang) ? urlLang : savedLang || systemLang());
 
 /** Холст рисует текст только загруженным шрифтом — ждём Russo One (не дольше 1,5 с, иначе запасной шрифт). */
 function fontsReady(): Promise<unknown> {

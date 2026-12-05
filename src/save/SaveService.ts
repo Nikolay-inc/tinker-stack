@@ -2,7 +2,9 @@
 // Сейчас данные лежат в localStorage; для облака достаточно подменить бэкенд (setBackend)
 // на реализацию с тем же интерфейсом — остальной код игры не меняется.
 
-export const SAVE_VERSION = 1;
+import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
+
+export const SAVE_VERSION = 2;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -18,6 +20,8 @@ export interface Progress {
   /** Пропущенные уровни. */
   skipped: Record<number, boolean>;
   muted: boolean;
+  /** Язык интерфейса (ru / en / uk); пусто — как в системе. */
+  language: string;
 }
 
 /** Профиль: постоянный случайный UUID — по нему потом привяжется облачный аккаунт. */
@@ -71,6 +75,8 @@ export interface SaveData {
   version: number;
   profile: Profile;
   progress: Progress;
+  /** Валюты (v2): монеты и болты, выданные награды. */
+  economy: Economy;
   log: LogEvent[];
 }
 
@@ -117,7 +123,7 @@ export function memoryBackend(initial: Record<string, string> = {}): SaveBackend
   };
 }
 
-export const defaultProgress = (): Progress => ({ unlocked: 1, stars: {}, attempts: {}, lossStreak: {}, skipped: {}, muted: false });
+export const defaultProgress = (): Progress => ({ unlocked: 1, stars: {}, attempts: {}, lossStreak: {}, skipped: {}, muted: false, language: '' });
 
 /** Случайный UUID v4 (crypto.randomUUID, если есть). */
 export function newPlayerId(): string {
@@ -132,7 +138,7 @@ export function newPlayerId(): string {
 
 export const defaultProfile = (): Profile => ({ playerId: newPlayerId(), createdAt: new Date().toISOString(), hintsUsed: 0, accountAsked: false });
 
-export const emptySave = (): SaveData => ({ version: SAVE_VERSION, profile: defaultProfile(), progress: defaultProgress(), log: [] });
+export const emptySave = (): SaveData => ({ version: SAVE_VERSION, profile: defaultProfile(), progress: defaultProgress(), economy: defaultEconomy(), log: [] });
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -153,6 +159,7 @@ function normalizeProgress(raw: unknown): Progress {
     if (isObj(raw[key])) (p as unknown as Record<string, unknown>)[key] = { ...(raw[key] as object) };
   }
   if (typeof raw.muted === 'boolean') p.muted = raw.muted;
+  if (typeof raw.language === 'string' && /^(ru|en|uk)?$/.test(raw.language)) p.language = raw.language;
   return p;
 }
 
@@ -171,16 +178,24 @@ function normalizeLog(raw: unknown): LogEvent[] {
 }
 
 /**
- * Приводит сырые данные к текущей версии. Сейчас версия одна (v1); при изменении формата —
- * поднять SAVE_VERSION и добавить шаг миграции здесь (v1 → v2 → …), не теряя playerId.
+ * Приводит сырые данные любой версии к текущей. Шаги идут цепочкой (v1 → v2 → …), поэтому любое старое
+ * сохранение доходит до текущей версии; playerId не теряется.
+ * v1 — профиль, прогресс и лог.
+ * v2 — добавлен раздел economy (монеты и болты; у старого игрока — с нуля) и progress.language (пусто — язык системы).
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();
+  let data: Record<string, unknown> = { ...raw };
+  if ((data.version as number) < 2) {
+    // v1 → v2: экономики ещё не было — валюты с нуля, награды за уже пройденное не выдавались.
+    data = { ...data, version: 2, economy: defaultEconomy() };
+  }
   return {
     version: SAVE_VERSION,
-    profile: normalizeProfile(raw.profile),
-    progress: normalizeProgress(raw.progress),
-    log: normalizeLog(raw.log),
+    profile: normalizeProfile(data.profile),
+    progress: normalizeProgress(data.progress),
+    economy: normalizeEconomy(data.economy),
+    log: normalizeLog(data.log),
   };
 }
 
