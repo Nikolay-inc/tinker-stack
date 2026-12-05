@@ -26,6 +26,11 @@ class BootScene extends Phaser.Scene {
     logEvent({ ev: 'session' });
     const p = loadProgress();
     const firstTime = Object.keys(p.attempts).length === 0;
+    // ?editor=1 — редактор уровней (только при разработке, в сборку не попадает).
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has('editor')) {
+      void import('./editor/editor').then((m) => m.startEditor(this.game));
+      return;
+    }
     // ?level=N — открыть уровень сразу (для проверки и видео).
     const fromUrl = Math.floor(Number(new URLSearchParams(location.search).get('level')));
     if (fromUrl >= 1 && fromUrl <= LEVELS.length) this.scene.start('Game', { levelIndex: fromUrl - 1 });
