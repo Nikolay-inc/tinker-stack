@@ -159,7 +159,7 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   if (!set) return 'pieces';
   const layout = deal(r, set.pieces, shelves, empty);
   if (!layout) return 'pieces';
-  const level: Level = { id: 0, name: '', shelves: layout, order: set.order, moves: null, stars: null, tutorial: null, magnet: p.magnet };
+  const level: Level = { id: 0, name: '', shelves: layout, order: set.order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [] };
   if (validateLevel(level).length) return 'invalid';
   const plain = solve(initialState(level), { magnet: false, maxStates: GEN_MAX_STATES });
   if (!plain.solvable) return 'unsolvable';

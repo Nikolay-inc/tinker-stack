@@ -38,7 +38,7 @@ describe('генератор кандидатов', () => {
       const shelves = deal(r, set.pieces, 7, 1)!;
       expect(shelves[6]).toEqual([]);
       for (const s of shelves) expect(s.length).toBeLessThanOrEqual(CAPACITY);
-      const level = { id: 0, name: '', shelves, order: set.order, moves: null, stars: null, tutorial: null, magnet: true };
+      const level = { id: 0, name: '', shelves, order: set.order, moves: null, stars: null, tutorial: null, magnet: true, intro: [] };
       // Ошибки бывают только «полка сливается на старте» — количества всегда сходятся.
       expect(validateLevel(level).filter((e) => !e.includes('сливается')), JSON.stringify(colorBalance(level))).toEqual([]);
     }

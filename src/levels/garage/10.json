@@ -4,6 +4,7 @@
   "stars": { "two": 2, "three": 3 },
   "tutorial": null,
   "magnet": true,
+  "intro": [],
   "order": { "y3": 1, "p2": 1, "r2": 1 },
   "shelves": [
     ["y1", "p1", "b1", "r1"],

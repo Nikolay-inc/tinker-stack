@@ -151,6 +151,7 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   account_prompt: 'предложили аккаунт',
   move: 'ход',
   earn_hint_click: 'подсказка «где заработать»',
+  auto_hint: 'рука сама показала ход',
 };
 
 export function eventLine(e: LogEvent): string {

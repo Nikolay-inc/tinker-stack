@@ -13,6 +13,8 @@ export interface LevelJson {
   stars?: { two: number; three: number } | null;
   tutorial?: Tutorial;
   magnet?: boolean;
+  /** Что появляется впервые: shelf, color, limit, magnet, rust… (план — src/levels/curve.ts). */
+  intro?: string[];
   /** Заранее посчитанное облегчение (npm run ease): полки, лимит, минимум ходов. */
   ease?: { shelves: string[][]; moves: number | null; minMoves: number }[];
 }
@@ -28,6 +30,7 @@ export function parseLevel(id: number, json: LevelJson): Level {
     stars: json.stars ?? null,
     tutorial: json.tutorial ?? null,
     magnet: json.magnet ?? true,
+    intro: json.intro ?? [],
     ease: json.ease?.map((e) => ({ shelves: e.shelves.map((s) => s.map(parsePiece)), moves: e.moves, minMoves: e.minMoves })),
   };
 }

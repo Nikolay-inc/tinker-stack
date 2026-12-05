@@ -4,6 +4,7 @@
   "stars": null,
   "tutorial": null,
   "magnet": false,
+  "intro": ["drag", "positions", "color", "shelf"],
   "order": { "r2": 1, "b2": 1 },
   "shelves": [
     ["y1", "y1", "r1", "r1"],

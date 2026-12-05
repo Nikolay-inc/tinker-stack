@@ -53,6 +53,8 @@ export interface Level {
   magnet: boolean;
   /** Облегчение после 2 и после 4 поражений подряд (npm run ease). */
   ease?: EaseStep[];
+  /** Что на уровне появляется впервые (src/teach.ts учит каждую новинку; verify сверяет с планом и данными). */
+  intro: string[];
 }
 
 export interface State {

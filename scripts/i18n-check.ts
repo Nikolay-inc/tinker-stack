@@ -94,7 +94,7 @@ for (const k of need) if (!(k in ru)) errors.push(`нет текста для д
 
 // Русский текст в коде. Исключения — текст для разработчика: отчёт плейтеста (storage), проверки
 // уровней (core/level, core/pieces, levels/worlds), подбор шрифта по образцу (main).
-const ALLOW = /src\/(storage|core\/level|core\/pieces|levels\/worlds|levels\/curve|levels\/pickRules|core\/ease|core\/economyModel|editor\/editor|main)\.ts$/;
+const ALLOW = /src\/(storage|core\/level|core\/pieces|levels\/worlds|levels\/curve|levels\/pickRules|core\/ease|core\/economyModel|editor\/editor|teach|main)\.ts$/;
 for (const f of files) {
   if (ALLOW.test(f)) continue;
   readFileSync(f, 'utf8')

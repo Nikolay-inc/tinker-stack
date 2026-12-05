@@ -12,6 +12,7 @@ import { colorOf, rankOf } from '../src/core/pieces';
 import { solve } from '../src/core/solver';
 import { analyzeLevel, fmtPaths } from '../src/core/difficulty';
 import { checkEase } from '../src/core/ease';
+import { DECLARED, noveltyOf, TEACHING } from '../src/teach';
 import type { Level } from '../src/core/types';
 import { computedIntro, CURVE, DECLARED_INTRO, MAX_STEP, MIN_FIRST_MOVES, TARGET_TOLERANCE, type Mechanic, type Role, type Slot } from '../src/levels/curve';
 
@@ -107,6 +108,14 @@ for (const level of LEVELS) {
     if (slot.intro.includes('color') && colors !== slot.colors[1]) err.push(`уровень знакомит с ${slot.colors[1]}-м цветом, а цветов ${colors}`);
     if (slot.intro.includes('positions') && pos !== slot.positions[1]) err.push(`уровень знакомит с заказом из ${slot.positions[1]} позиций, а их ${pos}`);
     if (slot.intro.includes('chain') && !hasRank3) err.push('уровень знакомит с колесом, а колеса в заказе нет');
+    // Обучение новичка: поле intro в JSON — как в плане; у каждой новинки есть обучение; по данным новинка
+    // не встречается раньше своего уровня знакомства (и intro не объявляет то, что уже было).
+    const same = level.intro.length === slot.intro.length && slot.intro.every((x) => level.intro.includes(x));
+    if (!same) err.push(`intro [${level.intro.join(', ')}], по плану [${slot.intro.join(', ')}]`);
+    for (const x of level.intro) if (!TEACHING[x]) err.push(`новинка ${x} без обучения (src/teach.ts)`);
+    const nov = noveltyOf(level, LEVELS.filter((l) => l.id < level.id));
+    for (const x of nov) if (!level.intro.includes(x)) err.push(`${x} впервые появляется здесь, а не на своём уровне знакомства (нет в intro)`);
+    for (const x of level.intro) if (!DECLARED.includes(x) && !nov.includes(x) && TEACHING[x] && x !== 'chain' && x !== 'magnet') err.push(`intro ${x}, но по данным это не новинка`);
     if (slot.tutorial === 'magnet') {
       // Рука показывает магнит в самом начале — он должен сразу дать слияние и сэкономить ходы.
       const best = magnetTargets(start).sort((a, b) => magnetCount(start, b) - magnetCount(start, a))[0];

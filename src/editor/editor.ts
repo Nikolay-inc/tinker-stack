@@ -209,6 +209,7 @@ export function startEditor(game: Phaser.Game) {
       stars: moves === null ? null : starThresholds(draft.reserve),
       tutorial: draft.tutorial,
       magnet: draft.magnet,
+      intro: slotOf(draft.num)?.intro ?? [],
       order: Object.fromEntries(draft.order.map((o) => [o.piece, o.count])),
       shelves: draft.shelves,
     };

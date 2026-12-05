@@ -98,7 +98,7 @@ for (const slot of CURVE.slice(world.first - 1, world.first - 1 + world.count)) 
     continue;
   }
   used.add(layoutKey(best.level));
-  const json: LevelJson = { name: slot.name, moves: best.level.moves, stars: best.level.stars, tutorial: null, magnet: best.level.magnet, order: best.level.order, shelves: best.level.shelves };
+  const json: LevelJson = { name: slot.name, moves: best.level.moves, stars: best.level.stars, tutorial: null, magnet: best.level.magnet, intro: slot.intro, order: best.level.order, shelves: best.level.shelves };
   const level = parseLevel(slot.num, json);
   json.ease = easeSteps(level, false).map((e) => ({ shelves: e.shelves.map((s) => s.map(pieceName)), moves: e.moves, minMoves: e.minMoves }));
   const m = best.metrics;

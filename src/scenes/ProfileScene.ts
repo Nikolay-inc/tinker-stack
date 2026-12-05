@@ -11,6 +11,7 @@ import { openAuthDialog } from '../ui/AuthDialog';
 import { addBackground, Button, layoutRow, text } from '../ui/draw';
 import { addHeader, addTabBar, type Tab } from '../ui/meta';
 import { C, W } from '../ui/theme';
+import { showTour } from '../ui/tour';
 import { edgeRows, stretchLayout } from '../ui/viewport';
 import { goTab } from './MenuScene';
 
@@ -79,7 +80,7 @@ export class ProfileScene extends Phaser.Scene {
     layoutRow([sound, stats], W / 2, 30);
 
     // «Как играть»: карточки правил механик, до которых игрок уже дошёл.
-    new Button(this, W / 2, y0 + 840, {
+    const rules = new Button(this, W / 2, y0 + 840, {
       w: 460,
       h: 120,
       icon: 'bulb',
@@ -96,6 +97,12 @@ export class ProfileScene extends Phaser.Scene {
     text(this, W / 2, rowY - 110, t('profile_id', { id: id.slice(0, 8) }), 30, C.textDim, false, { w: W - 160 });
 
     addTabBar(this, 'Profile', rowY + 40, go);
+    // Первый вход — рука показывает язык, статистику и «Как играть».
+    showTour(this, 'tour_profile', [
+      { x: W / 2, y: y0 + 500, text: t('tour_profile_lang') },
+      { x: stats.x, y: stats.y, text: t('tour_profile_stats') },
+      { x: rules.x, y: rules.y, text: t('tour_profile_rules') },
+    ]);
     const off = Account.on((e) => e.type === 'changed' && this.scene.isActive() && this.scene.restart());
     this.events.once('shutdown', off);
   }

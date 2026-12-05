@@ -5,9 +5,10 @@ import { SaveService } from './save/SaveService';
 
 /**
  * Подсказки: tabs — нижняя панель вкладок (первый показ экрана с вкладками); currency — окно «Монеты и болты»
- * (после обучения, на трассе).
+ * (после обучения, на трассе); stars — за что звёзды (первая победа на уровне с лимитом); tour_* — знакомство
+ * с экраном меты при первом входе (рука по 2–3 шагам, src/ui/tour.ts).
  */
-export type TipId = 'tabs' | 'currency';
+export type TipId = 'tabs' | 'currency' | 'stars' | 'tour_profile' | 'tour_workshop' | 'tour_shop';
 
 /** Последний уровень обучения. */
 export const TUTORIAL_LAST = 10;

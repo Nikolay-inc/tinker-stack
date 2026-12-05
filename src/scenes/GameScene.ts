@@ -21,7 +21,9 @@ import {
   topGroup,
 } from '../core/game';
 import { easedLevel, easeStepFor } from '../core/ease';
-import { pendingRules } from '../rules';
+import { pendingRules, rulesOfLevel } from '../rules';
+import { newColors } from '../teach';
+import { markTip, tipSeen } from '../tutorial';
 import { RULES_CLOSED } from './RulesScene';
 import { colorOf, rankOf } from '../core/pieces';
 import { hint, solvableFrom } from '../core/solver';
@@ -73,6 +75,15 @@ export class GameScene extends Phaser.Scene {
   private ease: 'step1' | 'step2' | 'shelf' | 'moves' | null = null;
   /** Карточка цели: пока открыта, ходить нельзя. */
   private goalCard?: Modal;
+  /** Счётчик ходов (манометр) — пульсирует, когда уровень знакомит с лимитом. */
+  private gauge!: Phaser.GameObjects.Container;
+  /** Плашки новинок: показываются по одной, каждая исчезает после первого касания. */
+  private plaques: { text?: string; build?: () => Phaser.GameObjects.Container; at: { x: number; y: number } }[] = [];
+  private plaqueC?: Phaser.GameObjects.Container;
+  /** Первое слияние на уровне знакомства со слиянием — замедлено. */
+  private slowMerge = false;
+  /** Последнее действие игрока (для помощи на уровне знакомства после 10 с без хода). */
+  private lastActive = 0;
   /** Награда последней победы — для окна «Заказ готов!». */
   private reward: Reward = { coins: 0, bolts: 0, kind: 'first' };
   private undos = 0;
@@ -219,6 +230,10 @@ export class GameScene extends Phaser.Scene {
 
     this.refreshHud();
     this.goalCard = undefined;
+    this.plaques = [];
+    this.plaqueC = undefined;
+    this.slowMerge = false;
+    this.normalSpeed();
     // Новая механика — сначала карточка правил; потом карточка цели (ходы — после «Старт»), потом рука-обучение.
     this.time.delayedCall(450, () => this.beginLevel());
     if (streak >= EASE_AFTER) this.hintBtn.pulse(true);
@@ -236,6 +251,7 @@ export class GameScene extends Phaser.Scene {
 
     // Счётчик ходов — манометр: стрелка показывает, сколько ходов осталось, цифра — точно.
     const c = this.add.container(900, ORDER_Y);
+    this.gauge = c;
     const g = this.add.graphics();
     const R = 104;
     g.fillStyle(0x000000, 0.35);
@@ -468,6 +484,7 @@ export class GameScene extends Phaser.Scene {
   /** Нажал на полку: крайняя группа приподнимается сразу (если ничего не выбрано), дальше решит сдвиг пальца. */
   private onPress(i: number, ptr: Phaser.Input.Pointer) {
     if (this.busy || this.ended || this.press || this.goalCard) return;
+    this.lastActive = this.time.now;
     this.hideHand();
     this.clearToast();
     const down = { x: ptr.worldX, y: ptr.worldY };
@@ -730,10 +747,43 @@ export class GameScene extends Phaser.Scene {
     }
     this.moveMethod = 'tap';
     this.refreshHud();
+    this.lastActive = this.time.now;
     this.animateMove(r.fx, a.kind === 'magnet', () => {
-      if (r.fx.merge) this.animateMerge(r.fx, () => this.afterAction());
-      else this.afterAction();
+      if (!r.fx.merge) return this.afterAction();
+      // Уровень знакомства со слиянием: первое слияние замедлено, плашка-значки «4 × гайка = шестерёнка».
+      if (this.slowMerge) {
+        this.slowMerge = false;
+        this.showMergeEquation(r.fx.merge.piece, r.fx.merge.result, r.fx.merge.shelf);
+        this.tweens.timeScale = 0.4;
+        this.time.timeScale = 0.4;
+        // Скорость возвращается, когда деталь долетит до бланка (победу покажет win — там тоже сброс).
+        this.animateMerge(r.fx, () => {
+          this.time.delayedCall(400, () => this.normalSpeed());
+          this.afterAction();
+        });
+      } else this.animateMerge(r.fx, () => this.afterAction());
     });
+  }
+
+  private normalSpeed() {
+    this.tweens.timeScale = 1;
+    this.time.timeScale = 1;
+  }
+
+  /** Плашка без слов над полкой слияния: [деталь] ×4 = [результат]. */
+  private showMergeEquation(piece: string, result: string, shelf: number) {
+    const s = 90 / PIECE_TEX;
+    const c = this.add.container(0, 0, [
+      this.add.image(-150, 0, pieceKey(piece)).setScale(s),
+      text(this, -70, 4, '×4', 44, C.ink),
+      text(this, 10, 4, '=', 52, C.ink),
+      this.add.image(100, 0, pieceKey(result)).setScale(s * 1.1),
+    ]);
+    const b = this.layout.shelves[shelf];
+    this.plaques.unshift({ build: () => c, at: { x: b.x, y: b.baseY - b.rowH + 10 } });
+    this.plaqueC?.destroy();
+    this.plaqueC = undefined;
+    this.nextPlaque();
   }
 
   /** Перелёт деталей по дуге с поворотом, приземление с приплющиванием и пылью. */
@@ -1030,7 +1080,9 @@ export class GameScene extends Phaser.Scene {
   /** Начало уровня: карточки правил новой механики (один раз), карточка цели, затем обучение рукой. */
   private beginLevel() {
     if (this.ended) return;
-    const rules = pendingRules(this.level.id);
+    // Карточка правил — один раз; на уровне знакомства — ещё раз после первого поражения.
+    let rules = pendingRules(this.level.id);
+    if (!rules.length && lossStreak(this.level.id) === 1) rules = rulesOfLevel(this.level.id);
     if (rules.length) {
       this.game.events.once(RULES_CLOSED, () => this.showGoalCard());
       this.scene.launch('Rules', { cards: rules, from: 'Game' });
@@ -1043,7 +1095,7 @@ export class GameScene extends Phaser.Scene {
    * кнопкой «Старт» (или Enter/пробел); до этого ходить нельзя. На уровне 1 карточки нет: там учит рука, без текста.
    */
   private showGoalCard() {
-    if (this.ended || this.level.tutorial === 'moves') return this.tutorialStep();
+    if (this.ended || this.level.tutorial === 'moves') return this.startPlay();
     const m = new Modal(this, { closable: false, w: 880 });
     m.title(t('goal_title'));
     m.text(t('goal_order'), TYPE.body, C.textDim, 2);
@@ -1068,7 +1120,7 @@ export class GameScene extends Phaser.Scene {
       this.startTime += Date.now() - shownAt;
       m.close(true);
       this.goalCard = undefined;
-      this.time.delayedCall(300, () => this.tutorialStep());
+      this.time.delayedCall(300, () => this.startPlay());
     };
     m.buttons([new Button(this, 0, 0, { w: 420, h: 130, icon: 'play', label: t('goal_start'), primary: true, fontSize: 52, onClick: start })]);
     this.input.keyboard?.on('keydown-ENTER', start);
@@ -1079,6 +1131,109 @@ export class GameScene extends Phaser.Scene {
     });
     this.goalCard = m;
     m.open();
+  }
+
+  /**
+   * Игра пошла (после «Старт»): подсветка новинок уровня, рука-обучение, помощь на уровне знакомства —
+   * рука сама показывает ход после 10 с без хода и сразу, если уровень уже проигран 2 раза подряд.
+   */
+  private startPlay() {
+    if (this.ended) return;
+    this.lastActive = this.time.now;
+    this.teachIntro();
+    this.tutorialStep();
+    const intro = this.level.intro.length > 0 && this.level.tutorial !== 'moves';
+    if (!intro) return;
+    if (lossStreak(this.level.id) >= 2) this.time.delayedCall(600, () => this.autoHint());
+    this.time.addEvent({
+      delay: 1000,
+      loop: true,
+      callback: () => {
+        if (this.ended || this.busy || this.goalCard || this.overlay || this.hand.visible || this.guide.length) return;
+        if (this.time.now - this.lastActive >= 10_000) this.autoHint();
+      },
+    });
+  }
+
+  /** Рука показывает следующий верный ход (помощь на уровне знакомства). */
+  private autoHint() {
+    if (this.ended || this.busy || this.overlay) return;
+    this.lastActive = this.time.now;
+    const h = hint(this.state, this.remaining());
+    if (h.kind !== 'action') return;
+    logEvent({ ev: 'auto_hint', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
+    this.showGuide(h.action, 2);
+  }
+
+  /**
+   * Новинки уровня (поле intro, src/teach.ts) — показом: новые детали и позиции бланка пульсируют, новая полка
+   * подсвечена, счётчик ходов пульсирует, плашки — по одной, каждая исчезает после первого касания.
+   */
+  private teachIntro() {
+    const intro = this.level.intro;
+    if (!intro.length) return;
+    const prev = LEVELS.filter((l) => l.id < this.level.id);
+    const pulse = (targets: object[], k = 1.18) => targets.length && this.tweens.add({ targets, scale: `*=${k}`, duration: 260, yoyo: true, repeat: 3, ease: 'Sine.easeInOut' });
+    if (intro.includes('color')) {
+      const fresh = new Set(newColors(this.level, prev));
+      pulse(this.pieces.flatMap((col, i) => col.filter((_, k) => fresh.has(colorOf(this.state.shelves[i][k])))));
+    }
+    if (intro.includes('order') || intro.includes('positions')) pulse(this.orderSlots.map((s) => s.box), 1.25);
+    if (intro.includes('merge')) this.slowMerge = true;
+    if (intro.includes('shelf')) {
+      const from = Math.max(0, ...prev.map((l) => l.shelves.length));
+      const L = this.layout;
+      for (let i = from; i < Math.min(this.level.shelves.length, L.shelves.length); i++) {
+        const b = L.shelves[i];
+        const g = this.add.graphics().setDepth(3);
+        g.lineStyle(8, C.primary, 1);
+        g.strokeRoundedRect(b.left - 14, b.baseY - b.rowH + 18, b.right - b.left + 28, b.rowH - 4, 18);
+        this.tweens.add({ targets: g, alpha: 0.2, duration: 420, yoyo: true, repeat: 5, onComplete: () => g.destroy() });
+      }
+      const b = L.shelves[Math.min(from, L.shelves.length - 1)];
+      this.plaques.push({ text: t('intro_shelf'), at: { x: b.x, y: b.baseY - b.rowH + 20 } });
+    }
+    if (intro.includes('limit')) {
+      pulse([this.gauge], 1.15);
+      this.plaques.push({ text: t('intro_limit', { n: this.limit ?? 0 }), at: { x: this.gauge.x - 120, y: this.gauge.y + 110 } });
+    }
+    if (intro.includes('drag')) {
+      // Рука показывает перетаскивание: тянем крайнюю группу к полке, куда её можно переложить.
+      const h = hint(this.state, this.remaining());
+      if (h.kind === 'action' && h.action.kind === 'move') {
+        this.showGuide(h.action, 2, true);
+        const p = this.slot(h.action.from, this.state.shelves[h.action.from].length - 1);
+        this.plaques.unshift({ text: t('intro_drag'), at: { x: p.x, y: p.y - this.layout.piece * 0.6 } });
+      }
+    }
+    this.nextPlaque();
+  }
+
+  /** Показать следующую плашку новинки; исчезает после первого касания экрана. */
+  private nextPlaque() {
+    if (this.plaqueC || !this.plaques.length || this.ended) return;
+    const p = this.plaques.shift()!;
+    const c = p.build ? p.build() : this.add.container(0, 0, [text(this, 0, 0, p.text ?? '', 38, C.ink, true, { w: 560, lines: 2 })]);
+    const inner = c.getBounds();
+    const w = Math.max(160, inner.width + 60);
+    const h = inner.height + 40;
+    const x = Phaser.Math.Clamp(p.at.x, w / 2 + 20, W - w / 2 - 20);
+    const y = p.at.y - h / 2 - 26;
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.3);
+    g.fillRoundedRect(-w / 2 + 5, -h / 2 + 8, w, h, 22);
+    g.fillStyle(C.paper, 1);
+    g.fillRoundedRect(-w / 2, -h / 2, w, h, 22);
+    const tx = Phaser.Math.Clamp(p.at.x - x, -w / 2 + 30, w / 2 - 30);
+    g.fillTriangle(tx - 18, h / 2 - 2, tx + 18, h / 2 - 2, tx, h / 2 + 22);
+    const box = this.add.container(x, y, [g, c]).setDepth(86).setAlpha(0);
+    this.plaqueC = box;
+    this.tweens.add({ targets: box, alpha: 1, y: y - 8, duration: 240 });
+    this.input.once('pointerdown', () => {
+      this.plaqueC = undefined;
+      this.tweens.add({ targets: box, alpha: 0, duration: 160, onComplete: () => box.destroy() });
+      this.time.delayedCall(700, () => this.nextPlaque());
+    });
   }
 
   /** Обучение: на уровне 1 подсказка показывает каждый ход, на уровне 6 — магнит. */
@@ -1124,7 +1279,7 @@ export class GameScene extends Phaser.Scene {
    * подсвечена группа, которую надо взять, стрелка по дуге показывает, куда она полетит,
    * на месте назначения — полупрозрачные «призраки» деталей, а палец тянет деталь по стрелке.
    */
-  private showGuide(a: Action, loops: number) {
+  private showGuide(a: Action, loops: number, forceDrag = false) {
     this.hideHand();
     const r = apply(this.state, a);
     if (!r) return;
@@ -1155,7 +1310,9 @@ export class GameScene extends Phaser.Scene {
       this.guideArrow(sources[j], targets[j]);
     });
     if (a.kind === 'move') {
+      // Уровень 1 учит тапам: рука нажимает на полку-источник, потом на полку-цель; перетаскивание — с уровня 2.
       if (this.selected === a.from) this.pointHand([targets[0]], loops);
+      else if (this.level.tutorial === 'moves' && !forceDrag) this.pointHand([sources[0], targets[0]], loops);
       else this.dragHand(sources[0], targets[0], loops);
     } else if (this.magnetArmed) this.pointHand([this.shelfPoint(a.shelf)], loops);
     else if (this.magnetBtn) this.pointHand([{ x: this.magnetBtn.x, y: this.magnetBtn.y }, this.shelfPoint(a.shelf)], loops);
@@ -1357,6 +1514,7 @@ export class GameScene extends Phaser.Scene {
   private win() {
     if (this.ended) return;
     this.ended = true;
+    this.normalSpeed();
     this.hideHand();
     const stars = starsFor(this.level, { moves: this.state.moves, limit: this.starLimit, undos: this.undos });
     const reward = recordWin(this.level.id, stars, LEVELS.length);
@@ -1484,6 +1642,11 @@ export class GameScene extends Phaser.Scene {
     }
     m.add(row, 200, SPACE.gap * 2);
     this.addRewardRow(m, 250 + stars * 260 + 200);
+    // Уровень знакомства со звёздами: один раз — за что они даются.
+    if (this.level.intro.includes('stars') && !tipSeen('stars')) {
+      markTip('stars');
+      m.text(t('intro_stars'), TYPE.caption, C.textDim, 2);
+    }
     const info =
       this.level.moves === null
         ? t('win_info_free', { moves: this.state.moves, undos: this.undos })
@@ -1580,6 +1743,7 @@ export class GameScene extends Phaser.Scene {
         }),
       ]);
     }
+    if (canExtra && this.level.intro.includes('limit')) m.text(t('intro_extra_moves', { n: EXTRA_MOVES }), TYPE.caption, C.textDim, 2);
     m.buttons([new Button(this, 0, 0, { w: 600, h: 120, icon: 'undo', label: t('btn_undo_move'), primary: !canExtra, onClick: () => this.undo() })]);
     m.buttons([
       new Button(this, 0, 0, { w: 600, h: 120, icon: 'restart', label: t('btn_restart'), onClick: () => this.endAsLoss(reason, () => this.scene.restart({ levelIndex: this.levelIndex })) }),

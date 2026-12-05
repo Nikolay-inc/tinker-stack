@@ -4,6 +4,7 @@
   "stars": null,
   "tutorial": "moves",
   "magnet": false,
+  "intro": ["tap", "merge", "order"],
   "order": { "r2": 1 },
   "shelves": [
     ["r1", "r1"],
