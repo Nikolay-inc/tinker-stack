@@ -4,7 +4,7 @@ import Phaser from 'phaser';
 import { COLORS, MAX_RANK } from '../core/types';
 import { code } from '../core/pieces';
 import { C, FONT, FONT_BODY, H, W } from './theme';
-import { drawPiece, PIECE_TEX } from './parts';
+import { drawPiece, drawRust, PIECE_TEX } from './parts';
 import { setFitted } from './UIText';
 import { keepFitted, type ViewRect } from './viewport';
 import { BG_H, CAR_H, CAR_W, CONE_TEX, drawCar, drawCone, drawGarage, drawLamp, LAMP, LAMP_TEX } from './garage';
@@ -55,6 +55,11 @@ export function createTextures(scene: Phaser.Scene) {
   for (const c of COLORS) for (let r = 1; r <= MAX_RANK; r++) {
     const p = code(c, r as 1 | 2 | 3);
     canvasTex(scene, pieceKey(p), PIECE_TEX, PIECE_TEX, (ctx) => drawPiece(ctx, c, r));
+    // Ржавая деталь (тот же код в верхнем регистре) — со своей текстурой.
+    canvasTex(scene, pieceKey(code(c, r as 1 | 2 | 3, true)), PIECE_TEX, PIECE_TEX, (ctx) => {
+      drawPiece(ctx, c, r);
+      drawRust(ctx, COLORS.indexOf(c) * 3 + r);
+    });
   }
 }
 

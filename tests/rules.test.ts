@@ -6,7 +6,6 @@ import { table } from '../src/i18n';
 describe('карточки правил', () => {
   it('демонстрация каждой карточки — настоящие ходы, в конце заказ собран', () => {
     for (const id of RULE_ORDER) {
-      if (id === 'rust') continue; // ржавчина — этап 5.4
       for (const ph of RULE_CARDS[id].phases) {
         let s = demoState(ph);
         for (const step of ph.steps) {

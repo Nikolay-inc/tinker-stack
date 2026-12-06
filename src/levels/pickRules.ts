@@ -5,7 +5,7 @@ import { parsePiece, rankOf } from '../core/pieces';
 import { MAX_STEP, MIN_FIRST_MOVES, type Mechanic, type Slot } from './curve';
 
 /** Механики, которые уже есть в игре (остальные из плана появятся на этапах 5–10). */
-export const IMPLEMENTED: Mechanic[] = ['magnet'];
+export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust'];
 
 /** Чего не хватает механик места — уровень под него пока не подобрать. */
 export function missingMechanics(slot: Slot): Mechanic[] {
@@ -30,6 +30,9 @@ export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string
   if (!inRange(positions, slot.positions)) return 'позиции';
   if (wheel && !slot.rank3) return 'колесо';
   if (lv.magnet !== slot.needs.includes('magnet')) return 'магнит';
+  const rusty = lv.shelves.flat().some((p) => p.endsWith('!'));
+  if (slot.needs.includes('rust') && !rusty) return 'нет ржавчины';
+  if (rusty && !slot.needs.includes('rust') && !slot.allows.includes('rust')) return 'ржавчина раньше времени';
   if ((lv.moves === null) !== (slot.reserve === null)) return 'лимит';
   if (lv.moves !== null && slot.reserve && !inRange(lv.moves - m.minMoves, slot.reserve)) return 'запас';
   if (slot.intro.includes('shelf') && shelves !== slot.shelves[1]) return 'полки (знакомство)';

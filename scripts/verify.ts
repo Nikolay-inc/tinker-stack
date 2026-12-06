@@ -8,7 +8,7 @@
 import { LEVELS, WORLDS } from '../src/levels/index';
 import { initialState, magnetTargets, starThresholds, apply, magnetCount } from '../src/core/game';
 import { validateLevel } from '../src/core/level';
-import { colorOf, rankOf } from '../src/core/pieces';
+import { colorOf, isRusty, rankOf } from '../src/core/pieces';
 import { solve } from '../src/core/solver';
 import { analyzeLevel, fmtPaths } from '../src/core/difficulty';
 import { checkEase } from '../src/core/ease';
@@ -19,8 +19,8 @@ import { computedIntro, CURVE, DECLARED_INTRO, MAX_STEP, MIN_FIRST_MOVES, TARGET
 const onlyWorld = process.argv.includes('--world') ? process.argv[process.argv.indexOf('--world') + 1] : null;
 
 /** Механики, которые уже есть в игре. Остальные из плана появятся на этапах 5–10. */
-const IMPLEMENTED: Mechanic[] = ['magnet'];
-const mechanicsOf = (level: Level): Mechanic[] => (level.magnet ? ['magnet'] : []);
+const IMPLEMENTED: Mechanic[] = ['magnet', 'rust'];
+const mechanicsOf = (level: Level): Mechanic[] => [...(level.magnet ? (['magnet'] as const) : []), ...(level.shelves.flat().some(isRusty) ? (['rust'] as const) : [])];
 
 const ROLE_RU: Record<Role, string> = { tutorial: 'обучение', easy: 'лёгкий', medium: 'средний', breather: 'передышка', harder: 'сложнее', challenge: 'испытание' };
 const range = (r: [number, number]) => (r[0] === r[1] ? String(r[0]) : `${r[0]}–${r[1]}`);

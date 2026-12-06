@@ -79,4 +79,6 @@ export interface Effects {
   merge: { shelf: number; piece: string; result: string } | null;
   /** Деталь после слияния улетела в заказ (номер позиции заказа). */
   delivered: { shelf: number; piece: string; orderIndex: number } | null;
+  /** После слияния с деталей полки облетела ржавчина: номера деталей (снизу), которые стали чистыми. */
+  rustOff: { shelf: number; indices: number[] } | null;
 }

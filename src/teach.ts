@@ -2,7 +2,7 @@
 // впервые по данным. Без Phaser — его проверяют npm run verify и тесты: у каждой новинки уровня (поле intro) должно
 // быть обучение, а новинка не должна встречаться раньше своего уровня знакомства.
 
-import { colorOf, rankOf } from './core/pieces';
+import { colorOf, isRusty, rankOf } from './core/pieces';
 import type { Level } from './core/types';
 
 /**
@@ -21,6 +21,7 @@ export const TEACHING: Record<string, string> = {
   limit: 'счётчик ходов пульсирует, плашка; на «Почти!» — пояснение к «+5 ходов»',
   stars: 'после победы — за что даются звёзды (один раз)',
   magnet: 'карточка правил «Магнит» и рука',
+  rust: 'карточка правил «Ржавчина», ржавые детали пульсируют, плашка, рука показывает первый ход',
 };
 
 /** Новинки, которые по данным не вычислить (объявляются в плане). */
@@ -43,6 +44,8 @@ export function noveltyOf(level: Level, prev: Level[]): string[] {
   if (wheel(level) && !prev.some(wheel)) out.push('chain');
   if (level.moves !== null && prev.every((l) => l.moves === null)) out.push('limit', 'stars');
   if (level.magnet && !prev.some((l) => l.magnet)) out.push('magnet');
+  const rust = (l: Level) => l.shelves.flat().some(isRusty);
+  if (rust(level) && !prev.some(rust)) out.push('rust');
   return out;
 }
 

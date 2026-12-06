@@ -25,7 +25,7 @@ import { pendingRules, rulesOfLevel } from '../rules';
 import { newColors } from '../teach';
 import { markTip, tipSeen } from '../tutorial';
 import { RULES_CLOSED } from './RulesScene';
-import { colorOf, rankOf } from '../core/pieces';
+import { colorOf, isRusty, rankOf } from '../core/pieces';
 import { hint, solvableFrom } from '../core/solver';
 import type { Action, Effects, Level, State } from '../core/types';
 import { LEVELS } from '../levels/index';
@@ -604,6 +604,9 @@ export class GameScene extends Phaser.Scene {
       if (!canPick(this.state, i)) {
         sfx.invalid();
         this.shakeShelf(i);
+        // Сверху ржавая деталь — короткое напоминание правила.
+        const sh = this.state.shelves[i];
+        if (isRusty(sh[sh.length - 1])) this.showToast(t('rust_stuck'));
         this.tutorialStep();
         return;
       }
@@ -1180,6 +1183,20 @@ export class GameScene extends Phaser.Scene {
     }
     if (intro.includes('order') || intro.includes('positions')) pulse(this.orderSlots.map((s) => s.box), 1.25);
     if (intro.includes('merge')) this.slowMerge = true;
+    if (intro.includes('rust')) {
+      // Ржавчина: ржавые детали пульсируют, плашка над первой, рука показывает первый ход.
+      const rusty: Phaser.GameObjects.Image[] = [];
+      const spots: { x: number; y: number }[] = [];
+      for (let i = 0; i < this.state.shelves.length; i++)
+        for (let k = 0; k < this.state.shelves[i].length; k++) {
+          if (!isRusty(this.state.shelves[i][k])) continue;
+          rusty.push(this.pieces[i][k]);
+          spots.push(this.slot(i, k));
+        }
+      pulse(rusty, 1.15);
+      if (spots.length) this.plaques.push({ text: t('intro_rust'), at: { x: spots[0].x, y: spots[0].y - this.layout.piece * 0.6 } });
+      this.time.delayedCall(900, () => this.autoHint());
+    }
     if (intro.includes('shelf')) {
       const from = Math.max(0, ...prev.map((l) => l.shelves.length));
       const L = this.layout;

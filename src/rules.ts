@@ -45,7 +45,7 @@ export const RULE_CARDS: Record<RuleId, RuleCard> = {
   // Ржавая деталь не берётся, пока на её полке не случится слияние (этап 5.4).
   rust: {
     id: 'rust',
-    phases: [{ shelves: [['b1', 'b1', 'b1'], ['r1', 'b1'], []], order: { b2: 1 }, steps: [{ move: [1, 0] }] }],
+    phases: [{ shelves: [['r1!', 'r1', 'r1'], ['b1', 'r1'], ['r1!']], order: { r2: 1 }, steps: [{ fail: [2, 0] }, { move: [1, 0] }] }],
   },
 };
 

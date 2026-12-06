@@ -1,6 +1,6 @@
 // Разбор уровня из JSON и проверка, что количества деталей «сходятся».
 
-import { colorOf, parsePiece, rankOf } from './pieces';
+import { clean, colorOf, parsePiece, rankOf } from './pieces';
 import { CAPACITY, COLORS, MERGE_COUNT, type Color, type Level, type OrderItem, type Tutorial } from './types';
 
 export interface LevelJson {
@@ -68,7 +68,7 @@ export function validateLevel(level: Level): string[] {
   if (level.shelves.length < 3 || level.shelves.length > 8) err.push(`полок ${level.shelves.length}, можно 3–8`);
   level.shelves.forEach((s, i) => {
     if (s.length > CAPACITY) err.push(`на полке ${i + 1} больше ${CAPACITY} деталей`);
-    if (s.length >= MERGE_COUNT && s.every((p) => p === s[0]) && rankOf(s[0]) < 3) err.push(`полка ${i + 1} сливается сразу на старте`);
+    if (s.length >= MERGE_COUNT && s.every((p) => clean(p) === clean(s[0])) && rankOf(s[0]) < 3) err.push(`полка ${i + 1} сливается сразу на старте`);
   });
   if (!level.shelves.some((s) => s.length < CAPACITY)) err.push('нет свободного места');
   if (level.order.length === 0) err.push('пустой заказ');

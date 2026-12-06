@@ -117,6 +117,11 @@ export function easeSteps(level: Level, keepLayout: boolean): EaseStep[] {
     }
     steps.push(chosen ?? fallback());
   }
+  // Второй шаг не может быть труднее первого (на плотных уровнях перекладка для него находится не всегда):
+  // тогда — раскладка первого шага и ещё EASE_MOVES ходов.
+  if (steps[1].minMoves > steps[0].minMoves) {
+    steps[1] = { shelves: steps[0].shelves.map((s) => s.slice()), moves: steps[0].moves === null ? null : steps[0].moves + EASE_MOVES, minMoves: steps[0].minMoves };
+  }
   return steps;
 }
 

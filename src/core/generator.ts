@@ -5,8 +5,8 @@
 import { analyzeLevel, type Metrics } from './difficulty';
 import { initialState, starThresholds } from './game';
 import { validateLevel } from './level';
-import { code, pieceName } from './pieces';
-import { solve } from './solver';
+import { clean, code, pieceName } from './pieces';
+import { countShortest, solve } from './solver';
 import { CAPACITY, COLORS, MERGE_COUNT, type Level, type OrderItem } from './types';
 
 export type Range = [number, number];
@@ -31,6 +31,8 @@ export interface GenParams {
   /** Не меньше стольких разных ходов на старте. */
   first: number;
   magnet: boolean;
+  /** Сколько деталей сделать ржавыми (этап 5.4); ржавчина должна мешать — иначе кандидат отброшен. */
+  rust?: Range;
   /** Режим дизайнера: готовый набор деталей и заказ (тогда colors/positions/wheels не используются). */
   pieces?: string[];
   order?: OrderItem[];
@@ -51,7 +53,7 @@ export interface Candidate {
   metrics: Metrics;
 }
 
-export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first';
+export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust';
 
 /** Перебор решателя в генераторе — чтобы подсказка на телефоне потом тоже справлялась. */
 export const GEN_MAX_STATES = 600_000;
@@ -159,11 +161,28 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   if (!set) return 'pieces';
   const layout = deal(r, set.pieces, shelves, empty);
   if (!layout) return 'pieces';
+  // Ржавчина: детали на дне полок (прикипели к доске — к ним надо собрать ещё три такие же), гайки и шестерёнки.
+  const rustN = p.rust ? pick(r, p.rust) : 0;
+  if (rustN > 0) {
+    const bottoms = shuffle(r, layout.map((_, i) => i).filter((i) => layout[i].length > 1));
+    if (bottoms.length < rustN) return 'rust';
+    for (const i of bottoms.slice(0, rustN)) layout[i][0] = layout[i][0].toUpperCase();
+  }
   const level: Level = { id: 0, name: '', shelves: layout, order: set.order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [] };
   if (validateLevel(level).length) return 'invalid';
   const plain = solve(initialState(level), { magnet: false, maxStates: GEN_MAX_STATES });
   if (!plain.solvable) return 'unsolvable';
   if (plain.minMoves < p.minMoves[0] || plain.minMoves > p.minMoves[1]) return 'min';
+  if (rustN > 0) {
+    // Ржавчина должна работать: без неё уровень решался бы быстрее или кратчайших решений было бы больше.
+    const free = initialState({ ...level, shelves: layout.map((s) => s.map(clean)) });
+    const noRust = solve(free, { magnet: false, maxStates: GEN_MAX_STATES });
+    if (noRust.solvable && noRust.minMoves >= plain.minMoves) {
+      const a = countShortest(initialState(level), GEN_MAX_STATES);
+      const b = countShortest(free, GEN_MAX_STATES);
+      if (a.capped || b.capped || a.paths >= b.paths) return 'rust';
+    }
+  }
   const reserve = p.reserve ? pick(r, p.reserve) : null;
   const moves = reserve === null ? null : plain.minMoves + reserve;
   const stars = reserve === null ? null : starThresholds(reserve);

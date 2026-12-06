@@ -212,3 +212,37 @@ export function drawPiece(ctx: Ctx, color: string, rank: number) {
   ctx.ellipse(c - R * 0.36, c - R * 0.46, R * 0.2, R * 0.09, -0.6, 0, Math.PI * 2);
   ctx.fill();
 }
+
+/**
+ * Ржавчина поверх детали (этап 5.4): бурый налёт, тёмные раковины и рыжие крапинки — только по самой детали
+ * (source-atop), узор повторяемый (seed), чтобы детали одного вида выглядели одинаково.
+ */
+export function drawRust(ctx: Ctx, seed: number) {
+  const S = PIECE_TEX;
+  let a = seed * 7919 + 13;
+  const rnd = () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = 'rgba(110, 58, 22, 0.32)';
+  ctx.fillRect(0, 0, S, S);
+  for (let i = 0; i < 9; i++) {
+    const x = S * (0.18 + rnd() * 0.64);
+    const y = S * (0.18 + rnd() * 0.64);
+    const r = S * (0.06 + rnd() * 0.1);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(150, 72, 24, 0.9)');
+    g.addColorStop(0.7, 'rgba(120, 58, 20, 0.55)');
+    g.addColorStop(1, 'rgba(120, 58, 20, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 14; i++) {
+    ctx.fillStyle = rnd() < 0.5 ? 'rgba(60, 28, 10, 0.7)' : 'rgba(214, 120, 48, 0.8)';
+    ctx.beginPath();
+    ctx.arc(S * (0.2 + rnd() * 0.6), S * (0.2 + rnd() * 0.6), S * (0.008 + rnd() * 0.02), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}

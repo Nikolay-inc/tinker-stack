@@ -59,7 +59,8 @@ describe('облегчение при серии поражений (ease)', () 
 
 describe('подбор под план (pickRules)', () => {
   it('места с нереализованной механикой пропускаются', () => {
-    expect(missingMechanics(slotOf(21)!)).toEqual(['rust']);
+    expect(missingMechanics(slotOf(21)!)).toEqual([]);
+    expect(missingMechanics(slotOf(31)!)).toEqual(['box']);
     expect(missingMechanics(slotOf(15)!)).toEqual([]);
   });
 

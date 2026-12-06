@@ -1,6 +1,6 @@
 // Правила игры: неизменяемое состояние, ходы, слияние, заказ, магнит, звёзды.
 
-import { nextRank } from './pieces';
+import { clean, isRusty, nextRank } from './pieces';
 import { CAPACITY, MAGNET_PULL, MAX_RANK, MERGE_COUNT, type Action, type Effects, type Level, type State } from './types';
 
 export interface StartOptions {
@@ -20,10 +20,14 @@ export function initialState(level: Level, opts: StartOptions = {}): State {
   };
 }
 
-/** Верхняя группа одинаковых деталей полки. */
+/**
+ * Верхняя группа одинаковых деталей полки, которую можно взять. Ржавая деталь не берётся: группа — только чистые
+ * детали над ней; ржавая сверху — взять нечего (null).
+ */
 export function topGroup(shelf: string): { piece: string; count: number } | null {
   if (!shelf) return null;
   const piece = shelf[shelf.length - 1];
+  if (isRusty(piece)) return null;
   let count = 1;
   while (count < shelf.length && shelf[shelf.length - 1 - count] === piece) count++;
   return { piece, count };
@@ -39,7 +43,8 @@ export function moveCount(s: State, from: number, to: number): number {
   if (!g) return 0;
   const space = CAPACITY - dst.length;
   if (space <= 0) return 0;
-  if (dst && dst[dst.length - 1] !== g.piece) return 0;
+  // Положить можно на такую же деталь (ржавая снизу не мешает).
+  if (dst && clean(dst[dst.length - 1]) !== g.piece) return 0;
   return Math.min(g.count, space);
 }
 
@@ -76,7 +81,7 @@ export function magnetCount(s: State, shelf: number): number {
   if (s.magnetUsed) return 0;
   const dst = s.shelves[shelf];
   if (!dst) return 0;
-  const piece = dst[dst.length - 1];
+  const piece = clean(dst[dst.length - 1]);
   let quota = Math.min(MAGNET_PULL, CAPACITY - dst.length);
   let pulled = 0;
   for (let i = 0; i < s.shelves.length && quota > 0; i++) {
@@ -99,11 +104,17 @@ function settle(shelves: string[], need: number[], orderPieces: string[], shelf:
   const sh = shelves[shelf];
   if (sh.length < MERGE_COUNT) return;
   const top = sh.slice(-MERGE_COUNT);
-  const piece = top[0];
-  if (!top.split('').every((c) => c === piece)) return;
+  const piece = clean(top[0]);
+  // Ржавая деталь сливается наравне с чистыми.
+  if (!top.split('').every((c) => clean(c) === piece)) return;
   const result = nextRank(piece);
-  if (!result) return; // звёзды не сливаются
-  shelves[shelf] = sh.slice(0, -MERGE_COUNT) + result;
+  if (!result) return; // колёса не сливаются
+  const rest = sh.slice(0, -MERGE_COUNT);
+  // Слияние сбивает ржавчину со всех деталей этой полки (при вместимости 4 сливается вся полка — на будущее,
+  // если появятся полки длиннее).
+  const rusty = [...rest].map((c, i) => (isRusty(c) ? i : -1)).filter((i) => i >= 0);
+  if (rusty.length) fx.rustOff = { shelf, indices: rusty };
+  shelves[shelf] = clean(rest) + result;
   fx.merge = { shelf, piece, result };
   const oi = orderPieces.findIndex((p, i) => p === result && need[i] > 0);
   if (oi >= 0) {
@@ -117,7 +128,7 @@ function settle(shelves: string[], need: number[], orderPieces: string[], shelf:
 export function apply(s: State, a: Action): { state: State; fx: Effects } | null {
   const shelves = s.shelves.slice();
   const need = s.need.slice();
-  const fx: Effects = { moved: [], merge: null, delivered: null };
+  const fx: Effects = { moved: [], merge: null, delivered: null, rustOff: null };
   if (a.kind === 'move') {
     const n = moveCount(s, a.from, a.to);
     if (n === 0) return null;
@@ -135,7 +146,7 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
   const n = magnetCount(s, a.shelf);
   if (n === 0) return null;
   const dst = shelves[a.shelf];
-  const piece = dst[dst.length - 1];
+  const piece = clean(dst[dst.length - 1]);
   let quota = n;
   let toIndex = dst.length;
   for (let i = 0; i < shelves.length && quota > 0; i++) {

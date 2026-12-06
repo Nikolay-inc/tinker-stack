@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseLevel } from '../src/core/level';
 import { safetyReport } from '../src/core/safety';
 import { LEVELS } from '../src/levels/index';
+import { slotOf } from '../src/levels/curve';
 
 describe('безопасность начала уровня', () => {
   it('ловит ловушку: старая раскладка уровня 2 — тупик за один ход из трёх возможных', () => {
@@ -29,9 +30,9 @@ describe('безопасность начала уровня', () => {
     expect(r.trap?.deadEnd).toBe(false);
   });
 
-  it('уровни 1–5: 3 первых хода нельзя проиграть, 6–10: 2; на старте не меньше 4 ходов', () => {
-    for (const [i, level] of LEVELS.entries()) {
-      const need = i < 5 ? 3 : 2;
+  it('безопасное начало по плану (1–5: 3 хода, 6–10 и лёгкие: 2, остальные: 1); на старте не меньше 4 ходов', () => {
+    for (const level of LEVELS) {
+      const need = slotOf(level.id)!.safe;
       const r = safetyReport(level, need);
       expect(r.safeMoves, `уровень ${level.id}`).toBe(need);
       expect(r.firstMoves, `уровень ${level.id}`).toBeGreaterThanOrEqual(4);
