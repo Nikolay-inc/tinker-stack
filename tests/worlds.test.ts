@@ -29,13 +29,14 @@ describe('миры и сквозные номера уровней', () => {
     expect(isChallenge(11)).toBe(false);
   });
 
-  it('текущие 10 уровней — в гараже, номера 1–10 подряд; остальные места — «Скоро»', () => {
-    expect(WORLDS[0].levels.map((l) => l.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  it('готовые уровни — в гараже, номера подряд с 1; остальные места — «Скоро»', () => {
+    const n = LEVELS.length;
+    expect(WORLDS[0].levels.map((l) => l.id)).toEqual(Array.from({ length: n }, (_, i) => i + 1));
     expect(LEVELS.map((l) => l.id)).toEqual(LEVELS.map((_, i) => i + 1));
-    expect(levelByNum(10)?.id).toBe(10);
-    expect(levelByNum(11)).toBeNull();
-    expect(SLOTS.filter((s) => s.level).length).toBe(LEVELS.length);
-    expect(SLOTS[10].level).toBeNull();
+    expect(levelByNum(n)?.id).toBe(n);
+    expect(levelByNum(n + 1)).toBeNull();
+    expect(SLOTS.filter((s) => s.level).length).toBe(n);
+    expect(SLOTS[n].level).toBeNull();
   });
 
   it('у каждого мира есть название на всех языках', () => {

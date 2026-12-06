@@ -46,14 +46,17 @@ describe('валидатор: количества должны сходитьс
   });
 });
 
+/** Обучающие уровни 1–10. */
+const TUT = LEVELS.slice(0, 10);
+
 describe('уровни 1–10 (план обучения)', () => {
-  it('10 уровней, все проходят валидатор', () => {
-    expect(LEVELS).toHaveLength(10);
+  it('10 обучающих уровней; все уровни игры проходят валидатор', () => {
+    expect(TUT).toHaveLength(10);
     for (const l of LEVELS) expect(validateLevel(l), `уровень ${l.id}`).toEqual([]);
   });
 
   it('1–4 без лимита, 5–8 — минимум + 5–6, 9–10 — минимум + 4; пороги звёзд по формуле', () => {
-    for (const l of LEVELS) {
+    for (const l of TUT) {
       const r = solve(initialState(l), { magnet: false });
       expect(r.solvable, `уровень ${l.id}`).toBe(true);
       if (l.id <= 4) {
@@ -68,7 +71,7 @@ describe('уровни 1–10 (план обучения)', () => {
   });
 
   it('уровень 1: 3–4 полки, 2 цвета, только слияние 1→2, заказ из 1 детали, рука', () => {
-    const l = LEVELS[0];
+    const l = TUT[0];
     expect(l.shelves.length).toBeGreaterThanOrEqual(3);
     expect(l.shelves.length).toBeLessThanOrEqual(4);
     expect(colorBalance(l)).toHaveLength(2);
@@ -79,18 +82,18 @@ describe('уровни 1–10 (план обучения)', () => {
   });
 
   it('2–3: заказ из 2 позиций и третий цвет; 4: первая звезда', () => {
-    for (const l of LEVELS.slice(1, 3)) {
+    for (const l of TUT.slice(1, 3)) {
       expect(l.order).toHaveLength(2);
       expect(new Set(l.shelves.flat().map(colorOf)).size).toBe(3);
     }
-    expect(LEVELS.slice(0, 3).some((l) => l.order.some((o) => rankOf(o.piece) === 3))).toBe(false);
-    expect(LEVELS[3].order.some((o) => rankOf(o.piece) === 3)).toBe(true);
+    expect(TUT.slice(0, 3).some((l) => l.order.some((o) => rankOf(o.piece) === 3))).toBe(false);
+    expect(TUT[3].order.some((o) => rankOf(o.piece) === 3)).toBe(true);
   });
 
   it('магнит открывается на 6-м и учится рукой; 9–10 — 5 цветов и 7 полок', () => {
-    LEVELS.forEach((l) => expect(l.magnet, `уровень ${l.id}`).toBe(l.id >= 6));
-    expect(LEVELS[5].tutorial).toBe('magnet');
-    for (const l of LEVELS.slice(8)) {
+    TUT.forEach((l) => expect(l.magnet, `уровень ${l.id}`).toBe(l.id >= 6));
+    expect(TUT[5].tutorial).toBe('magnet');
+    for (const l of TUT.slice(8)) {
       expect(l.shelves).toHaveLength(7);
       expect(new Set(l.shelves.flat().map(colorOf)).size).toBe(5);
     }
@@ -98,7 +101,7 @@ describe('уровни 1–10 (план обучения)', () => {
 
   it('минимум ходов растёт плавно, без скачков больше 2', () => {
     let prev = 0;
-    for (const l of LEVELS) {
+    for (const l of TUT) {
       const min = solve(initialState(l), { magnet: false }).minMoves;
       if (prev) expect(min - prev, `уровень ${l.id}`).toBeLessThanOrEqual(2);
       prev = min;
@@ -106,7 +109,7 @@ describe('уровни 1–10 (план обучения)', () => {
   });
 
   it('облегчение «+1 полка» не ломает уровни без лимита', () => {
-    for (const l of LEVELS.filter((x) => x.moves === null)) {
+    for (const l of TUT.filter((x) => x.moves === null)) {
       expect(solve(initialState(l, { extraShelves: 1 }), { magnet: false }).solvable).toBe(true);
     }
   });

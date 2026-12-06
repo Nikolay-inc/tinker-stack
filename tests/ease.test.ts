@@ -7,14 +7,14 @@ import { misfit, missingMechanics, score } from '../src/levels/pickRules';
 import { slotOf } from '../src/levels/curve';
 
 const params: GenParams = {
-  shelves: [6, 6],
-  colors: [4, 4],
+  shelves: [7, 7],
+  colors: [5, 5],
   positions: [2, 2],
-  wheels: [1, 1],
+  wheels: [0, 1],
   empty: [1, 1],
-  free: [5, 6],
+  free: [4, 6],
   reserve: [4, 4],
-  minMoves: [9, 14],
+  minMoves: [8, 16],
   safe: 1,
   first: 4,
   magnet: true,
@@ -54,7 +54,7 @@ describe('облегчение при серии поражений (ease)', () 
     expect(steps[0].minMoves).toBeLessThan(c.metrics.minMoves);
     expect(steps[1].minMoves).toBeLessThanOrEqual(steps[0].minMoves);
     expect(checkEase({ ...level, ease: steps }, c.metrics.minMoves)).toEqual([]);
-  });
+  }, 60000);
 });
 
 describe('подбор под план (pickRules)', () => {
@@ -66,10 +66,10 @@ describe('подбор под план (pickRules)', () => {
   it('кандидат не подходит месту по полкам и позициям; скачок сложности отсекается', () => {
     const c = candidate(5);
     expect(misfit(slotOf(14)!, c, null)).toBe('полки');
-    const fake = { ...c, level: { ...c.level, shelves: [...c.level.shelves, []], order: { ...c.level.order, x: 0 } } };
+    const fake = { ...c, level: { ...c.level, shelves: [...c.level.shelves, []], order: { ...c.level.order, p3: 1 } } };
     expect(misfit(slotOf(12)!, fake, null)).not.toBeNull();
     const ok = { ...c, level: { ...c.level, moves: c.metrics.minMoves + 4 }, metrics: { ...c.metrics, safeMoves: 2 } };
-    // 6 полок, 4 цвета, 2 позиции — подходит передышке 18 (позиции 2–3, запас 4), если нет скачка.
+    // 7 полок, 5 цветов, 2 позиции — подходит передышке 18 (позиции 2–3, запас 4), если нет скачка.
     expect(misfit(slotOf(18)!, ok, c.metrics.minMoves)).toBeNull();
     expect(misfit(slotOf(18)!, ok, c.metrics.minMoves - 3)).toBe('скачок сложности');
   });

@@ -9,5 +9,7 @@ export default defineConfig(({ command, isPreview }) => ({
   },
   test: {
     include: ['tests/**/*.test.ts'],
+    // Тесты по всем уровням (решатель, безопасное начало, облегчение) с ростом числа уровней идут дольше 5 с.
+    testTimeout: 60_000,
   },
 }));

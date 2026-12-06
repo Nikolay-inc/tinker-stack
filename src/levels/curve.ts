@@ -157,7 +157,8 @@ function laterSlots(): Slot[] {
         num,
         role,
         shelves,
-        colors: [4, 5],
+        // 11–20 по плану — 5 цветов; дальше — 4–5 (передышки и знакомства бывают с 4).
+        colors: garageTwo ? [5, 5] : [4, 5],
         positions,
         rank3: true,
         reserve,
