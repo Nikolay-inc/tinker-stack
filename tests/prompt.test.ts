@@ -5,19 +5,22 @@ import { mergeSaves, toCloudPayload } from '../src/cloud/merge';
 
 const won = () => {
   const d = emptySave();
-  d.progress.stars = { 1: 3 };
+  d.progress.stars = { 1: 3, 6: 2 };
   return d;
 };
 
-describe('предложение войти после первой победы', () => {
+describe('предложение войти после победы на уровне 6', () => {
   beforeEach(() => SaveService.setBackend(memoryBackend()));
 
   it('до первой победы — не предлагаем', () => {
     expect(shouldAskForAccount(emptySave(), { signedIn: false, configured: true })).toBe(false);
   });
 
-  it('после первой победы гостю — предлагаем', () => {
+  it('после победы на уровне 6 гостю — предлагаем; после уровней 1–5 — ещё нет', () => {
     expect(shouldAskForAccount(won(), { signedIn: false, configured: true })).toBe(true);
+    const early = emptySave();
+    early.progress.stars = { 1: 3, 2: 3, 5: 1 };
+    expect(shouldAskForAccount(early, { signedIn: false, configured: true })).toBe(false);
   });
 
   it('вошедшему игроку и без настроенного сервера — нет', () => {
@@ -26,7 +29,7 @@ describe('предложение войти после первой победы
   });
 
   it('один раз: после показа больше не предлагаем, событие в логе', () => {
-    SaveService.update((d) => (d.progress.stars = { 1: 2 }));
+    SaveService.update((d) => (d.progress.stars = { 6: 2 }));
     expect(shouldAskForAccount(SaveService.load(), { signedIn: false, configured: true })).toBe(true);
     markAccountAsked();
     const d = SaveService.load();

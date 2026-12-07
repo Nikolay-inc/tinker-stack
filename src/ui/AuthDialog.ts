@@ -42,6 +42,21 @@ const CSS = `
 .ts-auth__close { position: absolute; right: 10px; top: 8px; border: 0; background: transparent; color: #d1b48c;
   font-size: 28px; line-height: 1; padding: 6px 10px; cursor: pointer; }
 .ts-auth__hint { font-size: 13px; color: #b8956b; margin-top: 6px; }
+/* Низкий экран (375×667 и ниже): окно помещается без прокрутки — меньше отступов и шрифтов. */
+@media (max-height: 700px) {
+  .ts-auth { padding-top: max(10px, env(safe-area-inset-top)); }
+  .ts-auth__card { margin-top: 0; padding: 14px 16px 12px; }
+  .ts-auth h2 { margin-bottom: 8px; font-size: 20px; }
+  .ts-auth p { margin-bottom: 8px; font-size: 14px; line-height: 1.3; }
+  .ts-auth__tabs { margin-bottom: 8px; }
+  .ts-auth__tabs button { padding: 8px 0; }
+  .ts-auth label { margin: 6px 0 4px; }
+  .ts-auth input { padding: 10px 12px; font-size: 16px; }
+  .ts-auth__btn { margin-top: 10px; padding: 11px; font-size: 17px; }
+  .ts-auth__link { margin-top: 8px; }
+  .ts-auth__msg { min-height: 0; margin-top: 6px; }
+  .ts-auth__hint { margin-top: 4px; }
+}
 `;
 
 function ensureStyle() {
@@ -203,7 +218,6 @@ export function openAuthDialog(mode: AuthMode, opts: AuthDialogOptions = {}) {
       card.append(tabs, form);
       if (m === 'login') card.append(el('button', { type: 'button', class: 'ts-auth__link', textContent: t('auth_forgot'), onclick: () => render('forgot', emailIn.value) }));
       if (opts.later) card.append(el('button', { type: 'button', class: 'ts-auth__link', textContent: t('auth_not_now'), onclick: close }));
-      setTimeout(() => (emailIn.value ? pw.input : emailIn).focus(), 50);
       return;
     }
 
@@ -226,7 +240,6 @@ export function openAuthDialog(mode: AuthMode, opts: AuthDialogOptions = {}) {
         form,
         el('button', { type: 'button', class: 'ts-auth__link', textContent: t('auth_back_login'), onclick: () => render('login', emailIn.value) }),
       );
-      setTimeout(() => emailIn.focus(), 50);
       return;
     }
 
@@ -247,7 +260,6 @@ export function openAuthDialog(mode: AuthMode, opts: AuthDialogOptions = {}) {
         });
       });
       card.append(el('h2', { textContent: m === 'recovery' ? t('auth_set_new_password') : t('auth_change_password') }), form);
-      setTimeout(() => pw.input.focus(), 50);
       return;
     }
 

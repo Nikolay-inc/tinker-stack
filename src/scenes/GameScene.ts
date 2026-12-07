@@ -1029,6 +1029,16 @@ export class GameScene extends Phaser.Scene {
   private restartLevel() {
     if (this.busy && !this.ended) return;
     sfx.tap();
+    // Кнопка «Заново» вверху: если уже сделан ход — короткое подтверждение, чтобы не потерять ходы случайно.
+    if (!this.ended && !this.overlay && this.state.moves > 0) {
+      const m = this.modal(t('restart_confirm'));
+      m.buttons([
+        new Button(this, 0, 0, { w: 300, h: 120, icon: 'restart', label: t('btn_restart'), primary: true, onClick: () => this.scene.restart({ levelIndex: this.levelIndex }) }),
+        new Button(this, 0, 0, { w: 300, h: 120, label: t('cancel'), onClick: () => this.closeOverlay() }),
+      ]);
+      m.open();
+      return;
+    }
     this.scene.restart({ levelIndex: this.levelIndex });
   }
 
@@ -1677,28 +1687,25 @@ export class GameScene extends Phaser.Scene {
         icon: last ? 'menu' : 'play',
         label: last ? t('btn_menu') : t('btn_next'),
         primary: true,
-        onClick: () => (last ? this.goMenu() : this.scene.restart({ levelIndex: this.levelIndex + 1 })),
+        onClick: () => this.leaveWin(() => (last ? this.goMenu() : this.scene.restart({ levelIndex: this.levelIndex + 1 }))),
       }),
     ]);
     m.buttons([
       new Button(this, 0, 0, { w: 250, h: 100, icon: 'restart', onClick: () => this.restartLevel() }),
-      new Button(this, 0, 0, { w: 250, h: 100, icon: 'menu', onClick: () => this.goMenu() }),
+      new Button(this, 0, 0, { w: 250, h: 100, icon: 'menu', onClick: () => this.leaveWin(() => this.goMenu()) }),
     ], 50);
     m.open();
-    // Первая победа гостя: один раз предлагаем войти или зарегистрироваться, чтобы прогресс не потерялся.
-    if (shouldAskForAccount(SaveService.load(), { signedIn: Account.user !== null, configured: Account.configured })) {
-      this.time.delayedCall(1400, () => {
-        if (!this.scene.isActive() || Account.user) return;
-        markAccountAsked();
-        openAuthDialog('register', {
-          intro: {
-            title: t('prompt_title'),
-            text: t('prompt_text'),
-          },
-          later: true,
-        });
-      });
-    }
+  }
+
+  /**
+   * Уйти из окна победы («Дальше» или «На трассу»). Гостю после уровня 6 — один раз окно «Сохрани прогресс»:
+   * уже после окна победы, не поверх него; дальше — туда, куда игрок шёл.
+   */
+  private leaveWin(go: () => void) {
+    if (!shouldAskForAccount(SaveService.load(), { signedIn: Account.user !== null, configured: Account.configured })) return go();
+    markAccountAsked();
+    this.closeOverlay();
+    openAuthDialog('register', { intro: { title: t('prompt_title'), text: t('prompt_text') }, later: true, onClose: () => this.scene.isActive() && go() });
   }
 
   /** «Почти!» — тупик или кончились ходы. Попытка ещё не проиграна: можно отменить ход или взять +5. */
