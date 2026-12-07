@@ -105,7 +105,27 @@ export interface LevelSummary {
   skipped: boolean;
 }
 
-export function summarize(log: LogEvent[], levelCount: number): LevelSummary[] {
+/**
+ * Сводка прогресса — из progress, а не из лога (лог мог очиститься, обрезаться или прийти с другого устройства без
+ * лога): пройдено (есть звёзды), звёзд всего, пропущено.
+ */
+export function progressSummary(p: Pick<Progress, 'stars' | 'skipped'>, levelCount: number): { passed: number; stars: number; maxStars: number; skipped: number } {
+  let passed = 0;
+  let stars = 0;
+  let skipped = 0;
+  for (let id = 1; id <= levelCount; id++) {
+    const s = p.stars[id] ?? 0;
+    if (s > 0) passed++;
+    else if (p.skipped[id]) skipped++;
+    stars += Math.min(3, s);
+  }
+  return { passed, stars, maxStars: levelCount * 3, skipped };
+}
+
+/**
+ * По уровням: попытки, время, подсказки — из лога; лучшие звёзды и пропуск — из progress (если передан).
+ */
+export function summarize(log: LogEvent[], levelCount: number, progress?: Pick<Progress, 'stars' | 'skipped'>): LevelSummary[] {
   const rows: LevelSummary[] = [];
   for (let id = 1; id <= levelCount; id++) {
     const ev = log.filter((e) => e.level === id);
@@ -116,14 +136,14 @@ export function summarize(log: LogEvent[], levelCount: number): LevelSummary[] {
       wins: wins.length,
       losses: ev.filter((e) => e.ev === 'lose').length,
       abandons: ev.filter((e) => e.ev === 'abandon').length,
-      bestStars: Math.max(0, ...wins.map((e) => e.stars ?? 0)),
+      bestStars: progress ? (progress.stars[id] ?? 0) : Math.max(0, ...wins.map((e) => e.stars ?? 0)),
       timeMs: ev.reduce((s, e) => s + (e.ms ?? 0), 0),
       firstWinAttempt: wins.length ? (wins[0].attempt ?? null) : null,
       hints: ev.filter((e) => e.ev === 'hint_used').length,
       magnets: ev.filter((e) => e.ev === 'magnet_used').length,
       extras: ev.filter((e) => e.ev === 'extra_moves').length,
       eased: ev.filter((e) => e.ev === 'auto_ease').length,
-      skipped: ev.some((e) => e.ev === 'level_skipped'),
+      skipped: progress ? !!progress.skipped[id] && !(progress.stars[id] > 0) : ev.some((e) => e.ev === 'level_skipped'),
     });
   }
   return rows;
@@ -182,13 +202,13 @@ export function statsText(
 ): string {
   const save = SaveService.load();
   const log = save.log;
-  const rows = summarize(log, levelCount);
-  const passed = rows.filter((r) => r.wins > 0).length;
+  const rows = summarize(log, levelCount, save.progress);
+  const sum = progressSummary(save.progress, levelCount);
   const totalMs = rows.reduce((s, r) => s + r.timeMs, 0);
   const sessions = log.filter((e) => e.ev === 'session').length;
   const lines = [
     'Tinker Stack — статистика',
-    `Пройдено уровней: ${passed} из ${levelCount}`,
+    `Пройдено уровней: ${sum.passed} из ${levelCount} · звёзд ${sum.stars} из ${sum.maxStars} · пропущено ${sum.skipped}`,
     `Время в уровнях: ${fmtTime(totalMs)}, сессий: ${sessions}`,
     `Игрок: ID ${save.profile.playerId} · подсказок ${save.profile.hintsUsed} · ${accountLabel}`,
     `Первый запуск: ${log[0]?.t ?? '—'}`,

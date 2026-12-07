@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localStorageBackend, memoryBackend, migrate, SAVE_KEY, SAVE_VERSION, SaveService, type SaveBackend } from '../src/save/SaveService';
-import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, statsText, summarize } from '../src/storage';
+import { logEvent, lossStreak, progressSummary, recordLoss, recordSkip, recordWin, startAttempt, statsText, summarize } from '../src/storage';
+import { setLocale, t } from '../src/i18n';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -93,6 +94,7 @@ describe('прогресс и лог', () => {
     logEvent({ ev: 'lose', level: 1, attempt: 1, ms: 30000, moves: 9, limit: 9, reason: 'moves', streak: 1 });
     startAttempt(1);
     logEvent({ ev: 'win', level: 1, attempt: 2, ms: 45000, moves: 7, stars: 3, undos: 1 });
+    recordWin(1, 3, 10);
     const [row] = summarize(SaveService.load().log, 10);
     expect(row).toMatchObject({ attempts: 2, wins: 1, losses: 1, hints: 1, bestStars: 3, firstWinAttempt: 2, timeMs: 75000 });
     expect(SaveService.load().profile.hintsUsed).toBe(1);
@@ -102,5 +104,22 @@ describe('прогресс и лог', () => {
     expect(txt).toContain('попытка 2');
     expect(txt).toMatch(/проигран ур1 #1 0:30 ходов 9\/9 ходы кончились серия 1/);
     expect(txt).toMatch(/пройден ур1 #2 0:45 3★ ходов 7 отмен 1/);
+  });
+
+  it('сводка — из прогресса: пустой лог и 9 пройденных уровней дают «Пройдено: 9 из N»', () => {
+    SaveService.update((d) => {
+      d.log = [];
+      for (let i = 1; i <= 9; i++) d.progress.stars[i] = i % 3 === 0 ? 2 : 3;
+      d.progress.skipped[10] = true;
+    });
+    const p = SaveService.load().progress;
+    const sum = progressSummary(p, 30);
+    expect(sum).toEqual({ passed: 9, stars: 24, maxStars: 90, skipped: 1 });
+    setLocale('ru');
+    expect(t('stats_passed', { n: sum.passed, total: 30 })).toBe('Пройдено: 9 из 30');
+    expect(statsText(30, 'test')).toContain('Пройдено уровней: 9 из 30');
+    const rows = summarize([], 30, p);
+    expect(rows[0]).toMatchObject({ bestStars: 3, attempts: 0 });
+    expect(rows[9].skipped).toBe(true);
   });
 });

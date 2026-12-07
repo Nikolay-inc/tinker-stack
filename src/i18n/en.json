@@ -163,6 +163,7 @@
   "stats_passed": "Completed: {n} of {total}",
   "stats_reset_confirm": "Tap again to erase progress and statistics",
   "stats_skipped": "skip",
+  "stats_stars": "{star} {n} of {total} · skipped: {skipped}",
   "sync_offline": "Offline — we'll save when you're back online",
   "sync_synced": "Progress saved to the cloud",
   "sync_syncing": "Saving to the cloud…",

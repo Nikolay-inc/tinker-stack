@@ -57,7 +57,7 @@ export function richText(scene: Phaser.Scene, x: number, y: number, str: string,
       const g = scene.add.graphics();
       if (part === '{star}') drawStar(g, r, 0, r * 1.05, C.star);
       else (part === '{coin}' ? drawCoin : drawBolt)(g, r, 0, r);
-      items.push({ obj: g, w: r * 2 + size * 0.08, space: false, glue: true });
+      items.push({ obj: g, w: r * 2.2 + size * 0.12, space: false, glue: true });
       continue;
     }
     for (const w of maxLines > 1 ? part.split(/( +)/).filter(Boolean) : [part]) {

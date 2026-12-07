@@ -163,6 +163,7 @@
   "stats_passed": "Пройдено: {n} из {total}",
   "stats_reset_confirm": "Нажми ещё раз, чтобы стереть прогресс и статистику",
   "stats_skipped": "проп.",
+  "stats_stars": "{star} {n} из {total} · пропущено: {skipped}",
   "sync_offline": "Нет связи — сохраним, когда появится интернет",
   "sync_synced": "Прогресс сохранён в облаке",
   "sync_syncing": "Сохраняем в облако…",

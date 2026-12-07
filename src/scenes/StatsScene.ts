@@ -4,8 +4,9 @@ import Phaser from 'phaser';
 import { LEVELS } from '../levels/index';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
-import { fmtTime, loadLog, resetAll, statsText, summarize } from '../storage';
+import { fmtTime, loadLog, loadProgress, progressSummary, resetAll, statsText, summarize } from '../storage';
 import { addBackground, Button, text } from '../ui/draw';
+import { richText } from '../ui/currency';
 import { isolateFromGame } from '../ui/domIsolation';
 import { stretchLayout } from '../ui/viewport';
 import { t } from '../i18n';
@@ -32,14 +33,17 @@ export class StatsScene extends Phaser.Scene {
     new Button(this, 90, b.top + 100, { w: 120, h: 120, icon: 'back', onClick: () => this.back() });
     text(this, W / 2, b.top + 100, t('btn_stats'), 70, C.text, true, { w: W - 360 });
 
+    // Сводка (пройдено, звёзды, пропуски) — из прогресса; лог — для попыток, времени и таблицы плейтеста.
     const log = loadLog();
-    const rows = summarize(log, LEVELS.length);
-    const passed = rows.filter((r) => r.wins > 0).length;
+    const progress = loadProgress();
+    const rows = summarize(log, LEVELS.length, progress);
+    const sum = progressSummary(progress, LEVELS.length);
     const totalMs = rows.reduce((s, r) => s + r.timeMs, 0);
     const attempts = rows.reduce((s, r) => s + r.attempts, 0);
 
-    text(this, W / 2, 250, t('stats_passed', { n: passed, total: LEVELS.length }), 56, C.text, true, { w: W - 120 });
-    text(this, W / 2, 325, t('stats_attempts', { n: attempts, time: fmtTime(totalMs) }), 40, C.textDim, false, { w: W - 120 });
+    text(this, W / 2, 230, t('stats_passed', { n: sum.passed, total: LEVELS.length }), 56, C.text, true, { w: W - 120 });
+    richText(this, W / 2, 290, t('stats_stars', { n: sum.stars, total: sum.maxStars, skipped: sum.skipped }), 36, C.text, false, W - 120);
+    text(this, W / 2, 345, t('stats_attempts', { n: attempts, time: fmtTime(totalMs) }), 40, C.textDim, false, { w: W - 120 });
 
     // Таблица на бумажном листе.
     const g = this.add.graphics();
@@ -49,20 +53,32 @@ export class StatsScene extends Phaser.Scene {
     g.fillRoundedRect(W / 2 - 470, 400, 940, 900, 24);
     const header = t('stats_header');
     const lines = rows.map((r) => {
-      const stars = r.wins ? '★'.repeat(r.bestStars) + '·'.repeat(3 - r.bestStars) : r.skipped ? t('stats_skipped') : '···';
+      const stars = r.bestStars > 0 ? '★'.repeat(r.bestStars) + '·'.repeat(3 - r.bestStars) : r.skipped ? t('stats_skipped') : '···';
       const help = r.hints + r.extras + r.eased + r.magnets;
       return `${String(r.level).padStart(2)} ${String(r.attempts).padStart(5)} ${String(r.wins).padStart(5)} ${stars.padStart(6)} ${fmtTime(r.timeMs).padStart(6)} ${String(help || '·').padStart(6)}`;
     });
-    const table = this.add
-      .text(W / 2, 440, [header, ...lines].join('\n'), {
-        fontFamily: MONO,
-        fontSize: '40px',
-        color: C.ink,
-        lineSpacing: 30,
-      })
-      .setOrigin(0.5, 0);
+    // Заголовок — над таблицей; строки прокручиваются внутри листа (уровней больше, чем помещается) пальцем и колесом.
+    const style = { fontFamily: MONO, fontSize: '40px', color: C.ink, lineSpacing: 30 };
+    const head = this.add.text(W / 2, 430, header, style).setOrigin(0.5, 0);
+    const body = this.add.text(W / 2, 500, lines.join('\n'), style).setOrigin(0.5, 0);
     // Длинный заголовок на другом языке — таблица целиком уменьшается под ширину листа.
-    if (table.width > 900) table.setScale(900 / table.width);
+    const k = Math.min(1, 900 / Math.max(head.width, body.width));
+    head.setScale(k);
+    body.setScale(k).setY(430 + head.height * k + 16);
+    const top = body.y;
+    const bottom = 1280;
+    const mask = this.make.graphics({}, false);
+    mask.fillRect(W / 2 - 470, top - 4, 940, bottom - top + 4);
+    body.setMask(mask.createGeometryMask());
+    const minY = Math.min(top, bottom - body.height * k);
+    const scrollTo = (y: number) => body.setY(Phaser.Math.Clamp(y, minY, top));
+    let drag: { y: number; from: number } | null = null;
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (p.worldY > top && p.worldY < bottom) drag = { y: p.worldY, from: body.y };
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => drag && p.isDown && scrollTo(drag.from + p.worldY - drag.y));
+    this.input.on('pointerup', () => (drag = null));
+    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => scrollTo(body.y - dy));
     text(this, W / 2, 1345, t('stats_help_note'), 30, C.textDim, false, { w: W - 120, lines: 2 });
 
     const status = text(this, W / 2, b.bottom - 340, '', 38, C.textDim, false);
