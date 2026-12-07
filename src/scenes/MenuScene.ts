@@ -93,9 +93,10 @@ export class MenuScene extends Phaser.Scene {
       hud.fillRect(v.x, v.y, v.w, headEnd - v.y);
       hud.fillGradientStyle(HUD_BG, HUD_BG, HUD_BG, HUD_BG, 1, 1, 0, 0);
       hud.fillRect(v.x, headEnd, v.w, 60);
-      const footStart = rowY - 150;
+      // Низ: сплошная подложка чуть выше «Играть» и мягкое затемнение над ней — кружки уходят под кнопку.
+      const footStart = rowY - 195;
       hud.fillGradientStyle(HUD_BG, HUD_BG, HUD_BG, HUD_BG, 0, 0, 0.96, 0.96);
-      hud.fillRect(v.x, footStart - 90, v.w, 90);
+      hud.fillRect(v.x, footStart - 170, v.w, 170);
       hud.fillStyle(HUD_BG, 0.96);
       hud.fillRect(v.x, footStart, v.w, v.y + v.h - footStart);
     };
@@ -413,8 +414,17 @@ export class MenuScene extends Phaser.Scene {
       c.add(wg);
     }
     // Под кружком: звёзды, значок пропуска или «Скоро».
+    // Подложка под подписью и звёздами — чтобы не сливались с разметкой дороги.
+    const plate = (w: number, h: number) => {
+      const pg = this.add.graphics();
+      pg.fillStyle(0x1d130c, 0.78);
+      pg.fillRoundedRect(-w / 2, r + 28 - h / 2, w, h, h / 2);
+      c.add(pg);
+    };
     if (state === 'soon') {
-      c.add(text(this, 0, r + 26, t('map_soon'), 28, '#8a6a4d', false, { w: 200 }));
+      const label = text(this, 0, r + 28, t('map_soon'), 28, '#c9a57a', false, { w: 200 });
+      plate(Math.min(220, label.width * label.scaleX + 30), 40);
+      c.add(label);
     } else if (state === 'skipped') {
       const k = this.add.graphics().setPosition(r * 0.72, -r * 0.72);
       k.fillStyle(C.bad, 1);
@@ -423,6 +433,7 @@ export class MenuScene extends Phaser.Scene {
       c.add(k);
     } else if (state !== 'locked') {
       const stars = p.stars[slot.num] ?? 0;
+      plate(140, 48);
       const sg = this.add.graphics();
       for (let k = 0; k < 3; k++) drawStar(sg, (k - 1) * 40, r + 26 + (k === 1 ? 4 : 0), k === 1 ? 20 : 17, k < stars ? C.star : C.starEmpty);
       c.add(sg);
@@ -559,16 +570,22 @@ export class MenuScene extends Phaser.Scene {
     markTip('tabs');
     const c = this.add.container(0, 0).setDepth(80);
     const dim = this.add.rectangle(W / 2, barY, W * 4, 4000, 0x120a05, 0.45).setInteractive();
-    const bubbleY = barY - TAB_BAR_HALF - 120;
-    const label = uiText(this, W / 2, bubbleY, t('tip_tabs'), { w: W - 200, lines: 2, size: TYPE.body, color: '#3a1d05' });
+    // Облачко — над кнопкой «Играть» (не закрывает её); хвостик сбоку от кнопки, пунктиром к вкладкам.
+    const label = uiText(this, W / 2, 0, t('tip_tabs'), { w: W - 200, lines: 2, size: TYPE.body, color: '#3a1d05' });
     const bw = Math.min(W - 80, label.width + 90);
     const bh = label.height + 60;
+    const playTop = barY - 150 - 68;
+    const bubbleY = playTop - 60 - bh / 2;
+    label.setY(bubbleY);
+    const tailX = W / 2 + 300;
     const g = this.add.graphics();
     g.fillStyle(0x000000, 0.3);
     g.fillRoundedRect(W / 2 - bw / 2 + 6, bubbleY - bh / 2 + 10, bw, bh, 28);
     g.fillStyle(C.paper, 1);
     g.fillRoundedRect(W / 2 - bw / 2, bubbleY - bh / 2, bw, bh, 28);
-    g.fillTriangle(W / 2 - 24, bubbleY + bh / 2 - 2, W / 2 + 24, bubbleY + bh / 2 - 2, W / 2, bubbleY + bh / 2 + 28);
+    g.fillTriangle(tailX - 24, bubbleY + bh / 2 - 2, tailX + 24, bubbleY + bh / 2 - 2, tailX, bubbleY + bh / 2 + 28);
+    g.fillStyle(C.paper, 0.9);
+    for (let y = bubbleY + bh / 2 + 44; y < barY - TAB_BAR_HALF - 10; y += 26) g.fillCircle(tailX, y, 6);
     const hand = this.add.image(0, 0, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setScale(0.75);
     c.add([dim, g, label, hand]);
     c.setAlpha(0);
