@@ -33,7 +33,7 @@ import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, 
 import { drawBolt, drawCoin } from '../ui/currency';
 import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { drawPlank, drawRack } from '../ui/garage';
-import { boardLayout, BUTTONS_Y, HUD_Y, ORDER_Y, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout } from '../ui/layout';
+import { buttonXs, levelLayout, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout, type LevelLayout } from '../ui/layout';
 import { Modal } from '../ui/Modal';
 import { dropResult, gestureOf, isDrag, shelfAt, type Box, type Pt } from '../ui/gesture';
 import { t, tk } from '../i18n';
@@ -95,6 +95,8 @@ export class GameScene extends Phaser.Scene {
   private magnetArmed = false;
 
   private layout!: BoardLayout;
+  /** Раскладка экрана уровня (levelLayout): шапка, бланк и спидометр, стеллаж, кнопки. */
+  private L!: LevelLayout;
   private pieceScale = 1;
   private pieces: Img[][] = [];
   private shelfG: Phaser.GameObjects.Graphics[] = [];
@@ -135,7 +137,7 @@ export class GameScene extends Phaser.Scene {
   private bounds: LayoutBounds = { top: 0, bottom: H };
   /** Нижний ряд кнопок — у низа безопасной зоны. */
   private get btnY() {
-    return this.bounds.bottom - (H - BUTTONS_Y);
+    return this.L.btnY;
   }
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
   private dust!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -186,7 +188,18 @@ export class GameScene extends Phaser.Scene {
     // Высокий экран: шапка — к верху безопасной зоны, кнопки — к низу; поле остаётся по центру.
     // restart: false — при смене размера посреди уровня позиция не теряется, камера просто уменьшает раскладку.
     this.bounds = stretchLayout(this, 200, { restart: false });
-    addBackground(this);
+    this.L = levelLayout(this.state.shelves.length, this.bounds);
+    // Декор стены — рядом со стеллажом, не задевая шапку, бланк и кнопки.
+    const L = this.L;
+    addBackground(this, {
+      field: () => ({ left: L.board.rackLeft, right: L.board.rackRight + L.board.pull }),
+      avoid: () => [
+        { x: -W, y: L.hudY - 70, w: W * 3, h: 140 },
+        { x: -W, y: L.band.top, w: W * 3, h: L.band.bottom - L.band.top },
+        { x: -W, y: L.btnTop, w: W * 3, h: 300 },
+      ],
+      decorTop: L.band.bottom + 60,
+    });
     this.cameras.main.fadeIn(220, 34, 21, 13);
     this.buildHud();
     this.buildOrder();
@@ -243,14 +256,14 @@ export class GameScene extends Phaser.Scene {
   // Построение экрана
 
   private buildHud() {
-    const top = this.bounds.top + HUD_Y;
+    const top = this.L.hudY;
     new Button(this, 90, top, { w: 120, h: 120, icon: 'menu', onClick: () => this.goMenu() });
     new Button(this, W - 90, top, { w: 120, h: 120, icon: 'restart', onClick: () => this.restartLevel() });
     text(this, W / 2, top - 22, t('level_title', { n: this.level.id }), 58, C.text, true, { w: W - 360 });
     text(this, W / 2, top + 36, tk(`level.${this.level.id}`), 34, C.textDim, false, { w: W - 360 });
 
     // Счётчик ходов — манометр: стрелка показывает, сколько ходов осталось, цифра — точно.
-    const c = this.add.container(900, ORDER_Y);
+    const c = this.add.container(this.L.gauge.x, this.L.gauge.y).setScale(this.L.gauge.scale);
     this.gauge = c;
     const g = this.add.graphics();
     const R = 104;
@@ -280,8 +293,9 @@ export class GameScene extends Phaser.Scene {
     this.needle.fillStyle(0x2d2a26, 1);
     this.needle.fillCircle(0, 0, 11);
     this.needle.setRotation(a0 + Math.PI / 2);
-    this.movesText = this.add.text(0, 44, '', { fontFamily: FONT, fontSize: '48px', color: '#3a1d05' }).setOrigin(0.5);
-    this.movesLabel = this.add.text(0, 80, '', { fontFamily: FONT, fontSize: '20px', color: '#6a4a2a' }).setOrigin(0.5);
+    // Число и подпись «ходов» — внутри шкалы (лицевой круг R − 16).
+    this.movesText = this.add.text(0, 30, '', { fontFamily: FONT, fontSize: '46px', color: '#3a1d05' }).setOrigin(0.5);
+    this.movesLabel = this.add.text(0, 62, '', { fontFamily: FONT, fontSize: '19px', color: '#6a4a2a' }).setOrigin(0.5);
     // Стекло с бликом.
     const glass = this.add.graphics();
     glass.fillStyle(0xffffff, 0.16);
@@ -294,9 +308,8 @@ export class GameScene extends Phaser.Scene {
     const items = this.level.order;
     const w = 640;
     const h = 260;
-    const cx = 410;
     // Заказ-наряд на планшете с зажимом.
-    const ticket = this.add.container(cx, ORDER_Y).setAngle(-1.2);
+    const ticket = this.add.container(this.L.ticket.x, this.L.ticket.y).setAngle(-1.2).setScale(this.L.ticket.scale);
     const g = this.add.graphics();
     g.fillStyle(0x000000, 0.35);
     g.fillRoundedRect(-w / 2 + 8, -h / 2 + 14, w, h, 18);
@@ -348,8 +361,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private buildBoard() {
-    const n = this.state.shelves.length;
-    this.layout = boardLayout(n);
+    this.layout = this.L.board;
     this.pieceScale = this.layout.piece / PIECE_TEX;
     this.shelfG = [];
     this.hlG = [];
@@ -408,17 +420,21 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /** Нижние кнопки — ряд по центру по их числу (2 или 3); тень на полу у каждой своя. */
   private buildButtons() {
     const y = this.btnY;
+    const xs = buttonXs(this.level.magnet ? 3 : 2);
+    const shadows = this.add.graphics();
     const caption = (x: number, s: string) => text(this, x, y + 100, s, 32, C.textDim, false);
-    this.undoBtn = new Button(this, 200, y, { w: 230, h: 150, icon: 'undo', onClick: () => this.undo() });
-    caption(200, t('btn_undo'));
-    this.hintBtn = new Button(this, 540, y, { w: 230, h: 150, icon: 'bulb', primary: true, onClick: () => this.onHint() });
-    caption(540, t('btn_hint'));
-    if (this.level.magnet) {
-      this.magnetBtn = new Button(this, 880, y, { w: 230, h: 150, icon: 'magnet', onClick: () => this.onMagnet() });
-      caption(880, t('btn_magnet'));
-    }
+    const add = (x: number, icon: 'undo' | 'bulb' | 'magnet', label: string, onClick: () => void, primary = false) => {
+      shadows.fillStyle(0x0a0806, 0.35);
+      shadows.fillEllipse(x, y + 80, 250, 46);
+      caption(x, label);
+      return new Button(this, x, y, { w: 230, h: 150, icon, primary, onClick });
+    };
+    this.undoBtn = add(xs[0], 'undo', t('btn_undo'), () => this.undo());
+    this.hintBtn = add(xs[1], 'bulb', t('btn_hint'), () => this.onHint(), true);
+    if (this.level.magnet) this.magnetBtn = add(xs[2], 'magnet', t('btn_magnet'), () => this.onMagnet());
   }
 
   // -------------------------------------------------------------------------

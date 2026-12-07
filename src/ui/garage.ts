@@ -79,9 +79,7 @@ export function drawGarage(ctx: Ctx) {
   ctx.fillStyle = shade;
   ctx.fillRect(0, top, W, floorY - top);
 
-  drawPegboard(ctx, 14, 560, 160, 600);
-  drawCalendar(ctx, 872, 560, 180, 270);
-  drawClock(ctx, 962, 980, 64);
+  // Перфопанель, календарь и часы — отдельные текстуры (decorTextures): их ставит addBackground рядом с полем.
 
   // Плинтус и бетонный пол с пятнами масла.
   ctx.fillStyle = '#1c120c';
@@ -91,38 +89,7 @@ export function drawGarage(ctx: Ctx) {
   floor.addColorStop(1, '#2a221c');
   ctx.fillStyle = floor;
   ctx.fillRect(0, floorY + 6, W, H + BG_EXTRA - floorY);
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-  ctx.lineWidth = 3;
-  for (const x of [180, 520, 860]) {
-    ctx.beginPath();
-    ctx.moveTo(x, floorY + 6);
-    ctx.lineTo(x + (x - 540) * 0.6, H + BG_EXTRA);
-    ctx.stroke();
-  }
-  for (const [x, y, rx] of [
-    [150, 1760, 90],
-    [820, 1840, 120],
-    [520, 1980, 70],
-  ]) {
-    ctx.fillStyle = 'rgba(10,8,6,0.35)';
-    ctx.beginPath();
-    ctx.ellipse(x, y, rx, rx * 0.25, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Тёплое пятно света от лампы и виньетка.
-  const lampY = LAMP.y + 260;
-  const pool = ctx.createRadialGradient(LAMP.x, lampY, 40, LAMP.x + 120, lampY + 500, 1300);
-  pool.addColorStop(0, 'rgba(255,196,120,0.30)');
-  pool.addColorStop(0.45, 'rgba(255,170,90,0.10)');
-  pool.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = pool;
-  ctx.fillRect(0, top, W, H + BG_EXTRA * 2);
-  const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.85);
-  vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.55)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, top, W, H + BG_EXTRA * 2);
+  // Пятно света от лампы и виньетка — поверх в addBackground (стена повторяется по ширине без швов).
   ctx.restore();
 }
 
@@ -132,6 +99,25 @@ function steel(ctx: Ctx, x0: number, x1: number) {
   g.addColorStop(0.45, '#e2e5e8');
   g.addColorStop(1, '#7d838a');
   return g;
+}
+
+/** Отступ рисунка декора внутри его текстуры (тень справа-снизу, гвоздик календаря сверху). */
+export const DECOR_PAD = { x: 4, y: 30 };
+
+/** Текстуры декора стены: перфопанель, календарь, часы. */
+export function decorTextures(add: (key: string, w: number, h: number, draw: (ctx: Ctx) => void) => void) {
+  add('decor-peg', 160 + 16, 600 + 46, (ctx) => drawPegboard(ctx, DECOR_PAD.x, DECOR_PAD.y, 160, 600));
+  add('decor-cal', 180 + 16, 270 + 46, (ctx) => drawCalendar(ctx, DECOR_PAD.x, DECOR_PAD.y, 180, 270));
+  add('decor-clock', 140 + 16, 140 + 46, (ctx) => drawClock(ctx, DECOR_PAD.x + 70, DECOR_PAD.y + 70, 64));
+}
+
+/** Виньетка: прозрачная середина, тёмные края (растягивается на весь экран). */
+export function drawVignette(ctx: Ctx) {
+  const g = ctx.createRadialGradient(256, 256, 256 * 0.45, 256, 256, 256 * 1.05);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 512);
 }
 
 function drawPegboard(ctx: Ctx, x: number, y: number, w: number, h: number) {

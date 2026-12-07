@@ -56,11 +56,19 @@ export function boardLayout(n: number): BoardLayout {
   return boardLayoutIn(n, BOARD_TOP, BOARD_BOTTOM);
 }
 
+export interface BoardOpts {
+  /** Самый высокий ряд и самая крупная деталь (по ширине стеллаж помещается до ~170). */
+  maxRow?: number;
+  maxPiece?: number;
+  /** Доля высоты ряда под деталь. */
+  pieceK?: number;
+}
+
 /** Стеллаж из n полок в полосе top…bottom (карточки правил рисуют мини-стеллаж той же раскладкой). */
-export function boardLayoutIn(n: number, BOARD_TOP: number, BOARD_BOTTOM: number): BoardLayout {
+export function boardLayoutIn(n: number, BOARD_TOP: number, BOARD_BOTTOM: number, opts: BoardOpts = {}): BoardLayout {
   const area = BOARD_BOTTOM - BOARD_TOP;
-  const rowH = Math.floor(Math.min(190, area / n));
-  const piece = Math.round(Math.min(rowH * 0.72, 138));
+  const rowH = Math.floor(Math.min(opts.maxRow ?? 190, area / n));
+  const piece = Math.round(Math.min(rowH * (opts.pieceK ?? 0.72), opts.maxPiece ?? 138));
   const pitch = Math.round(piece * 1.1);
   const pad = Math.round(piece * 0.2);
   const inner = CAPACITY * pitch + pad * 2;
@@ -92,4 +100,56 @@ export function slotPos(L: BoardLayout, i: number, k: number): { x: number; y: n
   const b = L.shelves[i];
   const x = b.left + L.pad + L.pitch * (k + 0.5);
   return { x, y: b.baseY - L.piece * 0.41 + (b.x - x) * SHELF_SLOPE };
+}
+
+// ---------------------------------------------------------------------------
+// Экран уровня целиком: шапка, полоса бланка и спидометра, стеллаж, нижние кнопки (этап 5А.4).
+
+/** Высота нижних кнопок и наименьший зазор между стеллажом и ними (16 css px на 375 px ≈ 46 единиц поля). */
+export const BTN_H = 150;
+export const BOARD_GAP = 46;
+
+export interface LevelLayout {
+  hudY: number;
+  /** 7–8 полок: бланк и спидометр — компактной строкой (не выше ~76 css px на 375 px), полкам — больше места. */
+  compact: boolean;
+  band: { cy: number; top: number; bottom: number };
+  ticket: { x: number; y: number; scale: number };
+  gauge: { x: number; y: number; scale: number };
+  board: BoardLayout;
+  btnY: number;
+  /** Верх нижних кнопок (подписи — под ними). */
+  btnTop: number;
+}
+
+/**
+ * Раскладка экрана уровня в границах bounds (высокий экран — шире 0…H, stretchBounds): стеллаж занимает всё между
+ * полосой бланка и кнопками — на вытянутом телефоне ряды и детали крупнее, а не пустой пол.
+ */
+export function levelLayout(n: number, bounds: { top: number; bottom: number }): LevelLayout {
+  const compact = n >= 7;
+  const top = bounds.top;
+  const bandH = compact ? 170 : ORDER_H + 10;
+  const cy = top + (compact ? 265 : ORDER_Y);
+  const band = { cy, top: cy - bandH / 2, bottom: cy + bandH / 2 };
+  const btnY = bounds.bottom - (1920 - BUTTONS_Y);
+  const btnTop = btnY - BTN_H / 2;
+  // Щит стеллажа выходит на 10 выше первого ряда и на 14 ниже последнего.
+  const board = boardLayoutIn(n, band.bottom + 30, btnTop - BOARD_GAP - 14, { maxRow: 230, maxPiece: 165, pieceK: compact ? 0.82 : 0.78 });
+  return {
+    hudY: top + HUD_Y,
+    compact,
+    band,
+    ticket: compact ? { x: 330, y: cy, scale: 0.65 } : { x: 410, y: cy, scale: 1 },
+    gauge: compact ? { x: 880, y: cy, scale: 0.8 } : { x: 900, y: cy, scale: 1 },
+    board,
+    btnY,
+    btnTop,
+  };
+}
+
+/** Центры нижних кнопок по их числу: 2 или 3 — ряд по центру экрана. */
+export function buttonXs(count: number): number[] {
+  const gap = 340;
+  return Array.from({ length: count }, (_, i) => W / 2 + (i - (count - 1) / 2) * gap);
 }

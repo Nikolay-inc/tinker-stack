@@ -7,7 +7,8 @@ import { C, FONT, FONT_BODY, H, W } from './theme';
 import { drawPiece, drawRust, PIECE_TEX } from './parts';
 import { setFitted } from './UIText';
 import { keepFitted, type ViewRect } from './viewport';
-import { BG_H, CAR_H, CAR_W, CONE_TEX, drawCar, drawCone, drawGarage, drawLamp, LAMP, LAMP_TEX } from './garage';
+import { BG_H, CAR_H, CAR_W, CONE_TEX, DECOR_PAD, decorTextures, drawCar, drawCone, drawGarage, drawLamp, drawVignette, LAMP, LAMP_TEX } from './garage';
+import { decorLayout, type Rect } from './decorLayout';
 
 export { PIECE_TEX };
 
@@ -48,6 +49,8 @@ export function createTextures(scene: Phaser.Scene) {
     ctx.fillRect(0, 0, 20, 12);
   });
   canvasTex(scene, 'bg', W, BG_H, drawGarage);
+  decorTextures((key, w, h, draw) => canvasTex(scene, key, w, h, draw));
+  canvasTex(scene, 'vignette', 512, 512, drawVignette);
   canvasTex(scene, 'lamp', LAMP_TEX.w, LAMP_TEX.h, drawLamp);
   canvasTex(scene, 'cone', CONE_TEX.w, CONE_TEX.h, drawCone);
   canvasTex(scene, 'car', CAR_W, CAR_H, (ctx) => drawCar(ctx, 0, 0, 1));
@@ -351,11 +354,34 @@ export function text(scene: Phaser.Scene, x: number, y: number, str: string, siz
  * фон нарисован с запасом сверху и снизу и растягивается на всю видимую область, без полос.
  * На растянутых сценах (stretchLayout) вызывать после stretchLayout.
  */
-export function addBackground(scene: Phaser.Scene) {
-  const bg = scene.add.image(W / 2, H / 2, 'bg').setDepth(-100);
+export interface BackgroundOpts {
+  /** Полоса поля по x: декор висит рядом с ним (по умолчанию — как на поле 1080: панель у левого края, календарь у правого). */
+  field?: () => { left: number; right: number };
+  /** Интерфейс, который декор не должен задевать (шапка, кнопки, вкладки…): пересёкся — прячется. */
+  avoid?: () => Rect[];
+  /** Где по высоте начинается декор. */
+  decorTop?: number;
+}
+
+/**
+ * Гараж за экраном: кирпичная стена с полом — повторяется по ширине (на широком экране кирпичи не растягиваются,
+ * по высоте — масштаб не меньше 1), пятно тёплого света и виньетка. Перфопанель, календарь и часы — рядом с полем,
+ * не крупнее своего размера; места мало или задевают интерфейс — сжимаются или прячутся (decorLayout).
+ */
+export function addBackground(scene: Phaser.Scene, opts: BackgroundOpts = {}) {
+  const bg = scene.add.tileSprite(W / 2, H / 2, W, BG_H, 'bg').setDepth(-100);
+  const pool = scene.add.image(LAMP.x + 100, 700, 'glow').setTint(0xffb46a).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.2).setScale(16).setDepth(-95);
+  const vignette = scene.add.image(W / 2, H / 2, 'vignette').setDepth(-66);
+  const decor = (['peg', 'cal', 'clock'] as const).map((id) => scene.add.image(0, 0, `decor-${id}`).setOrigin(0, 0).setDepth(-90));
   const cover = (v: ViewRect) => {
-    bg.setPosition(v.cx, v.cy);
-    bg.setScale(Math.max(v.w / W, v.h / BG_H, 1));
+    const sy = Math.max(v.h / BG_H, 1);
+    const w = v.w + 8;
+    bg.setPosition(v.cx, v.cy).setSize(w, BG_H * sy).setTileScale(sy, sy);
+    bg.tilePositionX = (v.cx - w / 2) / sy;
+    vignette.setPosition(v.cx, v.cy).setDisplaySize(v.w + 8, v.h + 8);
+    pool.setVisible(true);
+    const spots = decorLayout({ x: v.x, y: v.y, w: v.w, h: v.h }, opts.field?.() ?? { left: 190, right: 860 }, opts.avoid?.() ?? [], opts.decorTop);
+    spots.forEach((sp, i) => decor[i].setVisible(sp.visible).setScale(sp.scale).setPosition(sp.x - DECOR_PAD.x * sp.scale, sp.y - DECOR_PAD.y * sp.scale));
   };
   cover(keepFitted(scene, cover));
 
