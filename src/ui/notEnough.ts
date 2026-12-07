@@ -13,6 +13,7 @@ import { richText } from './currency';
 import { Modal } from './Modal';
 import { C } from './theme';
 import { TYPE } from './typo';
+import { uiText } from './UIText';
 
 export type EarnKind = 'coins' | 'bolts' | 'both';
 
@@ -24,15 +25,24 @@ export function goToLevel(scene: Phaser.Scene, num: number) {
   scene.cameras.main.once('camerafadeoutcomplete', () => scene.scene.start('Game', { levelIndex: index }));
 }
 
-/** Строка подсказки: текст со значками слева, кнопка справа. */
-function hintRow(scene: Phaser.Scene, m: Modal, label: string, onClick: () => void) {
+/**
+ * Строка подсказки: слева уровень и под ним награда значками («+10 [монета]  +4 [болт]» — число и значок
+ * не разрываются), справа кнопка.
+ */
+function hintRow(scene: Phaser.Scene, m: Modal, label: string, reward: string, onClick: () => void) {
   const row = scene.add.container(0, 0);
   const btn = new Button(scene, 0, 0, { w: 200, h: 84, icon: 'play', label: t('map_play'), primary: true, fontSize: TYPE.caption, maxW: 300, onClick });
   btn.setX(m.inner / 2 - 20 - btn.buttonWidth / 2);
   const textW = m.inner - btn.buttonWidth - 70;
-  const rt = richText(scene, 0, 0, label, TYPE.caption, C.text, true, textW, 3);
-  rt.setX(-m.inner / 2 + 30 + rt.width / 2);
-  const h = Math.max(124, rt.height + 40);
+  const title = richText(scene, 0, 0, label, TYPE.caption, C.text, true, textW, 1);
+  const money = richText(scene, 0, 0, reward, TYPE.caption, '#ffd45a', true, textW, 1);
+  const left = -m.inner / 2 + 30;
+  const gap = 8;
+  const total = title.height + gap + money.height;
+  title.setPosition(left + title.width / 2, -total / 2 + title.height / 2);
+  money.setPosition(left + money.width / 2, total / 2 - money.height / 2);
+  const rt = scene.add.container(0, 0, [title, money]);
+  const h = Math.max(124, total + 40);
   const g = scene.add.graphics();
   g.fillStyle(0x000000, 0.25);
   g.fillRoundedRect(-m.inner / 2, -h / 2, m.inner, h, 30);
@@ -51,8 +61,8 @@ export function addEarnHints(scene: Phaser.Scene, m: Modal, kind: EarnKind) {
     2,
   );
   for (const s of list) {
-    const label = s.fresh ? t('hint_next_level', { n: s.num }) : t('hint_improve', { n: s.num, coins: s.coins, bolts: s.bolts });
-    hintRow(scene, m, label, () => {
+    const label = s.fresh ? t('hint_next_level', { n: s.num }) : t('hint_improve', { n: s.num });
+    hintRow(scene, m, label, t('hint_reward', { coins: s.coins, bolts: s.bolts }), () => {
       sfx.tap();
       logEvent({ ev: 'earn_hint_click', level: s.num });
       m.close(true);
@@ -71,7 +81,9 @@ export function addEarnHints(scene: Phaser.Scene, m: Modal, kind: EarnKind) {
 export function showEarnInfo(scene: Phaser.Scene) {
   sfx.tap();
   const m = new Modal(scene, { w: 920 });
-  m.title(t('earn_title'));
+  // Заголовок — в одну строку, меньше обычного.
+  const title = uiText(scene, 0, 0, t('earn_title'), { w: m.titleW, lines: 1, size: TYPE.title });
+  m.add(title, title.height);
   addEarnHints(scene, m, 'both');
   m.open();
   return m;

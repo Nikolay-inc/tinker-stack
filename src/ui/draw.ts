@@ -361,6 +361,8 @@ export interface BackgroundOpts {
   avoid?: () => Rect[];
   /** Где по высоте начинается декор. */
   decorTop?: number;
+  /** Точка подвеса лампы (по умолчанию — над экраном, LAMP). Экраны с вкладками вешают её ниже шапки. */
+  lamp?: { x: number; y: number };
 }
 
 /**
@@ -386,7 +388,7 @@ export function addBackground(scene: Phaser.Scene, opts: BackgroundOpts = {}) {
   cover(keepFitted(scene, cover));
 
   // Лампа на шнуре чуть покачивается, конус света качается вместе с ней.
-  const lamp = scene.add.container(LAMP.x, LAMP.y).setDepth(-70);
+  const lamp = scene.add.container(opts.lamp?.x ?? LAMP.x, opts.lamp?.y ?? LAMP.y).setDepth(-70);
   const cone = scene.add.image(0, LAMP_TEX.bulbY - 10, 'cone').setOrigin(0.5, 0).setBlendMode(Phaser.BlendModes.ADD);
   const glow = scene.add.image(0, LAMP_TEX.bulbY, 'glow').setTint(0xffc46b).setScale(2.4).setAlpha(0.55).setBlendMode(Phaser.BlendModes.ADD);
   lamp.add([cone, scene.add.image(0, 0, 'lamp').setOrigin(0.5, 0), glow]);
@@ -397,7 +399,7 @@ export function addBackground(scene: Phaser.Scene, opts: BackgroundOpts = {}) {
 
   // Пылинки, медленно плывущие в луче.
   const dust = scene.add.particles(0, 0, 'dot', {
-    x: { min: LAMP.x - 260, max: LAMP.x + 380 },
+    x: { min: (opts.lamp?.x ?? LAMP.x) - 260, max: (opts.lamp?.x ?? LAMP.x) + 380 },
     y: { min: 220, max: 1500 },
     lifespan: { min: 5000, max: 9000 },
     speedX: { min: -8, max: 10 },

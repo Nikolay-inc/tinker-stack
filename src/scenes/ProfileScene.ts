@@ -8,8 +8,8 @@ import { LANGS, setLocale, systemLang, t, type Lang } from '../i18n';
 import { openedRules } from '../rules';
 import { SaveService } from '../save/SaveService';
 import { openAuthDialog } from '../ui/AuthDialog';
-import { addBackground, Button, layoutRow, text } from '../ui/draw';
-import { addHeader, addTabBar, type Tab } from '../ui/meta';
+import { Button, layoutRow, text } from '../ui/draw';
+import { addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
 import { C, W } from '../ui/theme';
 import { showTour } from '../ui/tour';
 import { edgeRows, stretchLayout } from '../ui/viewport';
@@ -23,7 +23,6 @@ export class ProfileScene extends Phaser.Scene {
   create() {
     const b = stretchLayout(this);
     const { topY, rowY } = edgeRows(b);
-    addBackground(this);
     this.cameras.main.fadeIn(200, 34, 21, 13);
     const go = (k: Tab) => goTab(this, k);
     addHeader(this, topY, go);
@@ -97,6 +96,7 @@ export class ProfileScene extends Phaser.Scene {
     text(this, W / 2, rowY - 110, t('profile_id', { id: id.slice(0, 8) }), 30, C.textDim, false, { w: W - 160 });
 
     addTabBar(this, 'Profile', rowY + 40, go);
+    addTabBackground(this, topY, rowY);
     // Первый вход — рука показывает язык, статистику и «Как играть».
     showTour(this, 'tour_profile', [
       { x: W / 2, y: y0 + 500, text: t('tour_profile_lang') },

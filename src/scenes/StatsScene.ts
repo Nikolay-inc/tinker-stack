@@ -27,7 +27,8 @@ export class StatsScene extends Phaser.Scene {
     this.confirmReset = false;
     // Высокий экран: «Назад» и заголовок — к верху безопасной зоны, кнопки — к низу.
     const b = stretchLayout(this, 200);
-    addBackground(this);
+    // Лист с таблицей почти во всю ширину — декору места нет (прячется).
+    addBackground(this, { field: () => ({ left: W / 2 - 480, right: W / 2 + 480 }) });
     this.cameras.main.fadeIn(200, 34, 21, 13);
 
     new Button(this, 90, b.top + 100, { w: 120, h: 120, icon: 'back', onClick: () => this.back() });

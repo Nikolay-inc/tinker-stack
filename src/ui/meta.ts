@@ -9,7 +9,8 @@ import { balance } from '../core/economy';
 import { fmt, t } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { openAuthDialog } from './AuthDialog';
-import { Button, drawIcon, text } from './draw';
+import { addBackground, Button, drawIcon, text } from './draw';
+import type { Rect } from './decorLayout';
 import { drawBolt, drawCoin, richText } from './currency';
 import { showEarnInfo } from './notEnough';
 import { Modal } from './Modal';
@@ -138,6 +139,31 @@ function drawTabIcon(g: G, key: Tab, s: number, color: number) {
   }
 }
 
+/**
+ * Фон экрана с вкладками (этап 5А.5). Вызывать в конце create, когда интерфейс уже построен: лампа висит ниже шапки
+ * и левее заголовка (не заходит под шапку), перфопанель и календарь — по бокам от колонки интерфейса и прячутся,
+ * если задевают шапку, вкладки, кнопки или надписи (их прямоугольники берутся со сцены; extra — то, что сцена
+ * рисует графикой без размеров, например вывеска «скоро»).
+ */
+export function addTabBackground(scene: Phaser.Scene, topY: number, rowY: number, extra: Rect[] = []) {
+  const ui: Rect[] = [...extra];
+  for (const o of scene.children.list) {
+    const obj = o as Phaser.GameObjects.GameObject & { getBounds?: () => Phaser.Geom.Rectangle; depth?: number; visible?: boolean };
+    if (!obj.getBounds || (obj.depth ?? 0) < 0 || obj.visible === false) continue;
+    const r = obj.getBounds();
+    if (r.width <= 0 || r.width >= W || r.bottom < topY + 60 || r.y > rowY) continue;
+    ui.push({ x: r.x - 16, y: r.y - 16, w: r.width + 32, h: r.height + 32 });
+  }
+  const left = Math.min(W / 2 - 200, ...ui.map((r) => r.x));
+  const right = Math.max(W / 2 + 200, ...ui.map((r) => r.x + r.w));
+  addBackground(scene, {
+    lamp: { x: 200, y: topY - 100 },
+    field: () => ({ left, right }),
+    avoid: () => [{ x: -W, y: topY - 70, w: W * 3, h: 140 }, { x: -W, y: rowY + 40 - TAB_BAR_HALF - 20, w: W * 3, h: 600 }, ...ui],
+    decorTop: topY + 300,
+  });
+}
+
 /** Высота нижней панели вкладок (от её центра — по 85 вверх и вниз, плюс заливка до низа экрана). */
 export const TAB_BAR_HALF = 85;
 
@@ -172,7 +198,8 @@ export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key:
     }
     const ig = scene.add.graphics().setPosition(x, y - 18);
     drawTabIcon(ig, tab.key, 64, on ? C.primary : 0xe0c49c);
-    const label = text(scene, x, y + 44, tab.label(), 34, on ? '#ff9f43' : C.textDim, true, { w: step - 16 });
+    // Подпись сжимается по ширине вкладки (как кнопки), с зазором до соседних — на длинных языках не налезает.
+    const label = text(scene, x, y + 44, tab.label(), 34, on ? '#ff9f43' : C.textDim, true, { w: step - 34, lines: 1 });
     const zone = scene.add.zone(x, y, step, 170).setInteractive({ useHandCursor: true });
     let pressed = false;
     zone.on('pointerdown', () => (pressed = true));
@@ -223,7 +250,8 @@ export function addHeader(scene: Phaser.Scene, y: number, go: (key: Tab) => void
  * Пустая вкладка: деревянная вывеска «скоро» с крупным значком, заголовком и пояснением.
  * Высота вывески — по содержимому (длинный перевод — выше доска), всё стопкой без наложений.
  */
-export function addComingSoon(scene: Phaser.Scene, cy: number, tab: Tab, title: string, body: string) {
+/** Вывеска «скоро»; возвращает её прямоугольник вместе с верёвками (для фона: декор её не задевает). */
+export function addComingSoon(scene: Phaser.Scene, cy: number, tab: Tab, title: string, body: string): Rect {
   const w = 860;
   const pad = 70;
   const iconR = 92;
@@ -265,6 +293,7 @@ export function addComingSoon(scene: Phaser.Scene, cy: number, tab: Tab, title: 
   icon.fillCircle(0, -4, iconR - 8);
   drawTabIcon(icon, tab, 110, 0x3a1d05);
   scene.tweens.add({ targets: icon, angle: { from: -3, to: 3 }, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  return { x: W / 2 - w / 2, y: top - 90, w, h: h + 90 };
 }
 
 export { drawBolt, drawCoin, richText };

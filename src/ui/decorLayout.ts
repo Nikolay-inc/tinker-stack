@@ -56,6 +56,8 @@ export function decorLayout(view: Rect, field: { left: number; right: number }, 
   const cal = place('cal', right, top, false);
   out.push(cal);
   const calH = DECOR_SIZE.cal.h * cal.scale;
-  out.push(place('clock', { from: right.from, to: Math.min(right.to, right.from + DECOR_SIZE.cal.w * cal.scale) }, top + calH + 120 * cal.scale, false));
+  // Часы висят под календарём и без него не показываются.
+  const clock = place('clock', { from: right.from, to: Math.min(right.to, right.from + DECOR_SIZE.cal.w * cal.scale) }, top + calH + 120 * cal.scale, false);
+  out.push({ ...clock, visible: clock.visible && cal.visible });
   return out;
 }
