@@ -4,6 +4,7 @@
 
 import Phaser from 'phaser';
 import { apply, topGroup } from '../core/game';
+import { isRusty } from '../core/pieces';
 import type { Action, State } from '../core/types';
 import { HAND_TIP, pieceKey, PIECE_TEX } from './draw';
 import { drawPlank, drawRack } from './garage';
@@ -81,7 +82,7 @@ export class MiniRack {
     this.pieces.forEach((col, i) => {
       const g = topGroup(this.state.shelves[i]);
       const free = g ? g.count : 0;
-      col.forEach((img, k) => (k < col.length - free ? img.setTint(BLOCKED_TINT) : img.clearTint()));
+      col.forEach((img, k) => (k < col.length - free ? img.setTint(isRusty(this.state.shelves[i][k]) ? 0xd6c8ba : BLOCKED_TINT) : img.clearTint()));
     });
   }
 

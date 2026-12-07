@@ -33,6 +33,8 @@ import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, 
 import { drawBolt, drawCoin } from '../ui/currency';
 import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { drawPlank, drawRack } from '../ui/garage';
+import { arrowStart, placePlaque } from '../ui/plaque';
+import type { Rect } from '../ui/decorLayout';
 import { buttonXs, levelLayout, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout, type LevelLayout } from '../ui/layout';
 import { Modal } from '../ui/Modal';
 import { dropResult, gestureOf, isDrag, shelfAt, type Box, type Pt } from '../ui/gesture';
@@ -62,6 +64,20 @@ interface OrderSlot {
   check: Phaser.GameObjects.Graphics;
 }
 
+/** Новинка в очереди обучения: подсветка (before), плашка с текстом или своим содержимым у цели at, после (after). */
+interface Plaque {
+  text?: string;
+  build?: () => Phaser.GameObjects.Container;
+  at?: { x: number; y: number };
+  before?: () => void;
+  after?: () => void;
+}
+
+/** Порядок новинок на уровне: сначала главная по смыслу (механика, лимит ходов), потом остальные. */
+const INTRO_ORDER = ['rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
+/** Притушить ржавую деталь, которую нельзя взять (светлее, чем обычную закрытую). */
+const RUSTY_TINT = 0xd6c8ba;
+
 export class GameScene extends Phaser.Scene {
   private levelIndex = 0;
   private level!: Level;
@@ -73,12 +89,16 @@ export class GameScene extends Phaser.Scene {
   private starLimit: number | null = null;
   private extraUsed = false;
   private ease: 'step1' | 'step2' | 'shelf' | 'moves' | null = null;
+  /** Повтор уровня («Заново» или после поражения): без карточки цели — бланк коротко подсвечивается, играть сразу. */
+  private retry = false;
+  /** Бланк заказа (планшет с зажимом). */
+  private ticket!: Phaser.GameObjects.Container;
   /** Карточка цели: пока открыта, ходить нельзя. */
   private goalCard?: Modal;
   /** Счётчик ходов (манометр) — пульсирует, когда уровень знакомит с лимитом. */
   private gauge!: Phaser.GameObjects.Container;
   /** Плашки новинок: показываются по одной, каждая исчезает после первого касания. */
-  private plaques: { text?: string; build?: () => Phaser.GameObjects.Container; at: { x: number; y: number } }[] = [];
+  private plaques: Plaque[] = [];
   private plaqueC?: Phaser.GameObjects.Container;
   /** Первое слияние на уровне знакомства со слиянием — замедлено. */
   private slowMerge = false;
@@ -146,8 +166,9 @@ export class GameScene extends Phaser.Scene {
     super('Game');
   }
 
-  init(data: { levelIndex?: number }) {
+  init(data: { levelIndex?: number; retry?: boolean }) {
     this.levelIndex = Phaser.Math.Clamp(data.levelIndex ?? 0, 0, LEVELS.length - 1);
+    this.retry = !!data.retry;
   }
 
   create() {
@@ -310,6 +331,7 @@ export class GameScene extends Phaser.Scene {
     const h = 260;
     // Заказ-наряд на планшете с зажимом.
     const ticket = this.add.container(this.L.ticket.x, this.L.ticket.y).setAngle(-1.2).setScale(this.L.ticket.scale);
+    this.ticket = ticket;
     const g = this.add.graphics();
     g.fillStyle(0x000000, 0.35);
     g.fillRoundedRect(-w / 2 + 8, -h / 2 + 14, w, h, 18);
@@ -414,7 +436,8 @@ export class GameScene extends Phaser.Scene {
       const free = g ? g.count : 0;
       col.forEach((img, k) => {
         if (!img.active) return;
-        if (k < col.length - free) img.setTint(BLOCKED_TINT);
+        // Ржавую деталь притушиваем слабее: её цвет должен оставаться узнаваемым (замок на ней и так говорит «не взять»).
+        if (k < col.length - free) img.setTint(isRusty(this.state.shelves[i][k]) ? RUSTY_TINT : BLOCKED_TINT);
         else img.clearTint();
       });
     });
@@ -1049,13 +1072,13 @@ export class GameScene extends Phaser.Scene {
     if (!this.ended && !this.overlay && this.state.moves > 0) {
       const m = this.modal(t('restart_confirm'));
       m.buttons([
-        new Button(this, 0, 0, { w: 300, h: 120, icon: 'restart', label: t('btn_restart'), primary: true, onClick: () => this.scene.restart({ levelIndex: this.levelIndex }) }),
+        new Button(this, 0, 0, { w: 300, h: 120, icon: 'restart', label: t('btn_restart'), primary: true, onClick: () => this.scene.restart({ levelIndex: this.levelIndex, retry: true }) }),
         new Button(this, 0, 0, { w: 300, h: 120, label: t('cancel'), onClick: () => this.closeOverlay() }),
       ]);
       m.open();
       return;
     }
-    this.scene.restart({ levelIndex: this.levelIndex });
+    this.scene.restart({ levelIndex: this.levelIndex, retry: true });
   }
 
   private goMenu() {
@@ -1125,6 +1148,12 @@ export class GameScene extends Phaser.Scene {
    */
   private showGoalCard() {
     if (this.ended || this.level.tutorial === 'moves') return this.startPlay();
+    // Повтор: цель уже знакома — бланк коротко вспыхивает, и игра сразу доступна.
+    if (this.retry) {
+      const k = this.ticket.scale;
+      this.tweens.add({ targets: this.ticket, scale: k * 1.08, duration: 180, yoyo: true, repeat: 1, ease: 'Sine.easeInOut' });
+      return this.startPlay();
+    }
     const m = new Modal(this, { closable: false, w: 880 });
     m.title(t('goal_title'));
     m.text(t('goal_order'), TYPE.body, C.textDim, 2);
@@ -1195,22 +1224,18 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Новинки уровня (поле intro, src/teach.ts) — показом: новые детали и позиции бланка пульсируют, новая полка
-   * подсвечена, счётчик ходов пульсирует, плашки — по одной, каждая исчезает после первого касания.
+   * Новинки уровня (поле intro, src/teach.ts) — по очереди, начиная с главной по смыслу уровня (INTRO_ORDER:
+   * механика, лимит ходов, перетаскивание, ещё полка, позиции бланка, новый цвет): у каждой своя подсветка, у главных —
+   * плашка; следующая — после касания (плашка исчезает) или через секунду, если плашки нет.
    */
   private teachIntro() {
     const intro = this.level.intro;
     if (!intro.length) return;
     const prev = LEVELS.filter((l) => l.id < this.level.id);
     const pulse = (targets: object[], k = 1.18) => targets.length && this.tweens.add({ targets, scale: `*=${k}`, duration: 260, yoyo: true, repeat: 3, ease: 'Sine.easeInOut' });
-    if (intro.includes('color')) {
-      const fresh = new Set(newColors(this.level, prev));
-      pulse(this.pieces.flatMap((col, i) => col.filter((_, k) => fresh.has(colorOf(this.state.shelves[i][k])))));
-    }
-    if (intro.includes('order') || intro.includes('positions')) pulse(this.orderSlots.map((s) => s.box), 1.25);
     if (intro.includes('merge')) this.slowMerge = true;
+    const steps: Record<string, Plaque | null> = {};
     if (intro.includes('rust')) {
-      // Ржавчина: ржавые детали пульсируют, плашка над первой, рука показывает первый ход.
       const rusty: Phaser.GameObjects.Image[] = [];
       const spots: { x: number; y: number }[] = [];
       for (let i = 0; i < this.state.shelves.length; i++)
@@ -1219,63 +1244,102 @@ export class GameScene extends Phaser.Scene {
           rusty.push(this.pieces[i][k]);
           spots.push(this.slot(i, k));
         }
-      pulse(rusty, 1.15);
-      if (spots.length) this.plaques.push({ text: t('intro_rust'), at: { x: spots[0].x, y: spots[0].y - this.layout.piece * 0.6 } });
-      this.time.delayedCall(900, () => this.autoHint());
+      if (spots.length) steps.rust = { text: t('intro_rust'), at: spots[0], before: () => pulse(rusty, 1.15), after: () => this.autoHint() };
     }
-    if (intro.includes('shelf')) {
-      const from = Math.max(0, ...prev.map((l) => l.shelves.length));
-      const L = this.layout;
-      for (let i = from; i < Math.min(this.level.shelves.length, L.shelves.length); i++) {
-        const b = L.shelves[i];
-        const g = this.add.graphics().setDepth(3);
-        g.lineStyle(8, C.primary, 1);
-        g.strokeRoundedRect(b.left - 14, b.baseY - b.rowH + 18, b.right - b.left + 28, b.rowH - 4, 18);
-        this.tweens.add({ targets: g, alpha: 0.2, duration: 420, yoyo: true, repeat: 5, onComplete: () => g.destroy() });
-      }
-      const b = L.shelves[Math.min(from, L.shelves.length - 1)];
-      this.plaques.push({ text: t('intro_shelf'), at: { x: b.x, y: b.baseY - b.rowH + 20 } });
-    }
-    if (intro.includes('limit')) {
-      pulse([this.gauge], 1.15);
-      this.plaques.push({ text: t('intro_limit', { n: this.limit ?? 0 }), at: { x: this.gauge.x - 120, y: this.gauge.y + 110 } });
-    }
+    if (intro.includes('limit')) steps.limit = { text: t('intro_limit'), at: { x: this.gauge.x - 110 * this.gauge.scale, y: this.gauge.y }, before: () => pulse([this.gauge], 1.15) };
     if (intro.includes('drag')) {
       // Рука показывает перетаскивание: тянем крайнюю группу к полке, куда её можно переложить.
       const h = hint(this.state, this.remaining());
       if (h.kind === 'action' && h.action.kind === 'move') {
-        this.showGuide(h.action, 2, true);
-        const p = this.slot(h.action.from, this.state.shelves[h.action.from].length - 1);
-        this.plaques.unshift({ text: t('intro_drag'), at: { x: p.x, y: p.y - this.layout.piece * 0.6 } });
+        const a = h.action;
+        steps.drag = { text: t('intro_drag'), at: this.slot(a.from, this.state.shelves[a.from].length - 1), before: () => this.showGuide(a, 2, true) };
       }
     }
+    if (intro.includes('shelf')) {
+      const from = Math.max(0, ...prev.map((l) => l.shelves.length));
+      const L = this.layout;
+      const fresh = L.shelves.slice(from, Math.min(this.level.shelves.length, L.shelves.length));
+      if (fresh.length) {
+        const b = fresh[0];
+        steps.shelf = {
+          text: t('intro_shelf'),
+          at: { x: b.x, y: b.baseY - b.rowH / 2 },
+          before: () =>
+            fresh.forEach((sb) => {
+              const g = this.add.graphics().setDepth(3);
+              g.lineStyle(8, C.primary, 1);
+              g.strokeRoundedRect(sb.left - 14, sb.baseY - sb.rowH + 18, sb.right - sb.left + 28, sb.rowH - 4, 18);
+              this.tweens.add({ targets: g, alpha: 0.2, duration: 420, yoyo: true, repeat: 5, onComplete: () => g.destroy() });
+            }),
+        };
+      }
+    }
+    if (intro.includes('order') || intro.includes('positions')) steps.positions = { before: () => pulse(this.orderSlots.map((sl) => sl.box), 1.25) };
+    if (intro.includes('color')) {
+      const fresh = new Set(newColors(this.level, prev));
+      steps.color = { before: () => pulse(this.pieces.flatMap((col, i) => col.filter((_, k) => fresh.has(colorOf(this.state.shelves[i][k]))))) };
+    }
+    for (const id of INTRO_ORDER) if (steps[id]) this.plaques.push(steps[id]!);
     this.nextPlaque();
   }
 
-  /** Показать следующую плашку новинки; исчезает после первого касания экрана. */
+  /** Прямоугольники деталей на стеллаже — плашки обучения их не закрывают. */
+  private pieceRects(): Rect[] {
+    const p = this.layout.piece;
+    return this.state.shelves.flatMap((sh, i) => [...sh].map((_, k) => {
+      const c = this.slot(i, k);
+      return { x: c.x - p / 2, y: c.y - p / 2, w: p, h: p };
+    }));
+  }
+
+  /**
+   * Следующая новинка из очереди: подсветка (before), затем плашка (если есть) — не поверх деталей (placePlaque:
+   * над целью, под ней, сбоку или по свободному месту), к цели — стрелка. Плашка исчезает после первого касания.
+   */
   private nextPlaque() {
     if (this.plaqueC || !this.plaques.length || this.ended) return;
     const p = this.plaques.shift()!;
+    p.before?.();
+    if (!p.text && !p.build) {
+      p.after?.();
+      this.time.delayedCall(1000, () => this.nextPlaque());
+      return;
+    }
     const c = p.build ? p.build() : this.add.container(0, 0, [text(this, 0, 0, p.text ?? '', 38, C.ink, true, { w: 560, lines: 2 })]);
     const inner = c.getBounds();
     const w = Math.max(160, inner.width + 60);
     const h = inner.height + 40;
-    const x = Phaser.Math.Clamp(p.at.x, w / 2 + 20, W - w / 2 - 20);
-    const y = p.at.y - h / 2 - 26;
+    const at = p.at ?? { x: W / 2, y: this.L.band.bottom };
+    // Не закрываем детали и спидометр (на него смотрят при знакомстве с лимитом).
+    const gr = 104 * this.gauge.scale + 8;
+    const obstacles = [...this.pieceRects(), { x: this.gauge.x - gr, y: this.gauge.y - gr, w: gr * 2, h: gr * 2 }];
+    const pos = placePlaque(at, { w, h }, obstacles, { left: 14, right: W - 14, top: this.L.hudY + 70, bottom: this.L.btnTop - 10 });
     const g = this.add.graphics();
     g.fillStyle(0x000000, 0.3);
     g.fillRoundedRect(-w / 2 + 5, -h / 2 + 8, w, h, 22);
     g.fillStyle(C.paper, 1);
     g.fillRoundedRect(-w / 2, -h / 2, w, h, 22);
-    const tx = Phaser.Math.Clamp(p.at.x - x, -w / 2 + 30, w / 2 - 30);
-    g.fillTriangle(tx - 18, h / 2 - 2, tx + 18, h / 2 - 2, tx, h / 2 + 22);
-    const box = this.add.container(x, y, [g, c]).setDepth(86).setAlpha(0);
+    // Стрелка от края плашки к цели (пунктир и наконечник).
+    const from = arrowStart(pos, { w, h }, at);
+    const dx = at.x - from.x;
+    const dy = at.y - from.y;
+    const len = Math.hypot(dx, dy);
+    if (len > 24) {
+      const ux = dx / len;
+      const uy = dy / len;
+      g.fillStyle(C.paper, 1);
+      for (let d = 8; d < len - 34; d += 22) g.fillCircle(from.x - pos.x + ux * d, from.y - pos.y + uy * d, 5);
+      const tip = { x: at.x - pos.x - ux * 14, y: at.y - pos.y - uy * 14 };
+      g.fillTriangle(tip.x, tip.y, tip.x - ux * 30 - uy * 16, tip.y - uy * 30 + ux * 16, tip.x - ux * 30 + uy * 16, tip.y - uy * 30 - ux * 16);
+    }
+    const box = this.add.container(pos.x, pos.y, [g, c]).setDepth(86).setAlpha(0);
     this.plaqueC = box;
-    this.tweens.add({ targets: box, alpha: 1, y: y - 8, duration: 240 });
+    this.tweens.add({ targets: box, alpha: 1, duration: 240 });
     this.input.once('pointerdown', () => {
       this.plaqueC = undefined;
       this.tweens.add({ targets: box, alpha: 0, duration: 160, onComplete: () => box.destroy() });
-      this.time.delayedCall(700, () => this.nextPlaque());
+      p.after?.();
+      this.time.delayedCall(600, () => this.nextPlaque());
     });
   }
 
@@ -1786,7 +1850,7 @@ export class GameScene extends Phaser.Scene {
     if (canExtra && this.level.intro.includes('limit')) m.text(t('intro_extra_moves', { n: EXTRA_MOVES }), TYPE.caption, C.textDim, 2);
     m.buttons([new Button(this, 0, 0, { w: 600, h: 120, icon: 'undo', label: t('btn_undo_move'), primary: !canExtra, onClick: () => this.undo() })]);
     m.buttons([
-      new Button(this, 0, 0, { w: 600, h: 120, icon: 'restart', label: t('btn_restart'), onClick: () => this.endAsLoss(reason, () => this.scene.restart({ levelIndex: this.levelIndex })) }),
+      new Button(this, 0, 0, { w: 600, h: 120, icon: 'restart', label: t('btn_restart'), onClick: () => this.endAsLoss(reason, () => this.scene.restart({ levelIndex: this.levelIndex, retry: true })) }),
     ]);
     if (canSkip) {
       m.buttons([

@@ -214,35 +214,67 @@ export function drawPiece(ctx: Ctx, color: string, rank: number) {
 }
 
 /**
- * Ржавчина поверх детали (этап 5.4): бурый налёт, тёмные раковины и рыжие крапинки — только по самой детали
- * (source-atop), узор повторяемый (seed), чтобы детали одного вида выглядели одинаково.
+ * Ржавчина поверх детали (этап 5.4, вид — 5А.6): основной цвет остаётся узнаваемым — рыжие пятна только по краю
+ * детали (source-atop), а в углу маленький латунный замок с рыжим налётом: «прикипела, не взять».
+ * Узор повторяемый (seed), детали одного вида выглядят одинаково.
  */
 export function drawRust(ctx: Ctx, seed: number) {
   const S = PIECE_TEX;
+  const c = S / 2;
   let a = seed * 7919 + 13;
   const rnd = () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   ctx.save();
   ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = 'rgba(110, 58, 22, 0.32)';
-  ctx.fillRect(0, 0, S, S);
-  for (let i = 0; i < 9; i++) {
-    const x = S * (0.18 + rnd() * 0.64);
-    const y = S * (0.18 + rnd() * 0.64);
-    const r = S * (0.06 + rnd() * 0.1);
+  // Пятна по кромке: кольцо 0,30…0,46 от центра.
+  for (let i = 0; i < 11; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const rr = S * (0.3 + rnd() * 0.16);
+    const x = c + Math.cos(ang) * rr;
+    const y = c + Math.sin(ang) * rr;
+    const r = S * (0.05 + rnd() * 0.06);
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(150, 72, 24, 0.9)');
-    g.addColorStop(0.7, 'rgba(120, 58, 20, 0.55)');
-    g.addColorStop(1, 'rgba(120, 58, 20, 0)');
+    g.addColorStop(0, 'rgba(176, 82, 26, 0.9)');
+    g.addColorStop(0.7, 'rgba(140, 64, 22, 0.5)');
+    g.addColorStop(1, 'rgba(140, 64, 22, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
-  for (let i = 0; i < 14; i++) {
-    ctx.fillStyle = rnd() < 0.5 ? 'rgba(60, 28, 10, 0.7)' : 'rgba(214, 120, 48, 0.8)';
+  for (let i = 0; i < 10; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const rr = S * (0.33 + rnd() * 0.12);
+    ctx.fillStyle = rnd() < 0.5 ? 'rgba(70, 30, 10, 0.75)' : 'rgba(222, 128, 52, 0.85)';
     ctx.beginPath();
-    ctx.arc(S * (0.2 + rnd() * 0.6), S * (0.2 + rnd() * 0.6), S * (0.008 + rnd() * 0.02), 0, Math.PI * 2);
+    ctx.arc(c + Math.cos(ang) * rr, c + Math.sin(ang) * rr, S * (0.01 + rnd() * 0.018), 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
+  // Значок-замок справа сверху (поверх, не только по детали).
+  const lx = S * 0.76;
+  const ly = S * 0.25;
+  const u = S * 0.085;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#3b2414';
+  ctx.lineWidth = u * 0.9;
+  ctx.beginPath();
+  ctx.arc(lx, ly - u * 0.2, u * 0.75, Math.PI, 0);
+  ctx.stroke();
+  ctx.strokeStyle = '#d7dadd';
+  ctx.lineWidth = u * 0.45;
+  ctx.beginPath();
+  ctx.arc(lx, ly - u * 0.2, u * 0.75, Math.PI, 0);
+  ctx.stroke();
+  ctx.fillStyle = '#3b2414';
+  ctx.fillRect(lx - u * 1.25, ly - u * 0.25, u * 2.5, u * 2.05);
+  ctx.fillStyle = '#c9902f';
+  ctx.fillRect(lx - u * 1.05, ly - u * 0.05, u * 2.1, u * 1.65);
+  ctx.fillStyle = 'rgba(176, 82, 26, 0.85)';
+  ctx.fillRect(lx - u * 1.05, ly + u * 1.0, u * 2.1, u * 0.6);
+  ctx.fillStyle = '#3b2414';
+  ctx.beginPath();
+  ctx.arc(lx, ly + u * 0.6, u * 0.28, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }

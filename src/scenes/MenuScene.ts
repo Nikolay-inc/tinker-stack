@@ -15,6 +15,8 @@ import { C, W } from '../ui/theme';
 import { addHeader, addTabBar, showCurrencyIntro, TAB_BAR_HALF, tabCenter, type Tab } from '../ui/meta';
 import { markTip, tipSeen, tutorialDone } from '../tutorial';
 import { uiText } from '../ui/UIText';
+import { Modal } from '../ui/Modal';
+import { richText } from '../ui/currency';
 import { TYPE } from '../ui/typo';
 import {
   carSpot,
@@ -113,7 +115,12 @@ export class MenuScene extends Phaser.Scene {
     this.worldTitle = text(this, W / 2, topY + 100, '', 44, C.textDim, true, { w: W - 200 }).setDepth(21);
     this.worldTitle.setShadow(0, 0, '#ff9f43', 18, true, true);
 
-    const playNext = () => this.play(this.current);
+    // Все готовые уровни пройдены — «Играть» не повторяет последний, а говорит, что новые уровни скоро.
+    const playNext = () => {
+      const p = loadProgress();
+      if (LEVELS.every((l) => (p.stars[l.id] ?? 0) > 0 || p.skipped[l.id])) return this.showInfo(t('soon_levels_title'), t('soon_levels_text'));
+      this.play(this.current);
+    };
     new Button(this, W / 2, rowY - 110, { w: 420, h: 136, icon: 'play', label: t('map_play'), primary: true, fontSize: 54, onClick: playNext }).setDepth(21);
     const barY = rowY + 40;
     addTabBar(this, 'Menu', barY, go);
@@ -538,6 +545,9 @@ export class MenuScene extends Phaser.Scene {
     // Тап: кружок под пальцем.
     const lx = ptr.worldX;
     const ly = ptr.worldY - this.map.y;
+    // Тап по воротам мира — что откроет следующий мир.
+    const gate = this.layout.gates.findIndex((gy) => Math.abs(ly - (gy - 120)) < 200 && Math.abs(lx - roadX(this.layout, gy)) < 260);
+    if (gate >= 0) return this.gateInfo(gate);
     const hit = this.layout.pos.findIndex((q, i) => Math.hypot(q.x - lx, q.y - ly) <= this.nodeR(i + 1) + 24);
     if (hit < 0) return;
     const slot = SLOTS[hit];
@@ -549,6 +559,31 @@ export class MenuScene extends Phaser.Scene {
       const c = this.culled.find((it) => (it.obj as Phaser.GameObjects.Container).getData?.('num') === slot.num)?.obj as Phaser.GameObjects.Container | undefined;
       if (c) this.tweens.add({ targets: c, x: c.x + 10, duration: 45, yoyo: true, repeat: 2 });
     }
+  }
+
+  /** Окно с заголовком, текстом (значки {star} и валюты) и «Понятно». */
+  private showInfo(title: string, body: string) {
+    sfx.tap();
+    const m = new Modal(this, { w: 880, depth: 90 });
+    m.title(title);
+    const rt = richText(this, 0, 0, body, TYPE.body, C.textDim, false, m.inner, 4);
+    m.add(rt, rt.height);
+    m.buttons([new Button(this, 0, 0, { w: 420, h: 120, label: t('ok'), primary: true, onClick: () => m.close() })]);
+    m.open();
+  }
+
+  /** Ворота: следующий мир откроется после последнего уровня этого (или его уровни ещё в работе). */
+  private gateInfo(k: number) {
+    const next = WORLDS[k + 1];
+    const world = tk(`world.${next.id}`);
+    const p = loadProgress();
+    if (levelByNum(next.first) && next.first <= p.unlocked) return this.showInfo(world, t('gate_open', { world }));
+    if (!levelByNum(next.first)) {
+      // Уровней следующего мира ещё нет: прошёл последний уровень этого — «скоро», иначе — после какого откроется.
+      const done = (p.stars[next.first - 1] ?? 0) > 0 || !!p.skipped[next.first - 1];
+      return this.showInfo(world, done ? t('gate_coming', { world }) : t('gate_soon', { world, n: next.first - 1 }));
+    }
+    this.showInfo(world, t('gate_locked', { world, n: next.first - 1 }));
   }
 
   private play(num: number) {
