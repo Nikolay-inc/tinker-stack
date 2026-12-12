@@ -45,6 +45,11 @@ export interface GenParams {
    */
   lock?: Range;
   lockWheels?: Range;
+  /**
+   * Очередь заказов (этап 8.3): на сколько бланков разбить заказ (1 — без очереди; не больше позиций заказа).
+   * Кандидат берётся, только если очередь мешает — с одним бланком решение короче или кратчайших решений больше.
+   */
+  forms?: Range;
   /** Режим дизайнера: готовый набор деталей и заказ (тогда colors/positions/wheels не используются). */
   pieces?: string[];
   order?: OrderItem[];
@@ -58,6 +63,7 @@ export interface CandidateLevel {
   order: Record<string, number>;
   shelves: string[][];
   locks?: number[];
+  queue?: Record<string, number>[];
 }
 
 export interface Candidate {
@@ -66,7 +72,7 @@ export interface Candidate {
   metrics: Metrics;
 }
 
-export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box' | 'lock';
+export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box' | 'lock' | 'queue';
 
 /** Перебор решателя в генераторе — чтобы подсказка на телефоне потом тоже справлялась. */
 export const GEN_MAX_STATES = 600_000;
@@ -208,7 +214,18 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     locks = layout.map(() => 0);
     for (const i of pool.slice(0, lockN)) locks[i] = value;
   }
-  const level: Level = { id: 0, name: '', shelves: layout, order: set.order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [], ...(locks ? { locks } : {}) };
+  // Очередь: позиции заказа в случайном порядке, разбитые на k непустых бланков.
+  const k = Math.min(set.order.length, p.forms ? pick(r, p.forms) : 1);
+  let order = set.order;
+  let queue: OrderItem[][] | undefined;
+  if (k > 1) {
+    const items = shuffle(r, set.order.slice());
+    const cuts = shuffle(r, Array.from({ length: items.length - 1 }, (_, i) => i + 1)).slice(0, k - 1).sort((a, b) => a - b);
+    const forms = [0, ...cuts, items.length].slice(1).map((end, i, ends) => items.slice(i ? ends[i - 1] : 0, end));
+    order = forms[0];
+    queue = forms.slice(1);
+  }
+  const level: Level = { id: 0, name: '', shelves: layout, order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [], ...(locks ? { locks } : {}), ...(queue ? { queue } : {}) };
   if (validateLevel(level).length) return 'invalid';
   const plain = solve(initialState(level), { magnet: false, maxStates: GEN_MAX_STATES });
   if (!plain.solvable) return 'unsolvable';
@@ -221,6 +238,16 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
       const a = countShortest(initialState(level), GEN_MAX_STATES);
       const b = countShortest(initialState(open), GEN_MAX_STATES);
       if (a.capped || b.capped || a.paths >= b.paths) return 'lock';
+    }
+  }
+  if (queue) {
+    // Очередь должна мешать: с одним бланком уровень решался бы быстрее или кратчайших решений было бы больше.
+    const single: Level = { ...level, order: set.order, queue: undefined };
+    const one = solve(initialState(single), { magnet: false, maxStates: GEN_MAX_STATES });
+    if (one.solvable && one.minMoves >= plain.minMoves) {
+      const a = countShortest(initialState(level), GEN_MAX_STATES);
+      const b = countShortest(initialState(single), GEN_MAX_STATES);
+      if (a.capped || b.capped || a.paths >= b.paths) return 'queue';
     }
   }
   if (rustN > 0) {
@@ -254,14 +281,14 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   }
   return {
     id: '',
-    level: { moves, stars, magnet: p.magnet, order: toJsonOrder(set.order), shelves: layout.map((s) => s.map(pieceName)), ...(locks ? { locks } : {}) },
+    level: { moves, stars, magnet: p.magnet, order: toJsonOrder(order), shelves: layout.map((s) => s.map(pieceName)), ...(locks ? { locks } : {}), ...(queue ? { queue: queue.map(toJsonOrder) } : {}) },
     metrics,
   };
 }
 
 /** Ключ раскладки: перестановки полок — одна и та же раскладка. */
 export function layoutKey(c: CandidateLevel): string {
-  return c.shelves.map((s, i) => s.join('') + (c.locks?.[i] ? `@${c.locks[i]}` : '')).sort().join('|') + '#' + JSON.stringify(c.order);
+  return c.shelves.map((s, i) => s.join('') + (c.locks?.[i] ? `@${c.locks[i]}` : '')).sort().join('|') + '#' + JSON.stringify(c.order) + (c.queue ? JSON.stringify(c.queue) : '');
 }
 
 /** Сколько колёс и шестерёнок в заказе — для отчётов. */

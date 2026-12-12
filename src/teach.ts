@@ -24,6 +24,7 @@ export const TEACHING: Record<string, string> = {
   rust: 'карточка правил «Ржавчина», ржавые детали пульсируют, плашка, рука показывает первый ход',
   box: 'карточка правил «Ящик с сюрпризом», ящики пульсируют, плашка, рука показывает ход, который открывает ящик',
   lock: 'карточка правил «Замок на полке», замок пульсирует, плашка, рука показывает первый ход',
+  queue: 'карточка правил «Очередь заказов», следующий бланк пульсирует, плашка, рука показывает первый ход',
 };
 
 /** Новинки, которые по данным не вычислить (объявляются в плане). */
@@ -52,6 +53,8 @@ export function noveltyOf(level: Level, prev: Level[]): string[] {
   if (box(level) && !prev.some(box)) out.push('box');
   const lock = (l: Level) => !!l.locks?.some((n) => n > 0);
   if (lock(level) && !prev.some(lock)) out.push('lock');
+  const queue = (l: Level) => !!l.queue?.length;
+  if (queue(level) && !prev.some(queue)) out.push('queue');
   return out;
 }
 

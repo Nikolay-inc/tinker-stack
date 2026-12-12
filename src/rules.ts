@@ -8,7 +8,7 @@ import { parseLevel } from './core/level';
 import type { Action, State } from './core/types';
 import { SaveService } from './save/SaveService';
 
-export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust' | 'box' | 'lock';
+export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust' | 'box' | 'lock' | 'queue';
 
 /** Шаг демонстрации: перенос (палец тянет группу), неудачный перенос (полка трясётся), магнит. */
 export type DemoStep = { move: [number, number] } | { fail: [number, number] } | { magnet: number };
@@ -19,6 +19,8 @@ export interface DemoPhase {
   order: Record<string, number>;
   /** Замки по полкам (этап 8.2). */
   locks?: number[];
+  /** Следующие бланки очереди (этап 8.3). */
+  queue?: Record<string, number>[];
   steps: DemoStep[];
 }
 
@@ -66,13 +68,18 @@ export const RULE_CARDS: Record<RuleId, RuleCard> = {
       },
     ],
   },
+  // Красная шестерёнка собрана раньше времени — ждёт на полке; синяя закрывает первый бланк, и красная улетает во второй (этап 8.3).
+  queue: {
+    id: 'queue',
+    phases: [{ shelves: [['r1', 'r1', 'r1'], ['b1', 'b1', 'b1'], ['r1'], ['b1']], order: { b2: 1 }, queue: [{ r2: 1 }], steps: [{ move: [2, 0] }, { move: [3, 1] }] }],
+  },
 };
 
 /** На каком уровне карточка показывается впервые. merge — только в «Как играть»: на уровне 1 учит рука, без текста. */
-export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21, box: 31, lock: 41 };
+export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21, box: 31, lock: 41, queue: 51 };
 
 /** Порядок карточек в «Как играть». */
-export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust', 'box', 'lock'];
+export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust', 'box', 'lock', 'queue'];
 
 const tipId = (id: RuleId) => `rule_${id}`;
 
@@ -103,7 +110,7 @@ export function openedRules(unlocked: number): RuleId[] {
 
 /** Состояние мини-сцены демонстрации. */
 export function demoState(ph: DemoPhase): State {
-  return initialState(parseLevel(0, { name: '', shelves: ph.shelves, order: ph.order, moves: null, magnet: ph.steps.some((s) => 'magnet' in s), locks: ph.locks }));
+  return initialState(parseLevel(0, { name: '', shelves: ph.shelves, order: ph.order, moves: null, magnet: ph.steps.some((s) => 'magnet' in s), locks: ph.locks, queue: ph.queue }));
 }
 
 export function demoAction(step: DemoStep): Action {

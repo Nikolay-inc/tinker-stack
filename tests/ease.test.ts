@@ -62,7 +62,8 @@ describe('подбор под план (pickRules)', () => {
     expect(missingMechanics(slotOf(21)!)).toEqual([]);
     expect(missingMechanics(slotOf(31)!)).toEqual([]);
     expect(missingMechanics(slotOf(41)!)).toEqual([]);
-    expect(missingMechanics(slotOf(51)!)).toEqual(['queue']);
+    expect(missingMechanics(slotOf(51)!)).toEqual([]);
+    expect(missingMechanics(slotOf(61)!)).toEqual(['grease']);
     expect(missingMechanics(slotOf(15)!)).toEqual([]);
   });
 

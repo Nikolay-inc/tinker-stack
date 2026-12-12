@@ -32,7 +32,48 @@ export function initialState(level: Level, opts: StartOptions = {}): State {
     moves: 0,
     // Без замков — пустой массив: горячий путь решателя (moveCount, stateKey) его почти не замечает.
     locks: level.locks?.some((n) => n > 0) ? shelves.map((_, i) => Math.max(0, level.locks?.[i] ?? 0)) : [],
+    forms: level.queue?.length ? [level.order, ...level.queue] : [],
+    form: 0,
   };
+}
+
+/** Есть ли у уровня очередь заказов (этап 8.3). */
+export const hasQueue = (s: State): boolean => (s.forms?.length ?? 0) > 1;
+
+/**
+ * Текущий бланк собран — открывается следующий (этап 8.3): детали, которые ждали его на полках (сверху полки),
+ * сами улетают в него. Бланк может собраться сразу — тогда открывается ещё следующий.
+ */
+function advanceForm(st: State, fx: Effects): State {
+  if (!hasQueue(st)) return st;
+  let s = st;
+  while (s.form < s.forms.length - 1 && s.need.every((n) => n === 0)) {
+    const form = s.form + 1;
+    const items = s.forms[form];
+    const need = items.map((o) => o.count);
+    const orderPieces = items.map((o) => o.piece);
+    const shelves = s.shelves.slice();
+    const pulled: NonNullable<Effects['form']>['pulled'] = fx.form?.pulled ?? [];
+    for (let i = 0; i < shelves.length; i++) {
+      if (isLocked(s, i)) continue;
+      let sh = shelves[i];
+      for (;;) {
+        const top = sh[sh.length - 1];
+        const oi = top === undefined ? -1 : orderPieces.findIndex((p, k) => p === top && need[k] > 0);
+        if (oi < 0) break;
+        need[oi]--;
+        pulled.push({ shelf: i, index: sh.length - 1, piece: top, orderIndex: oi });
+        sh = sh.slice(0, -1);
+      }
+      if (sh !== shelves[i]) {
+        shelves[i] = sh;
+        openTop(shelves, i, fx);
+      }
+    }
+    fx.form = { index: form, pulled };
+    s = { ...s, shelves, need, orderPieces, form };
+  }
+  return s;
 }
 
 /** Полка на замке (этап 8.2): с неё ничего не взять и на неё ничего не положить, пока не собраны колёса. */
@@ -219,7 +260,7 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
   const shelves = s.shelves.slice();
   const need = s.need.slice();
   let locks = s.locks ?? [];
-  const fx: Effects = { moved: [], merge: null, delivered: null, rustOff: null, spare: null, unrust: null, opened: [], locks: null };
+  const fx: Effects = { moved: [], merge: null, delivered: null, rustOff: null, spare: null, unrust: null, opened: [], locks: null, form: null };
   if (a.kind === 'key') {
     if (s.keys <= 0) return null;
     // Замок — самая верхняя помеха: ключ сначала открывает полку.
@@ -264,7 +305,7 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
     fx.spare = { dir: 'out', slot: a.slot, shelf: a.to, piece: g[0], count: n, shelfIndex: dst.length };
     locks = settle(shelves, need, s.orderPieces, a.to, fx, locks);
     openTop(shelves, a.to, fx);
-    return { state: { ...s, shelves, need, spare, locks, moves: s.moves + 1 }, fx };
+    return { state: advanceForm({ ...s, shelves, need, spare, locks, moves: s.moves + 1 }, fx), fx };
   }
   if (a.kind === 'move') {
     const n = moveCount(s, a.from, a.to);
@@ -280,7 +321,7 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
     openTop(shelves, a.from, fx);
     locks = settle(shelves, need, s.orderPieces, a.to, fx, locks);
     openTop(shelves, a.to, fx);
-    return { state: { ...s, shelves, need, locks, moves: s.moves + 1 }, fx };
+    return { state: advanceForm({ ...s, shelves, need, locks, moves: s.moves + 1 }, fx), fx };
   }
   const n = magnetCount(s, a.shelf);
   if (n === 0) return null;
@@ -301,7 +342,7 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
   shelves[a.shelf] = dst + piece.repeat(n);
   locks = settle(shelves, need, s.orderPieces, a.shelf, fx, locks);
   openTop(shelves, a.shelf, fx);
-  return { state: { ...s, shelves, need, locks, magnets: s.magnets - 1 }, fx };
+  return { state: advanceForm({ ...s, shelves, need, locks, magnets: s.magnets - 1 }, fx), fx };
 }
 
 export function isWon(s: State): boolean {
@@ -320,8 +361,13 @@ export function outOfMoves(s: State, limit: number | null): boolean {
 
 /** Сколько позиций заказа уже собрано (в штуках). */
 export function orderProgress(level: Level, s: State): { done: number; total: number } {
-  const total = level.order.reduce((a, o) => a + o.count, 0);
-  return { done: total - s.need.reduce((a, n) => a + n, 0), total };
+  // С очередью (этап 8.3) — по всем бланкам: прошлые собраны целиком, следующие — ещё нет.
+  const forms = hasQueue(s) ? s.forms : [level.order];
+  const sum = (f: { count: number }[]) => f.reduce((a, o) => a + o.count, 0);
+  const total = forms.reduce((a, f) => a + sum(f), 0);
+  const before = forms.slice(0, s.form ?? 0).reduce((a, f) => a + sum(f), 0);
+  const current = sum(forms[s.form ?? 0] ?? []);
+  return { done: before + current - s.need.reduce((a, n) => a + n, 0), total };
 }
 
 /**

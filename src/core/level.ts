@@ -17,12 +17,19 @@ export interface LevelJson {
   intro?: string[];
   /** Замки (этап 8.2): по полкам снизу вверх — сколько колёс собрать, чтобы полка открылась (0 — открыта). */
   locks?: number[];
+  /** Очередь заказов (этап 8.3): следующие бланки после order, в том же виде. */
+  queue?: Record<string, number>[];
   /** Заранее посчитанное облегчение (npm run ease): полки, лимит, минимум ходов. */
   ease?: { shelves: string[][]; moves: number | null; minMoves: number }[];
 }
 
+const parseOrder = (o: Record<string, number>): OrderItem[] => Object.entries(o).map(([p, count]) => ({ piece: parsePiece(p), count }));
+
+/** Все позиции заказа: первый бланк и вся очередь (этап 8.3). */
+export const allOrder = (level: Level): OrderItem[] => [...level.order, ...(level.queue ?? []).flat()];
+
 export function parseLevel(id: number, json: LevelJson): Level {
-  const order: OrderItem[] = Object.entries(json.order).map(([p, count]) => ({ piece: parsePiece(p), count }));
+  const order = parseOrder(json.order);
   return {
     id,
     name: json.name,
@@ -34,6 +41,7 @@ export function parseLevel(id: number, json: LevelJson): Level {
     magnet: json.magnet ?? true,
     intro: json.intro ?? [],
     ...(json.locks?.some((n) => n > 0) ? { locks: json.locks } : {}),
+    ...(json.queue?.length ? { queue: json.queue.map(parseOrder) } : {}),
     ease: json.ease?.map((e) => ({ shelves: e.shelves.map((s) => s.map(parsePiece)), moves: e.moves, minMoves: e.minMoves })),
   };
 }
@@ -52,7 +60,7 @@ export function colorBalance(level: Level): ColorBalance[] {
     const start: [number, number, number] = [0, 0, 0];
     for (const s of level.shelves) for (const p of s) if (colorOf(p) === color) start[rankOf(p) - 1]++;
     const order: [number, number] = [0, 0];
-    for (const o of level.order) if (colorOf(o.piece) === color && rankOf(o.piece) >= 2) order[rankOf(o.piece) - 2] += o.count;
+    for (const o of allOrder(level)) if (colorOf(o.piece) === color && rankOf(o.piece) >= 2) order[rankOf(o.piece) - 2] += o.count;
     if (start.some((n) => n > 0) || order.some((n) => n > 0)) out.push({ color, start, order });
   }
   return out;
@@ -76,11 +84,18 @@ export function validateLevel(level: Level): string[] {
   });
   if (!level.shelves.some((s) => s.length < CAPACITY)) err.push('нет свободного места');
   if (level.order.length === 0) err.push('пустой заказ');
-  for (const o of level.order) {
+  if (level.queue) {
+    if (level.queue.some((f) => f.length === 0)) err.push('пустой бланк в очереди');
+    if (level.queue.length + 1 > 3) err.push(`бланков ${level.queue.length + 1}, можно до 3`);
+  }
+  // Деталь, ждущая на полке свой бланк, — всегда собранная: стартовых деталей с кодом из заказа быть не должно.
+  const codes = new Set(allOrder(level).map((o) => o.piece));
+  if (level.shelves.flat().some((p) => codes.has(clean(p)))) err.push('на старте лежит деталь из заказа');
+  for (const o of allOrder(level)) {
     if (rankOf(o.piece) < 2) err.push('в заказе может быть только квадрат или звезда');
     if (o.count < 1) err.push('количество в заказе должно быть ≥ 1');
   }
-  if (new Set(level.order.map((o) => o.piece)).size !== level.order.length) err.push('позиции заказа повторяются');
+  if (codes.size !== allOrder(level).length) err.push('позиции заказа повторяются');
   for (const b of colorBalance(level)) {
     const [n1, n2, n3] = b.start;
     const [o2, o3] = b.order;

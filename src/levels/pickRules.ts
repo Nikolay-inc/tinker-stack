@@ -5,7 +5,7 @@ import { parsePiece, rankOf } from '../core/pieces';
 import { MAX_STEP, MIN_FIRST_MOVES, type Mechanic, type Slot } from './curve';
 
 /** Механики, которые уже есть в игре (остальные из плана появятся на этапах 5–10). */
-export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock'];
+export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue'];
 
 /** Чего не хватает механик места — уровень под него пока не подобрать. */
 export function missingMechanics(slot: Slot): Mechanic[] {
@@ -14,9 +14,30 @@ export function missingMechanics(slot: Slot): Mechanic[] {
 
 const inRange = (v: number, r: [number, number]) => v >= r[0] && v <= r[1];
 
+/** Сколько бланков в очереди на месте плана (этап 8.3): знакомство, лёгкие и передышка — 2, средние — 2–3, сложный и испытание — 3. */
+export function formsRange(slot: Slot): [number, number] {
+  if (!slot.needs.includes('queue') && !slot.allows.includes('queue')) return [1, 1];
+  if (slot.intro.length || slot.role === 'easy' || slot.role === 'breather') return [2, 2];
+  return slot.role === 'harder' || slot.role === 'challenge' ? [3, 3] : [2, 3];
+}
+
+/**
+ * Смешивание механик в конце мира (58–60, 88–90; разрешённые механики места — `allows`):
+ * на испытании — все разрешённые, на остальных — хотя бы одна. Иначе — что не так.
+ */
+export function mixMisfit(slot: Slot, used: Mechanic[]): string | null {
+  const extra = slot.allows.filter((m) => IMPLEMENTED.includes(m));
+  if (!extra.length) return null;
+  const present = extra.filter((m) => used.includes(m));
+  if (slot.role === 'challenge') return present.length === extra.length ? null : `испытание смешивает ${extra.join(' + ')}`;
+  return present.length ? null : `нет смешивания (${extra.join(' / ')})`;
+}
+
 /** На сколько колёс замок на месте плана (этап 8.2): знакомство, лёгкие и передышка — 1, средние — 1–2, сложный и испытание — 2. */
 export function lockRange(slot: Slot): [number, number] {
   if (!slot.needs.includes('lock') && !slot.allows.includes('lock')) return [0, 0];
+  // Замок в смешивании (58–60, 88–90) — на 1 колесо: он там не главная механика.
+  if (!slot.needs.includes('lock')) return [1, 1];
   if (slot.intro.length || slot.role === 'easy' || slot.role === 'breather') return [1, 1];
   return slot.role === 'harder' || slot.role === 'challenge' ? [2, 2] : [1, 2];
 }
@@ -37,8 +58,10 @@ export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string
   const m = c.metrics;
   const shelves = lv.shelves.length;
   const colors = new Set(lv.shelves.flat().map((p) => p[0])).size;
-  const positions = Object.keys(lv.order).length;
-  const wheel = Object.keys(lv.order).some((p) => rankOf(parsePiece(p)) === 3);
+  // С очередью (этап 8.3) — позиции всех бланков: генератор делит на бланки общий набор.
+  const codes = [lv.order, ...(lv.queue ?? [])].flatMap((o) => Object.keys(o));
+  const positions = codes.length;
+  const wheel = codes.some((p) => rankOf(parsePiece(p)) === 3);
   if (!inRange(shelves, slot.shelves)) return 'полки';
   if (!inRange(colors, slot.colors)) return 'цвета';
   if (!inRange(positions, slot.positions)) return 'позиции';
@@ -56,6 +79,12 @@ export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string
   if (slot.needs.includes('lock') && !locked.length) return 'нет замка';
   if (locked.length && !slot.needs.includes('lock') && !slot.allows.includes('lock')) return 'замок раньше времени';
   if (slot.needs.includes('lock') && !inRange(Math.max(...locked), lockRange(slot))) return 'число колёс на замке';
+  const forms = 1 + (lv.queue?.length ?? 0);
+  if (slot.needs.includes('queue') && forms < 2) return 'нет очереди';
+  if (forms > 1 && !slot.needs.includes('queue') && !slot.allows.includes('queue')) return 'очередь раньше времени';
+  if (slot.needs.includes('queue') && !inRange(forms, formsRange(slot))) return 'число бланков';
+  const used: Mechanic[] = [...(rusty ? ['rust' as const] : []), ...(boxed ? ['box' as const] : []), ...(locked.length ? ['lock' as const] : []), ...(forms > 1 ? ['queue' as const] : [])];
+  if (mixMisfit(slot, used)) return 'смешивание';
   if ((lv.moves === null) !== (slot.reserve === null)) return 'лимит';
   if (lv.moves !== null && slot.reserve && !inRange(lv.moves - m.minMoves, slot.reserve)) return 'запас';
   if (slot.intro.includes('shelf') && shelves !== slot.shelves[1]) return 'полки (знакомство)';

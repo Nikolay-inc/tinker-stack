@@ -58,6 +58,11 @@ export interface Level {
    * Облегчение раскладывает детали по тем же полкам — замки остаются на своих местах.
    */
   locks?: number[];
+  /**
+   * Очередь заказов (этап 8.3): следующие бланки после order. Собирается только текущий бланк; деталь для
+   * следующего ждёт на полке и сама улетает, когда её бланк станет текущим.
+   */
+  queue?: OrderItem[][];
   /** Что на уровне появляется впервые (src/teach.ts учит каждую новинку; verify сверяет с планом и данными). */
   intro: string[];
 }
@@ -82,6 +87,10 @@ export interface State {
   moves: number;
   /** Замки по полкам: сколько ещё колёс собрать до открытия (0 — полка открыта). */
   locks: number[];
+  /** Все бланки очереди (первый — level.order); [] — очереди нет. Общий массив, не меняется. */
+  forms: OrderItem[][];
+  /** Номер текущего бланка очереди (need и orderPieces — его позиции). */
+  form: number;
 }
 
 export type Action =
@@ -110,6 +119,11 @@ export interface Effects {
   unrust?: { shelf: number; index: number; kind?: 'rust' | 'box' | 'lock' } | null;
   /** Открылись детали из ящика (оказались сверху полки): полка и место. */
   opened?: { shelf: number; index: number }[];
+  /**
+   * Текущий бланк собран — открылся следующий (этап 8.3): его номер и детали, которые ждали на полках и улетели в него
+   * (полка, место, позиция бланка).
+   */
+  form?: { index: number; pulled: { shelf: number; index: number; piece: string; orderIndex: number }[] } | null;
   /** Собрано колесо (этап 8.2): замки на этих полках стали на одно колесо ближе, opened — какие открылись. */
   locks?: { shelves: number[]; opened: number[] } | null;
 }

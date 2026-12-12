@@ -7,7 +7,7 @@
 
 import { LEVELS, WORLDS } from '../src/levels/index';
 import { initialState, magnetTargets, starThresholds, apply, magnetCount } from '../src/core/game';
-import { validateLevel } from '../src/core/level';
+import { allOrder, validateLevel } from '../src/core/level';
 import { colorOf, isHidden, isRusty, rankOf } from '../src/core/pieces';
 import { boxFair, hasBoxes } from '../src/core/box';
 import { solve } from '../src/core/solver';
@@ -15,18 +15,19 @@ import { analyzeLevel, fmtPaths } from '../src/core/difficulty';
 import { checkEase } from '../src/core/ease';
 import { DECLARED, noveltyOf, TEACHING } from '../src/teach';
 import type { Level } from '../src/core/types';
-import { boxRange, lockRange } from '../src/levels/pickRules';
+import { boxRange, formsRange, lockRange, mixMisfit } from '../src/levels/pickRules';
 import { computedIntro, CURVE, DECLARED_INTRO, MAX_STEP, MIN_FIRST_MOVES, TARGET_TOLERANCE, type Mechanic, type Role, type Slot } from '../src/levels/curve';
 
 const onlyWorld = process.argv.includes('--world') ? process.argv[process.argv.indexOf('--world') + 1] : null;
 
 /** Механики, которые уже есть в игре. Остальные из плана появятся на этапах 5–10. */
-const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock'];
+const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue'];
 const mechanicsOf = (level: Level): Mechanic[] => [
   ...(level.magnet ? (['magnet'] as const) : []),
   ...(level.shelves.flat().some(isRusty) ? (['rust'] as const) : []),
   ...(level.shelves.flat().some(isHidden) ? (['box'] as const) : []),
   ...(level.locks?.some((n) => n > 0) ? (['lock'] as const) : []),
+  ...(level.queue?.length ? (['queue'] as const) : []),
 ];
 
 const ROLE_RU: Record<Role, string> = { tutorial: 'обучение', easy: 'лёгкий', medium: 'средний', breather: 'передышка', harder: 'сложнее', challenge: 'испытание' };
@@ -95,8 +96,9 @@ for (const level of LEVELS) {
   if (!slot) err.push('уровня нет в плане');
   else {
     const n = level.shelves.length;
-    const pos = level.order.length;
-    const hasRank3 = level.order.some((o) => rankOf(o.piece) === 3);
+    // С очередью (этап 8.3) — позиции всех бланков: генератор делит на бланки общий набор.
+    const pos = allOrder(level).length;
+    const hasRank3 = allOrder(level).some((o) => rankOf(o.piece) === 3);
     if (!inRange(n, slot.shelves)) err.push(`полок ${n}, по плану ${range(slot.shelves)}`);
     if (!inRange(colors, slot.colors)) err.push(`цветов ${colors}, по плану ${range(slot.colors)}`);
     if (!inRange(pos, slot.positions)) err.push(`позиций заказа ${pos}, по плану ${range(slot.positions)}`);
@@ -115,6 +117,8 @@ for (const level of LEVELS) {
       else if (!used.includes(x)) err.push(x === 'magnet' ? 'магнит должен быть доступен' : `нет механики ${x}`);
     }
     for (const x of used) if (!slot.needs.includes(x) && !slot.allows.includes(x)) err.push(x === 'magnet' ? 'магнит ещё не открыт' : `механика ${x} раньше времени`);
+    const mix = mixMisfit(slot, used);
+    if (mix) err.push(mix);
     // Новинка уровня знакомства должна действительно появиться (а не остаться на будущее).
     if (slot.intro.includes('shelf') && n !== slot.shelves[1]) err.push(`уровень знакомит с ${slot.shelves[1]} полками, а их ${n}`);
     if (slot.intro.includes('color') && colors !== slot.colors[1]) err.push(`уровень знакомит с ${slot.colors[1]}-м цветом, а цветов ${colors}`);
@@ -123,6 +127,9 @@ for (const level of LEVELS) {
     const boxes = level.shelves.flat().filter(isHidden).length;
     const br = boxRange(slot);
     if (slot.needs.includes('box') && !inRange(boxes, br)) err.push(`деталей в ящиках ${boxes}, по плану ${range(br)}`);
+    const fr = formsRange(slot);
+    const forms = 1 + (level.queue?.length ?? 0);
+    if (slot.needs.includes('queue') && !inRange(forms, fr)) err.push(`бланков ${forms}, по плану ${range(fr)}`);
     const lr = lockRange(slot);
     const lockMax = Math.max(0, ...(level.locks ?? []));
     if (slot.needs.includes('lock') && !inRange(lockMax, lr)) err.push(`замок на ${lockMax} кол., по плану ${range(lr)}`);

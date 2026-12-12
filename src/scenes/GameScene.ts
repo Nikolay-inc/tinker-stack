@@ -12,6 +12,7 @@ import {
   canStash,
   hasLocks,
   hasObstacle,
+  hasQueue,
   isLocked,
   initialState,
   isDeadEnd,
@@ -40,7 +41,8 @@ import { markTip, tipSeen } from '../tutorial';
 import { RULES_CLOSED } from './RulesScene';
 import { colorOf, isHidden, isObstacle, isRusty, rankOf } from '../core/pieces';
 import { hint, solvableFrom, solve, TOOL_STATES } from '../core/solver';
-import type { Action, Effects, Level, State } from '../core/types';
+import type { Action, Effects, Level, OrderItem, State } from '../core/types';
+import { allOrder } from '../core/level';
 import { isChallenge, LEVELS } from '../levels/index';
 import { grantChallenge } from '../workshopStore';
 import { showChallengeReward } from '../ui/workshopPanels';
@@ -90,7 +92,7 @@ interface Plaque {
 }
 
 /** Порядок новинок на уровне: сначала главная по смыслу (механика, лимит ходов), потом остальные. */
-const INTRO_ORDER = ['lock', 'box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
+const INTRO_ORDER = ['queue', 'lock', 'box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
 /** Притушить ржавую деталь, которую нельзя взять (светлее, чем обычную закрытую). */
 const RUSTY_TINT = 0xd6c8ba;
 
@@ -109,6 +111,10 @@ export class GameScene extends Phaser.Scene {
   private retry = false;
   /** Бланк заказа (планшет с зажимом). */
   private ticket!: Phaser.GameObjects.Container;
+  /** Превью следующего бланка очереди на заказ-наряде (этап 8.3). */
+  private nextPreview: Phaser.GameObjects.Container | null = null;
+  /** Какой бланк очереди нарисован: состояние переключается сразу, бланк — после анимации доставки. */
+  private shownForm = 0;
   /** Карточка цели: пока открыта, ходить нельзя. */
   private goalCard?: Modal;
   /** Счётчик ходов (манометр) — пульсирует, когда уровень знакомит с лимитом. */
@@ -365,11 +371,29 @@ export class GameScene extends Phaser.Scene {
     this.movesBadge = c;
   }
 
+  /** Позиции нарисованного бланка: без очереди — весь заказ уровня. */
+  private formItems(): OrderItem[] {
+    return hasQueue(this.state) ? this.state.forms[this.shownForm] : this.level.order;
+  }
+
+  /** Сколько ещё нужно по позиции нарисованного бланка (уже пройденный бланк — собран целиком). */
+  private shownNeed(i: number): number {
+    return this.shownForm < (this.state.form ?? 0) ? 0 : this.state.need[i];
+  }
+
   private buildOrder() {
-    const items = this.level.order;
+    this.shownForm = this.state.form ?? 0;
+    const items = this.formItems();
+    const queue = hasQueue(this.state);
+    const next = queue ? this.state.forms[this.state.form + 1] : undefined;
     const w = 640;
     const h = 260;
-    // Заказ-наряд на планшете с зажимом.
+    // Заказ-наряд на планшете с зажимом (очередь — бланк пересобирается на каждый следующий).
+    if (this.ticket?.active) {
+      this.tweens.killTweensOf(this.ticket);
+      this.ticket.destroy();
+    }
+    this.nextPreview = null;
     const ticket = this.add.container(this.L.ticket.x, this.L.ticket.y).setAngle(-1.2).setScale(this.L.ticket.scale);
     this.ticket = ticket;
     const g = this.add.graphics();
@@ -392,12 +416,34 @@ export class GameScene extends Phaser.Scene {
     g.fillCircle(-60, -h / 2 + 6, 6);
     g.fillCircle(60, -h / 2 + 6, 6);
     ticket.add(g);
-    ticket.add(setFitted(this.add.text(-w / 2 + 40, -h / 2 + 36, '', { fontFamily: FONT, fontSize: '28px', color: C.ink }), t('order_title'), { w: w - 260, size: 28 }));
+    const title = queue ? t('order_title_n', { n: this.state.form + 1, total: this.state.forms.length }) : t('order_title');
+    ticket.add(setFitted(this.add.text(-w / 2 + 40, -h / 2 + 36, '', { fontFamily: FONT, fontSize: '28px', color: C.ink }), title, { w: w - 260, size: 28 }));
     this.tweens.add({ targets: ticket, angle: 0.6, duration: 2600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
-    const step = Math.min(190, (w - 80) / items.length);
+    // Следующий бланк — справа за чертой, мельче и бледнее: виден, но собирается только текущий.
+    const side = next ? 210 : 0;
+    if (next) {
+      const pv = this.add.container(w / 2 - side / 2 - 14, 4);
+      const line = this.add.graphics();
+      line.lineStyle(3, 0xb89a68, 0.9);
+      for (let y = -h / 2 + 40; y < h / 2 - 30; y += 18) line.lineBetween(-side / 2 + 4, y, -side / 2 + 4, y + 9);
+      pv.add(line);
+      pv.add(setFitted(this.add.text(10, -82, '', { fontFamily: FONT, fontSize: '24px', color: '#8a6a40' }).setOrigin(0.5), t('order_next'), { w: side - 30, size: 24 }));
+      const nStep = Math.min(92, (side - 40) / next.length);
+      next.forEach((o, i) => {
+        const x = 10 + (i - (next.length - 1) / 2) * nStep;
+        pv.add(this.add.image(x, 8, pieceKey(o.piece)).setScale(74 / PIECE_TEX).setAlpha(0.7));
+        if (o.count > 1) pv.add(this.add.text(x + 30, 40, `×${o.count}`, { fontFamily: FONT, fontSize: '24px', color: '#8a6a40' }).setOrigin(0.5));
+      });
+      const more = this.state.forms.length - this.state.form - 2;
+      if (more > 0) pv.add(this.add.text(10, 72, t('order_more', { n: more }), { fontFamily: FONT, fontSize: '22px', color: '#8a6a40' }).setOrigin(0.5));
+      ticket.add(pv);
+      this.nextPreview = pv;
+    }
+
+    const step = Math.min(190, (w - 80 - side) / items.length);
     this.orderSlots = items.map((o, i) => {
-      const lx = (i - (items.length - 1) / 2) * step;
+      const lx = (i - (items.length - 1) / 2) * step - side / 2;
       const ly = 26;
       const box = this.add.container(lx, ly);
       const icon = this.add.image(0, -8, pieceKey(o.piece)).setScale(118 / PIECE_TEX);
@@ -673,9 +719,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private refreshOrder(animate: boolean, justDone?: number) {
-    this.level.order.forEach((_, i) => {
+    this.formItems().forEach((_, i) => {
       const slot = this.orderSlots[i];
-      const left = this.state.need[i];
+      const left = this.shownNeed(i);
       slot.count.setText(left > 0 ? `×${left}` : '').setVisible(left > 0);
       const wasDone = slot.check.visible;
       slot.check.setVisible(left === 0);
@@ -1107,7 +1153,9 @@ export class GameScene extends Phaser.Scene {
     if (r.fx.opened?.length) this.animateOpen(r.fx.opened);
     const merged = () => {
       if (r.fx.locks) this.animateLocks(r.fx.locks);
-      this.afterAction();
+      // Ждавшие на полках детали могут закрыть и последний бланк — тогда победа после их полёта.
+      if (r.fx.form) this.animateForm(r.fx.form, () => (isWon(this.state) ? this.win() : this.afterAction()));
+      else this.afterAction();
     };
     animate(() => {
       if (!r.fx.merge) return this.afterAction();
@@ -1331,6 +1379,42 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(620, done);
   }
 
+  /**
+   * Бланк собран — открывается следующий (этап 8.3): собранный уезжает влево, новый приезжает справа,
+   * детали, которые ждали его на полках, улетают в него.
+   */
+  private animateForm(f: NonNullable<Effects['form']>, done: () => void) {
+    const old = this.ticket;
+    const x0 = this.L.ticket.x;
+    this.tweens.killTweensOf(old);
+    sfx.form();
+    this.tweens.add({ targets: old, x: x0 - 520, angle: -10, alpha: 0, duration: 380, ease: 'Quad.easeIn', onComplete: () => old.destroy() });
+    // Детали, ждавшие на полках, — забрать из массивов картинок (места — сверху полок, по убыванию).
+    const flying = f.pulled.map((p) => {
+      const col = this.pieces[p.shelf];
+      const img = col[p.index];
+      col.splice(p.index, 1);
+      return { img, orderIndex: p.orderIndex };
+    });
+    this.time.delayedCall(300, () => {
+      this.ticket = undefined as unknown as Phaser.GameObjects.Container;
+      this.buildOrder();
+      const tk = this.ticket;
+      tk.setAlpha(0).setX(x0 + 520);
+      this.tweens.add({ targets: tk, x: x0, alpha: 1, duration: 420, ease: 'Back.easeOut' });
+      let left = flying.length;
+      const one = () => {
+        if (--left > 0) return;
+        this.refreshAccess();
+        done();
+      };
+      if (!left) return void this.time.delayedCall(440, done);
+      this.time.delayedCall(440, () =>
+        flying.forEach(({ img, orderIndex }, k) => this.time.delayedCall(k * 120, () => (img ? this.flyToOrder(img, orderIndex, one) : one()))),
+      );
+    });
+  }
+
   /** Ключ открывает замок: гаечный ключ проворачивается у замка, замок с цепью падают. */
   private animateLockKey(shelf: number, done: () => void) {
     const v = this.lockViews[shelf];
@@ -1429,11 +1513,14 @@ export class GameScene extends Phaser.Scene {
 
       if (fx.delivered) {
         // Деталь из заказа улетает в бланк; ход можно делать, пока она летит.
+        // Бланк собран и открывается следующий (этап 8.3) — смена бланка после того, как деталь долетит.
         this.time.delayedCall(330, () => {
+          const next = !!fx.form;
           this.flyToOrder(img, fx.delivered!.orderIndex, () => {
-            if (isWon(this.state)) this.win();
+            if (next) done();
+            else if (isWon(this.state)) this.win();
           });
-          if (!isWon(this.state)) done();
+          if (!next && !isWon(this.state)) done();
         });
       } else {
         const k = col.length;
@@ -1469,7 +1556,7 @@ export class GameScene extends Phaser.Scene {
       lifespan: 360,
       scale: { start: 0.9, end: 0 },
       alpha: { start: 0.9, end: 0 },
-      tint: [0xffffff, PIECE_COLORS[colorOf(this.level.order[orderIndex].piece)].hex],
+      tint: [0xffffff, PIECE_COLORS[colorOf(this.formItems()[orderIndex].piece)].hex],
       frequency: 22,
       blendMode: Phaser.BlendModes.ADD,
     });
@@ -1530,6 +1617,7 @@ export class GameScene extends Phaser.Scene {
     const changed = new Set<number>();
     this.state.shelves.forEach((s, i) => s !== prev.shelves[i] && changed.add(i));
     this.buildPieces(changed);
+    if (this.state.form !== this.shownForm) this.buildOrder();
     if (this.state.spare.join() !== prev.spare.join()) this.renderSpare();
     this.drawHighlights();
     this.refreshOrder(false);
@@ -1703,12 +1791,19 @@ export class GameScene extends Phaser.Scene {
     }
     const m = new Modal(this, { closable: false, w: 880 });
     m.title(t('goal_title'));
-    m.text(t('goal_order'), TYPE.body, C.textDim, 2);
-    const icons = this.level.order.map((o) => {
-      const c = this.add.container(0, 0);
-      c.add(this.add.image(0, 0, pieceKey(o.piece)).setScale(130 / PIECE_TEX));
-      c.add(text(this, 58, 44, `×${o.count}`, 44, C.text));
-      return { obj: c, w: 170 };
+    m.text(t(hasQueue(this.state) ? 'goal_queue' : 'goal_order'), TYPE.body, C.textDim, 2);
+    // С очередью — бланки по порядку через стрелку (детали мельче, чтобы ряд поместился).
+    const forms = hasQueue(this.state) ? this.state.forms : [this.level.order];
+    const many = forms.flat().length > 3;
+    const icons: { obj: Phaser.GameObjects.Container; w: number }[] = [];
+    forms.forEach((f, fi) => {
+      if (fi > 0) icons.push({ obj: this.add.container(0, 0, [text(this, 0, 0, '→', 52, C.textDim)]), w: 50 });
+      for (const o of f) {
+        const c = this.add.container(0, 0);
+        c.add(this.add.image(0, 0, pieceKey(o.piece)).setScale((many ? 100 : 130) / PIECE_TEX));
+        c.add(text(this, many ? 46 : 58, many ? 36 : 44, `×${o.count}`, many ? 34 : 44, C.text));
+        icons.push({ obj: c, w: many ? 130 : 170 });
+      }
     });
     m.row(icons, 160, 30);
     if (this.limit !== null) m.text(t('goal_moves', { n: this.limit }), TYPE.body, C.text, 2, true);
@@ -1849,6 +1944,17 @@ export class GameScene extends Phaser.Scene {
     const pulse = (targets: object[], k = 1.18) => targets.length && this.tweens.add({ targets, scale: `*=${k}`, duration: 260, yoyo: true, repeat: 3, ease: 'Sine.easeInOut' });
     if (intro.includes('merge')) this.slowMerge = true;
     const steps: Record<string, Plaque | null> = {};
+    if (intro.includes('queue') && this.nextPreview) {
+      // Следующий бланк пульсирует, плашка у него, потом рука показывает первый ход.
+      const pv = this.nextPreview;
+      const m = pv.getWorldTransformMatrix();
+      steps.queue = {
+        text: t('intro_queue'),
+        at: { x: m.tx, y: m.ty },
+        before: () => this.tweens.add({ targets: pv, scale: 1.15, duration: 300, yoyo: true, repeat: 3, ease: 'Sine.easeInOut' }),
+        after: () => this.autoHint(),
+      };
+    }
     if (intro.includes('lock')) {
       // Замки пульсируют, плашка у первого, потом рука показывает первый ход.
       const views = this.lockViews.filter((v): v is LockView => !!v);
@@ -2330,7 +2436,7 @@ export class GameScene extends Phaser.Scene {
     });
     sfx.win();
     // Конфетти из стружки цветов уровня и прыжок оставшихся деталей.
-    const tints = [...new Set(this.level.order.map((o) => PIECE_COLORS[colorOf(o.piece)].hex)), C.star, 0xffffff];
+    const tints = [...new Set(allOrder(this.level).map((o) => PIECE_COLORS[colorOf(o.piece)].hex)), C.star, 0xffffff];
     const confetti = this.add.particles(0, -420, 'chip', {
       x: { min: 0, max: W },
       speedY: { min: 300, max: 700 },
@@ -2500,7 +2606,7 @@ export class GameScene extends Phaser.Scene {
     // Прогресс заказа: собранное — с галочкой, остальное — полупрозрачное с числом.
     const prog = orderProgress(this.level, this.state);
     m.row(
-      this.level.order.map((o, i) => {
+      this.formItems().map((o, i) => {
         const c = this.add.container(0, 0);
         const done = this.state.need[i] === 0;
         c.add(this.add.image(0, 0, pieceKey(o.piece)).setScale(120 / PIECE_TEX).setAlpha(done ? 1 : 0.55));
