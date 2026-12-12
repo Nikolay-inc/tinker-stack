@@ -8,6 +8,10 @@
 // мастерской и заданий) минус потраченные. Поэтому переигровка добавляет только разницу, а слияние с облаком
 // не может «удвоить» болты.
 //
+// Подсказки (v6, как в Glowtrail): 3 бесплатные в день (день — местный, счётчик freeUsed за freeDay) и запас bank
+// (3 у нового игрока, покупка — 30 монет за штуку). Сначала тратятся бесплатные, потом запас. На уровнях обучения
+// (1–10) подсказка бесплатна и без лимита — это решает игра, а не экономика.
+//
 // Прокачка бустеров (v5, окно «Инструменты»): хранится только уровень каждого бустера, потраченные монеты считаются
 // из уровней (upgradesCoins) — слияние устройств берёт максимум уровня и не теряет и не удваивает монеты.
 //
@@ -33,7 +37,14 @@ export interface Economy {
   workshop: Workshop;
   /** Прокачка бустеров: уровень каждого (0 — не куплено), см. UPGRADE_VALUES. */
   upgrades: Record<UpgradeId, number>;
+  /** Подсказки: запас и сколько бесплатных потрачено в день freeDay. */
+  hints: { bank: number; freeDay: string; freeUsed: number };
 }
+
+/** Подсказки: запас у нового игрока, бесплатных в день, цена одной в монетах. */
+export const START_HINTS = 3;
+export const FREE_HINTS_PER_DAY = 3;
+export const HINT_PRICE = 30;
 
 const noUpgrades = (): Record<UpgradeId, number> => ({ magnet: 0, shelf: 0, key: 0 });
 const maxLevel = (id: UpgradeId) => UPGRADE_VALUES[id].length - 1;
@@ -47,7 +58,7 @@ export const REPLAY_COINS: readonly number[] = [6, 3, 1, 0];
 export const BOLTS_PER_STAR = 2;
 
 export function defaultEconomy(): Economy {
-  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades() };
+  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades(), hints: { bank: START_HINTS, freeDay: '', freeUsed: 0 } };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -82,6 +93,12 @@ export function normalizeEconomy(raw: unknown): Economy {
   }
   e.workshop = normalizeWorkshop(raw.workshop);
   if (isObj(raw.upgrades)) for (const id of UPGRADES) e.upgrades[id] = Math.min(maxLevel(id), num(raw.upgrades[id]));
+  if (isObj(raw.hints))
+    e.hints = {
+      bank: num(raw.hints.bank, START_HINTS),
+      freeDay: typeof raw.hints.freeDay === 'string' ? raw.hints.freeDay : '',
+      freeUsed: Math.min(FREE_HINTS_PER_DAY, num(raw.hints.freeUsed)),
+    };
   return e;
 }
 
@@ -106,7 +123,15 @@ export function mergeEconomy(local: Economy, cloud: Economy | null): Economy {
     replays: { day: replays.day, counts: { ...replays.counts } },
     workshop: mergeWorkshop(local.workshop, cloud.workshop),
     upgrades: Object.fromEntries(UPGRADES.map((id) => [id, Math.max(local.upgrades[id], cloud.upgrades[id])])) as Record<UpgradeId, number>,
+    hints: mergeHints(local.hints, cloud.hints),
   };
+}
+
+/** Подсказки двух устройств: запас — максимум, бесплатные за день — по более позднему дню (в один день — максимум). */
+function mergeHints(a: Economy['hints'], b: Economy['hints']): Economy['hints'] {
+  const later = a.freeDay >= b.freeDay ? a : b;
+  const freeUsed = a.freeDay === b.freeDay ? Math.max(a.freeUsed, b.freeUsed) : later.freeUsed;
+  return { bank: Math.max(a.bank, b.bank), freeDay: later.freeDay, freeUsed };
 }
 
 /** Сколько валюты сейчас на руках. Для болтов нужны лучшие звёзды уровней (progress.stars). */
@@ -155,6 +180,33 @@ export function buyUpgrade(e: Economy, id: UpgradeId): Economy | 'maxed' | 'notE
 /** Бустеры на попытку по прокачке (initialState их ещё сверяет с уровнем). */
 export function boostersOf(e: Economy): { magnets: number; spare: number; keys: number } {
   return { magnets: upgradeValue(e, 'magnet'), spare: upgradeValue(e, 'shelf'), keys: upgradeValue(e, 'key') };
+}
+
+// ---------------------------------------------------------------------------
+// Подсказки
+
+/** Бесплатных подсказок осталось на сегодня (today — localDay). */
+export function freeHintsLeft(e: Economy, today: string): number {
+  return e.hints.freeDay === today ? Math.max(0, FREE_HINTS_PER_DAY - e.hints.freeUsed) : FREE_HINTS_PER_DAY;
+}
+
+/** Всего подсказок можно взять сейчас: бесплатные на сегодня и запас. */
+export const hintsAvailable = (e: Economy, today: string) => freeHintsLeft(e, today) + e.hints.bank;
+
+/** Потратить подсказку: сначала бесплатную на сегодня, потом из запаса; нет ни одной — null. */
+export function useHint(e: Economy, today: string): { e: Economy; from: 'free' | 'bank' } | null {
+  if (freeHintsLeft(e, today) > 0) {
+    const used = e.hints.freeDay === today ? e.hints.freeUsed + 1 : 1;
+    return { e: { ...e, hints: { ...e.hints, freeDay: today, freeUsed: used } }, from: 'free' };
+  }
+  if (e.hints.bank > 0) return { e: { ...e, hints: { ...e.hints, bank: e.hints.bank - 1 } }, from: 'bank' };
+  return null;
+}
+
+/** Купить подсказку в запас за монеты; не хватает — null. */
+export function buyHint(e: Economy): Economy | null {
+  const paid = spend(e, 'coins', HINT_PRICE);
+  return paid && { ...paid, hints: { ...paid.hints, bank: paid.hints.bank + 1 } };
 }
 
 // ---------------------------------------------------------------------------

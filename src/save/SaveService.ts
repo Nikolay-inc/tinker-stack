@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -56,7 +56,8 @@ export type EventType =
   | 'workshop'
   | 'upgrade'
   | 'key_used'
-  | 'spare_used';
+  | 'spare_used'
+  | 'hint_bought';
 
 export interface LogEvent {
   /** Время события, ISO. */
@@ -85,6 +86,8 @@ export interface LogEvent {
   method?: 'tap' | 'drag';
   /** Мастерская (событие workshop): что сделано, с чем, ступень и цена. */
   what?: 'building' | 'road' | 'decor' | 'car' | 'tuning' | 'challenge';
+  /** Подсказка (событие hint_used): бесплатная на сегодня, из запаса или на уровне обучения (без лимита). */
+  hint?: 'free' | 'bank' | 'tutorial';
   /** Прокачка (событие upgrade) — id бустера (magnet/shelf/key), step — новый уровень, price — монеты. */
   id?: string;
   step?: number;
@@ -210,6 +213,8 @@ function normalizeLog(raw: unknown): LogEvent[] {
  * v4 — economy.workshop: мастерская (постройки, дороги, украшения, машина мечты, награды испытаний); у старого
  *      игрока — пустая. Заполняет normalizeEconomy.
  * v5 — economy.upgrades: прокачка бустеров (магнит, запасная полка, ключ); у старого игрока — нули. Заполняет
+ *      normalizeEconomy.
+ * v6 — economy.hints: подсказки (запас и бесплатные за день); у старого игрока — запас 3, как у нового. Заполняет
  *      normalizeEconomy.
  */
 export function migrate(raw: unknown): SaveData {

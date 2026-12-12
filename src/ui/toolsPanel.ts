@@ -1,15 +1,17 @@
 // Окно «Инструменты» в мастерской (этап 7.1, по образцу экрана прокачки WorkshopScene Glowtrail): карточки бустеров —
-// значок, название, что даёт сейчас и после улучшения, кружки уровней, цена в монетах и кнопка «Улучшить».
+// значок, название, что даёт сейчас и после улучшения, кружки уровней, цена в монетах и кнопка «Улучшить»; последняя
+// карточка — подсказки (этап 7.2): бесплатные на сегодня, запас и покупка одной в запас.
 // Покупка — buyTool (src/workshopStore.ts); показать бустер в игре — обучение на первом уровне, где он помогает
 // (teachBoosters / teachSpare в GameScene).
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { upgradePrice, upgradeValue } from '../core/economy';
+import { FREE_HINTS_PER_DAY, HINT_PRICE, upgradePrice, upgradeValue } from '../core/economy';
 import { UPGRADE_PRICES, UPGRADES, type UpgradeId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { buyTool, workshopNow } from '../workshopStore';
+import { buyHintNow, hintsInfo } from '../hints';
 import { richText } from './currency';
 import { Button, drawIcon, type IconName } from './draw';
 import { Modal } from './Modal';
@@ -31,22 +33,8 @@ function toolCard(scene: Phaser.Scene, w: number, id: UpgradeId, onBuy: () => vo
   const level = e.upgrades[id];
   const price = upgradePrice(e, id);
   const coins = workshopNow().coins;
-  const c = scene.add.container(0, 0);
   const h = CARD_H - 14;
-  const bg = scene.add.graphics();
-  bg.fillStyle(0x000000, 0.28);
-  bg.fillRoundedRect(-w / 2, -h / 2, w, h, 26);
-  bg.lineStyle(3, C.brass, 0.6);
-  bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 26);
-  // Значок в латунном круге.
-  const ix = -w / 2 + 82;
-  bg.fillStyle(0x3a2516, 1);
-  bg.fillCircle(ix, 0, 62);
-  bg.lineStyle(5, C.brass, 1);
-  bg.strokeCircle(ix, 0, 62);
-  const icon = scene.add.graphics().setPosition(ix, 0);
-  drawIcon(icon, ICON[id], 96, 0xfff4dc);
-  c.add([bg, icon]);
+  const c = cardBase(scene, w, h, ICON[id]);
   // Название, описание, сейчас → после улучшения.
   const tx = -w / 2 + 168;
   const right = 220;
@@ -84,8 +72,51 @@ function toolCard(scene: Phaser.Scene, w: number, id: UpgradeId, onBuy: () => vo
   return c;
 }
 
-/** Окно «Инструменты»: три бустера и (этап 7.2) подсказки. */
-export function showTools(host: WorkshopHost, justBought?: UpgradeId) {
+/** Общая подложка карточки: тёмная плашка с латунной рамкой и значок в латунном круге. */
+function cardBase(scene: Phaser.Scene, w: number, h: number, icon: IconName) {
+  const c = scene.add.container(0, 0);
+  const bg = scene.add.graphics();
+  bg.fillStyle(0x000000, 0.28);
+  bg.fillRoundedRect(-w / 2, -h / 2, w, h, 26);
+  bg.lineStyle(3, C.brass, 0.6);
+  bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 26);
+  const ix = -w / 2 + 82;
+  bg.fillStyle(0x3a2516, 1);
+  bg.fillCircle(ix, 0, 62);
+  bg.lineStyle(5, C.brass, 1);
+  bg.strokeCircle(ix, 0, 62);
+  const g = scene.add.graphics().setPosition(ix, 0);
+  drawIcon(g, icon, 96, 0xfff4dc);
+  c.add([bg, g]);
+  return c;
+}
+
+/** Карточка подсказок (этап 7.2): сколько бесплатных сегодня и в запасе, купить одну в запас. */
+function hintCard(scene: Phaser.Scene, w: number, onBuy: () => void, justBought: boolean) {
+  const h = CARD_H - 14;
+  const c = cardBase(scene, w, h, 'bulb');
+  const { free, bank } = hintsInfo();
+  const coins = workshopNow().coins;
+  const tx = -w / 2 + 168;
+  const right = 220;
+  const left = { w: w - 168 - right - 26, originX: 0, align: 'left' as const };
+  c.add([
+    uiText(scene, tx, -h / 2 + 38, t('hints_name'), { ...left, lines: 1, size: TYPE.body * 1.1, color: '#ffe8b0' }),
+    uiText(scene, tx, -2, t('hints_text', { n: FREE_HINTS_PER_DAY }), { ...left, lines: 3, size: TYPE.caption, color: C.textDim, bold: false, lineSpacing: 2 }),
+    uiText(scene, tx, h / 2 - 32, t('hints_value', { free, total: FREE_HINTS_PER_DAY, bank }), { ...left, lines: 1, size: TYPE.caption, color: '#ffd45a' }),
+  ]);
+  const rx = w / 2 - right / 2 - 8;
+  c.add(richText(scene, rx, -40, `${HINT_PRICE} {coin}`, TYPE.body, coins >= HINT_PRICE ? '#ffe8b0' : '#ff9a8a', true));
+  c.add(new Button(scene, rx, h / 2 - 50, { w: 210, h: 84, label: t('hints_buy'), primary: coins >= HINT_PRICE, fontSize: 34, onClick: onBuy }));
+  if (justBought) {
+    c.setScale(0.9);
+    scene.tweens.add({ targets: c, scale: 1, duration: 420, ease: 'Back.easeOut' });
+  }
+  return c;
+}
+
+/** Окно «Инструменты»: три бустера и подсказки. */
+export function showTools(host: WorkshopHost, justBought?: UpgradeId | 'hint') {
   const scene = host;
   const m = track(host, new Modal(scene, { w: 980 }));
   m.title(t('tools_title'));
@@ -105,6 +136,18 @@ export function showTools(host: WorkshopHost, justBought?: UpgradeId) {
     showTools(host, id);
   };
   for (const id of UPGRADES) m.add(toolCard(scene, m.inner, id, () => buy(id), id === justBought), CARD_H, 0);
+  const buyHint = () => {
+    if (!buyHintNow()) {
+      m.close(true);
+      showNotEnough(scene, 'coins', HINT_PRICE - workshopNow().coins);
+      return;
+    }
+    sfx.star(1);
+    m.close(true);
+    host.refresh();
+    showTools(host, 'hint');
+  };
+  m.add(hintCard(scene, m.inner, buyHint, justBought === 'hint'), CARD_H, 0);
   m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), onClick: () => m.close() })]);
   m.open();
   return m;

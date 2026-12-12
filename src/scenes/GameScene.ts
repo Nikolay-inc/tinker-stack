@@ -25,7 +25,10 @@ import {
   topGroup,
   unstashCount,
 } from '../core/game';
-import { boostersOf } from '../core/economy';
+import { balance, boostersOf, FREE_HINTS_PER_DAY, HINT_PRICE } from '../core/economy';
+import { buyHintNow, hintsFree, hintsLeft, spendHint } from '../hints';
+import { showNotEnough } from '../ui/notEnough';
+import { richText } from '../ui/currency';
 import { SPARE_FROM_LEVEL } from '../core/workshopData';
 import { easedLevel, easeStepFor } from '../core/ease';
 import { pendingRules, rulesOfLevel } from '../rules';
@@ -129,6 +132,8 @@ export class GameScene extends Phaser.Scene {
   /** Выбрано отложенное место запасной полки: следующий тап по полке возвращает группу. */
   private spareSel: number | null = null;
   private keyBtn?: Button;
+  /** Положение, за подсказку из которого уже заплачено: повторное нажатие без хода — бесплатно. */
+  private hintPaidAt: State | null = null;
   /** Лоток запасной полки в нижнем ряду: места (по 1 группе), их содержимое и подсветка. */
   private tray?: { x: number; y: number; w: number; h: number; cells: { x: number; y: number; w: number }[]; content: Phaser.GameObjects.Container; hl: Phaser.GameObjects.Graphics };
   /** Над лотком ли сейчас перетаскиваемая группа. */
@@ -223,6 +228,7 @@ export class GameScene extends Phaser.Scene {
     this.keyArmed = false;
     this.spareSel = null;
     this.dragTray = false;
+    this.hintPaidAt = null;
     this.overlay = undefined;
     this.toast = undefined;
     this.guide = [];
@@ -600,6 +606,11 @@ export class GameScene extends Phaser.Scene {
       this.movesText.setColor(rem <= 3 ? '#b3200f' : '#3a1d05');
     }
     this.undoBtn.setEnabled(this.history.length > 0);
+    // Подсказки после обучения считаются: число на значке, кончились — «+» (купить).
+    if (!hintsFree(this.level.id)) {
+      const n = hintsLeft();
+      this.hintBtn.setBadge(n > 0 ? String(n) : '+');
+    }
     if (this.magnetBtn) {
       const n = this.state.magnets;
       this.magnetBtn.setEnabled(n > 0 && magnetTargets(this.state).length > 0);
@@ -1484,8 +1495,14 @@ export class GameScene extends Phaser.Scene {
     if (this.busy || this.ended) return;
     this.hintBtn.pulse(false);
     this.clearToast();
+    // Повтор подсказки из того же положения — бесплатно; иначе нужна подсказка (на уровнях 1–10 — без лимита).
+    const repeat = this.hintPaidAt === this.state;
+    if (!repeat && !hintsFree(this.level.id) && hintsLeft() <= 0) {
+      sfx.tap();
+      this.showBuyHint();
+      return;
+    }
     sfx.hint();
-    logEvent({ ev: 'hint_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
     if (this.selected !== null) this.deselect(false);
     if (this.spareSel !== null) {
       this.spareSel = null;
@@ -1493,6 +1510,7 @@ export class GameScene extends Phaser.Scene {
     }
     const h = hint(this.state, this.remaining());
     if (h.kind === 'action') {
+      if (!repeat) this.payHint();
       this.showGuide(h.action, 3);
       return;
     }
@@ -1500,13 +1518,53 @@ export class GameScene extends Phaser.Scene {
     for (let k = 1; k <= this.history.length; k++) {
       const s = this.history[this.history.length - k];
       if (solvableFrom(s, this.remaining(s))) {
+        if (!repeat) this.payHint();
         this.showToast(t('hint_undo', { n: k }));
         this.undoBtn.setBadge(String(k)).pulse(true);
         this.pointHand([{ x: this.undoBtn.x, y: this.undoBtn.y }], 3);
         return;
       }
     }
+    // Ничего не подсказали («начни заново») — подсказка не тратится.
     this.showToast(t('hint_restart'));
+  }
+
+  /** Подсказка показана: списать (бесплатную на сегодня, потом из запаса; на уровнях 1–10 — бесплатно) и записать в лог. */
+  private payHint() {
+    const from = hintsFree(this.level.id) ? 'tutorial' : (spendHint() ?? 'free');
+    this.hintPaidAt = this.state;
+    logEvent({ ev: 'hint_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves, hint: from });
+    this.refreshHud();
+  }
+
+  /** Подсказки кончились: завтра снова бесплатные — или купить в запас за монеты. */
+  private showBuyHint() {
+    const m = this.modal(t('hints_out_title'));
+    m.text(t('hints_out_text', { n: FREE_HINTS_PER_DAY }), TYPE.body, C.textDim, 3);
+    const price = richText(this, 0, 0, `${HINT_PRICE} {coin}`, TYPE.body * 1.2, '#ffe8b0', true);
+    m.add(price, price.height);
+    m.buttons([
+      new Button(this, 0, 0, {
+        w: 320,
+        h: 120,
+        icon: 'bulb',
+        label: t('hints_buy'),
+        primary: true,
+        onClick: () => {
+          if (!buyHintNow()) {
+            this.closeOverlay();
+            showNotEnough(this, 'coins', HINT_PRICE - balance(SaveService.load().economy, 'coins'));
+            return;
+          }
+          sfx.star(1);
+          this.closeOverlay();
+          this.refreshHud();
+          this.onHint();
+        },
+      }),
+      new Button(this, 0, 0, { w: 300, h: 120, label: t('close'), onClick: () => this.closeOverlay() }),
+    ]);
+    m.open();
   }
 
   /** Начало уровня: карточки правил новой механики (один раз), карточка цели, затем обучение рукой. */
@@ -1602,6 +1660,12 @@ export class GameScene extends Phaser.Scene {
   private teachBoosters() {
     if (this.level.tutorial) return;
     const above = (b: Button) => ({ x: b.x, y: b.y - 70 });
+    // Первый уровень после обучения: подсказки теперь считаются (число на значке кнопки).
+    if (!hintsFree(this.level.id) && !tipSeen('hints_limit')) {
+      markTip('hints_limit');
+      const btn = this.hintBtn;
+      this.plaques.push({ text: t('hints_limit_tip', { n: FREE_HINTS_PER_DAY }), at: above(btn), before: () => btn.pulse(true), after: () => btn.pulse(false) });
+    }
     if (this.magnetBtn && this.state.magnets >= 2 && !tipSeen('boost_magnet')) {
       markTip('boost_magnet');
       const btn = this.magnetBtn;

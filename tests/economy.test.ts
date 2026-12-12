@@ -20,7 +20,7 @@ describe('экономика: монеты и болты', () => {
   it('normalizeEconomy: мусор отбрасывается, потрачено не больше заработанного', () => {
     expect(normalizeEconomy(null)).toEqual(defaultEconomy());
     const e = normalizeEconomy({ coinsEarned: 10.7, coinsSpent: 99, boltsEarned: -3, boltsSpent: 'x', paidStars: { '1': 5, '2': 0, '3': 2 }, junk: 1 });
-    expect(e).toEqual({ coinsEarned: 10, coinsSpent: 10, boltsBonus: 0, boltsSpent: 0, paidStars: { '1': 3, '3': 2 }, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 } });
+    expect(e).toEqual({ coinsEarned: 10, coinsSpent: 10, boltsBonus: 0, boltsSpent: 0, paidStars: { '1': 3, '3': 2 }, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 }, hints: { bank: 3, freeDay: '', freeUsed: 0 } });
   });
 
   it('болты считаются из лучших звёзд (2 за звезду) плюс бонус минус потраченное', () => {
@@ -39,7 +39,7 @@ describe('экономика: монеты и болты', () => {
     const a = { ...defaultEconomy(), coinsEarned: 100, coinsSpent: 30, boltsBonus: 2, paidStars: { '1': 3 }, replays: { day: '2026-12-06', counts: { '1': 2 } } };
     const b = { ...defaultEconomy(), coinsEarned: 80, coinsSpent: 60, boltsBonus: 5, boltsSpent: 1, paidStars: { '1': 1, '2': 2 }, replays: { day: '2026-12-06', counts: { '1': 1, '2': 1 } } };
     const m = mergeEconomy(a, b);
-    expect(m).toEqual({ coinsEarned: 100, coinsSpent: 60, boltsBonus: 5, boltsSpent: 1, paidStars: { '1': 3, '2': 2 }, replays: { day: '2026-12-06', counts: { '1': 2, '2': 1 } }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 } });
+    expect(m).toEqual({ coinsEarned: 100, coinsSpent: 60, boltsBonus: 5, boltsSpent: 1, paidStars: { '1': 3, '2': 2 }, replays: { day: '2026-12-06', counts: { '1': 2, '2': 1 } }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 }, hints: { bank: 3, freeDay: '', freeUsed: 0 } });
     // Повторы другого дня: берём более поздний день целиком.
     expect(mergeEconomy(a, { ...b, replays: { day: '2026-12-05', counts: { '3': 3 } } }).replays).toEqual(a.replays);
     expect(mergeEconomy(m, m)).toEqual(m);
@@ -104,7 +104,7 @@ describe('сохранение: миграция v1 → v3', () => {
   it('прогресс и playerId сохраняются, экономика — с нуля, язык — системный', () => {
     const d = migrate(v1);
     expect(d.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(5);
+    expect(SAVE_VERSION).toBe(6);
     expect(d.profile).toMatchObject({ playerId: 'player-0001-abcdef', hintsUsed: 4, accountAsked: true });
     expect(d.progress).toMatchObject({ unlocked: 4, stars: { 1: 3, 2: 2, 3: 1 }, muted: true, language: '' });
     expect(d.economy).toEqual(defaultEconomy());
@@ -116,7 +116,7 @@ describe('сохранение: миграция v1 → v3', () => {
     SaveService.setBackend(mem);
     expect(SaveService.load().economy).toEqual(defaultEconomy());
     const stored = JSON.parse(mem.dump()[SAVE_KEY]);
-    expect(stored.version).toBe(5);
+    expect(stored.version).toBe(6);
     expect(stored.economy).toEqual(defaultEconomy());
     expect(stored.profile.playerId).toBe('player-0001-abcdef');
   });
@@ -179,5 +179,37 @@ describe('прокачка бустеров', () => {
     const m = mergeEconomy(a, b);
     expect(m.upgrades).toEqual({ magnet: 2, shelf: 2, key: 0 });
     expect(balance(m, 'coins')).toBe(1000 - 120 - 280 - 150 - 300);
+  });
+});
+
+describe('подсказки', () => {
+  it('3 бесплатные в день, потом запас; новый день — снова 3; покупка за 30 монет', async () => {
+    const { defaultEconomy, useHint, hintsAvailable, freeHintsLeft, buyHint, balance, HINT_PRICE } = await import('../src/core/economy');
+    let e = defaultEconomy();
+    const d1 = '2026-12-12';
+    expect(hintsAvailable(e, d1)).toBe(6);
+    const from: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const r = useHint(e, d1)!;
+      from.push(r.from);
+      e = r.e;
+    }
+    expect(from).toEqual(['free', 'free', 'free', 'bank', 'bank', 'bank']);
+    expect(useHint(e, d1)).toBeNull();
+    expect(freeHintsLeft(e, '2026-12-13')).toBe(3);
+    expect(buyHint(e)).toBeNull(); // монет нет
+    const rich = buyHint({ ...e, coinsEarned: 100 })!;
+    expect(rich.hints.bank).toBe(1);
+    expect(balance(rich, 'coins')).toBe(100 - HINT_PRICE);
+  });
+
+  it('старое сохранение получает запас 3; слияние — запас максимум, бесплатные — по более позднему дню', async () => {
+    const { normalizeEconomy, mergeEconomy } = await import('../src/core/economy');
+    expect(normalizeEconomy({ coinsEarned: 5 }).hints).toEqual({ bank: 3, freeDay: '', freeUsed: 0 });
+    const a = normalizeEconomy({ hints: { bank: 1, freeDay: '2026-12-12', freeUsed: 3 } });
+    const b = normalizeEconomy({ hints: { bank: 4, freeDay: '2026-12-11', freeUsed: 1 } });
+    expect(mergeEconomy(a, b).hints).toEqual({ bank: 4, freeDay: '2026-12-12', freeUsed: 3 });
+    const c = normalizeEconomy({ hints: { bank: 0, freeDay: '2026-12-12', freeUsed: 1 } });
+    expect(mergeEconomy(c, a).hints.freeUsed).toBe(3);
   });
 });
