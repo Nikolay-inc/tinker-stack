@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DECOR_SLOTS, ROADS_PER_DISTRICT } from '../src/core/workshopData';
-import { artRect, badgeRect, carRect, CAR_PAD, MAP_H, MAP_W, overlap, ROAD_SIGNS, ROADS, signRect, SLOTS, slotRect, SPOTS, type Rect } from '../src/ui/workshopLayout';
+import { artRect, badgeRect, carRect, CAR_PAD, lampRect, MAP_H, MAP_W, overlap, ROAD_LAMPS, ROAD_SIGNS, ROADS, signRect, SLOTS, slotRect, SPOTS, type Rect } from '../src/ui/workshopLayout';
 
 const inside = (r: Rect) => r.x0 >= 0 && r.x1 <= MAP_W && r.y0 >= 0 && r.y1 <= MAP_H;
 
@@ -36,6 +36,17 @@ describe('раскладка района мастерской', () => {
       for (const o of solid) expect(overlap(g, o)).toBe(false);
       // Табличка стоит на своей дороге.
       expect(overlap(g, ROADS[i])).toBe(true);
+    }
+  });
+
+  it('фонари дорог — на своей дороге, не на постройках, бирках, слотах и машине', () => {
+    for (const [i, list] of ROAD_LAMPS.entries()) {
+      for (const p of list) {
+        const r = lampRect(p);
+        expect(inside(r)).toBe(true);
+        expect(p.x >= ROADS[i].x0 && p.x <= ROADS[i].x1).toBe(true);
+        for (const o of [...solid, ...slots]) expect(overlap(r, o), `фонарь ${i} ${p.x}`).toBe(false);
+      }
     }
   });
 });

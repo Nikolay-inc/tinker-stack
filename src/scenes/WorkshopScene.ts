@@ -5,8 +5,8 @@
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { buildingStep, districtBuildings, districtOpen, nextStep, nextToRestore, reputation } from '../core/workshop';
-import { DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
+import { buildingStep, decorPlaced, districtBuildings, districtOpen, nextStep, nextToRestore, reputation, roadNextPrice, roadStep } from '../core/workshop';
+import { decorType, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { markTip, tipSeen } from '../tutorial';
@@ -20,9 +20,9 @@ import { showTour } from '../ui/tour';
 import { SPACE, TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
 import { edgeRows, stretchLayout } from '../ui/viewport';
-import { ART_RES, buildingKey, createBuildingTextures, createYardTextures, hasArt, roadKey } from '../ui/workshopArt';
-import { ART_H, badgeRect, BADGE_H, BADGE_W, CAR_PAD, MAP_H, MAP_W, mapScale, ROADS, SPOTS } from '../ui/workshopLayout';
-import { buildingName, showBuilding, showReputation, type WorkshopHost } from '../ui/workshopPanels';
+import { ART_RES, buildingKey, createBuildingTextures, createDecorTextures, createYardTextures, decorTexKey, hasArt, roadKey } from '../ui/workshopArt';
+import { ART_H, badgeRect, BADGE_H, BADGE_W, CAR_PAD, DECOR_H, MAP_H, MAP_W, mapScale, ROAD_LAMPS, ROAD_SIGNS, ROADS, SIGN_H, SIGN_W, SLOTS, SPOTS } from '../ui/workshopLayout';
+import { buildingName, drawLampAt, showBuilding, showDecor, showReputation, showRoad, type WorkshopHost } from '../ui/workshopPanels';
 import { workshopNow } from '../workshopStore';
 import { goTab } from './MenuScene';
 
@@ -45,13 +45,18 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private wallet?: { refresh: () => void };
   private hand?: Phaser.GameObjects.Container;
   private goalRect = { x: 0, y: 0 };
+  /** Режим «Украсить»: видны слоты украшений и таблички дорог. */
+  editMode = false;
+  private decorImgs = new Map<number, Phaser.GameObjects.Image>();
+  private bottom: Button[] = [];
 
   constructor() {
     super('Workshop');
   }
 
-  init(data: { district?: DistrictId }) {
+  init(data: { district?: DistrictId; edit?: boolean }) {
     if (data?.district) this.district = data.district;
+    this.editMode = !!data?.edit;
   }
 
   create() {
@@ -65,6 +70,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     createYardTextures(this);
     createMapTextures(this);
     createBuildingTextures(this, DISTRICTS.flatMap((d) => districtBuildings(d).map((x) => x.id)).filter(hasArt));
+    createDecorTextures(this);
+    this.bottom = [];
     const go = (k: Tab) => goTab(this, k);
     const h = addHeader(this, topY, go);
     this.wallet = h.wallet;
@@ -72,6 +79,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.map = this.add.container(0, 0).setDepth(5);
     this.drawHeader();
     const mapRect = this.drawMap();
+    this.drawBottom();
     addTabBar(this, 'Workshop', rowY + 40, go);
     addTabBackground(this, topY, rowY, [mapRect]);
     this.startTeaching();
@@ -84,6 +92,51 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.wallet?.refresh();
     this.drawHeader();
     this.drawMap();
+    this.drawBottom();
+  }
+
+  playDecor(slot: number) {
+    const img = this.decorImgs.get(slot);
+    if (!img) return;
+    const k = img.scale;
+    this.tweens.add({ targets: img, scale: { from: k * 0.3, to: k }, duration: 420, ease: 'Back.out' });
+  }
+
+  playRoad(i: number) {
+    const r = ROADS[i];
+    const flash = this.add.rectangle(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, 0xfff1c4, 0.8).setOrigin(0);
+    this.map.add(flash);
+    this.tweens.add({ targets: flash, alpha: 0, duration: 600, ease: 'Quad.out', onComplete: () => flash.destroy() });
+  }
+
+  // -------------------------------------------------------------------------
+  // Нижний ряд: «Украсить» / «Готово»
+
+  private drawBottom() {
+    for (const b of this.bottom) b.destroy();
+    this.bottom = [];
+    if (!this.districtShown()) return;
+    const b = new Button(this, W / 2, this.rowY - 118, {
+      w: 340,
+      h: 110,
+      icon: this.editMode ? 'check' : undefined,
+      label: this.editMode ? t('decor_done') : t('decor_mode'),
+      primary: this.editMode,
+      fontSize: 40,
+      onClick: () => this.toggleEdit(),
+    }).setDepth(21);
+    // Пока игрок не открывал «Украсить», а первое восстановление уже было, — кнопка зовёт.
+    if (!this.editMode && !tipSeen('ws_decor') && tipSeen('ws_first')) b.pulse(true);
+    this.bottom.push(b);
+  }
+
+  private toggleEdit() {
+    if (this.modal) return;
+    sfx.tap();
+    this.editMode = !this.editMode;
+    this.drawMap();
+    this.drawBottom();
+    if (this.editMode) this.teachDecor();
   }
 
   // -------------------------------------------------------------------------
@@ -223,17 +276,38 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const v = workshopNow();
     const list = districtBuildings(this.district);
     // Постройки — сзади вперёд (дальние раньше), бирки — поверх всего.
-    const order = list.map((b, i) => ({ b, i })).sort((p, q) => SPOTS[p.i].base - SPOTS[q.i].base);
-    for (const { b, i } of order) {
-      const sp = SPOTS[i];
-      const step = buildingStep(v.w, b.id);
-      const img = this.add.image(sp.x, sp.base, buildingKey(b.id, step)).setOrigin(0.5, 1).setScale(sp.scale / ART_RES);
-      img.setInteractive({ useHandCursor: true, pixelPerfect: false });
-      img.on('pointerup', () => this.openBuilding(b.id));
-      map.add(img);
-      this.arts.set(b.id, img);
-    }
+    // Постройки и украшения — по низу (дальние раньше), чтобы ближние их перекрывали.
+    type Item = { base: number; add: () => void };
+    const items: Item[] = list.map((b, i) => ({
+      base: SPOTS[i].base,
+      add: () => {
+        const sp = SPOTS[i];
+        const step = buildingStep(v.w, b.id);
+        const img = this.add.image(sp.x, sp.base, buildingKey(b.id, step)).setOrigin(0.5, 1).setScale(sp.scale / ART_RES);
+        img.setInteractive({ useHandCursor: true });
+        img.on('pointerup', () => this.openBuilding(b.id));
+        map.add(img);
+        this.arts.set(b.id, img);
+      },
+    }));
+    this.decorImgs.clear();
+    SLOTS.forEach((p, slot) => {
+      const variant = decorPlaced(v.w, this.district, slot);
+      if (variant < 0) return;
+      items.push({
+        base: p.base,
+        add: () => {
+          const img = this.add.image(p.x, p.base, decorTexKey(decorType(slot), variant)).setOrigin(0.5, 1).setScale(1 / ART_RES);
+          img.setInteractive({ useHandCursor: true });
+          img.on('pointerup', () => this.editMode && this.openDecor(slot));
+          map.add(img);
+          this.decorImgs.set(slot, img);
+        },
+      });
+    });
+    items.sort((p, q) => p.base - q.base).forEach((it) => it.add());
     for (const [i, b] of list.entries()) map.add(this.badge(b.id, i));
+    if (this.editMode) this.drawEditMarkers();
     return { x: a.x, y: a.y - ext * a.s, w: MAP_W * a.s, h: (MAP_H + 2 * ext) * a.s };
   }
 
@@ -265,6 +339,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
         g.fillStyle(0xf2efe6, 0.9);
         const cy = (r.y0 + r.y1) / 2;
         for (let x = r.x0 + 14; x < r.x1 - 30; x += 64) g.fillRect(x, cy - 3, 34, 6);
+        for (const l of ROAD_LAMPS[i]) drawLampAt(g, l.x, l.y);
       }
       map.add(g);
     });
@@ -322,6 +397,87 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     c.add(zone);
     if (can && step === 0) this.tweens.add({ targets: c, scale: 1.08, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     return c;
+  }
+
+  /** «Украсить»: кружки слотов (пустой — «+», занятый — кольцо) и таблички дорог со ступенью и ценой. */
+  private drawEditMarkers() {
+    const v = workshopNow();
+    SLOTS.forEach((p, slot) => {
+      const filled = decorPlaced(v.w, this.district, slot) >= 0;
+      const c = this.add.container(p.x, p.base - DECOR_H / 2);
+      const g = this.add.graphics();
+      if (filled) {
+        g.lineStyle(4, 0x9be37a, 0.9);
+        g.strokeCircle(0, 0, 40);
+      } else {
+        g.fillStyle(0x000000, 0.45);
+        g.fillCircle(0, 0, 30);
+        g.lineStyle(4, 0xffd45a, 1);
+        g.strokeCircle(0, 0, 30);
+        g.fillStyle(0xffd45a, 1);
+        g.fillRect(-12, -3, 24, 6);
+        g.fillRect(-3, -12, 6, 24);
+        this.tweens.add({ targets: c, scale: 1.1, duration: 600 + (slot % 4) * 90, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      }
+      const zone = this.add.zone(0, 0, 80, 80).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => this.openDecor(slot));
+      c.add([g, zone]);
+      this.map.add(c);
+    });
+    ROAD_SIGNS.forEach((p, i) => {
+      const step = roadStep(v.w, this.district, i);
+      const c = this.add.container(p.x, p.y);
+      const g = this.add.graphics();
+      g.fillStyle(0x000000, 0.4);
+      g.fillRoundedRect(-SIGN_W / 2 + 3, -SIGN_H / 2 + 5, SIGN_W, SIGN_H, 12);
+      g.fillStyle(step >= 3 ? 0x3d5a24 : 0x2f6fb0, 1);
+      g.fillRoundedRect(-SIGN_W / 2, -SIGN_H / 2, SIGN_W, SIGN_H, 12);
+      g.lineStyle(3, 0xf2efe6, 1);
+      g.strokeRoundedRect(-SIGN_W / 2 + 5, -SIGN_H / 2 + 5, SIGN_W - 10, SIGN_H - 10, 9);
+      c.add(g);
+      if (step >= 3) {
+        const ok = this.add.graphics();
+        drawIcon(ok, 'check', 36, 0xffffff);
+        c.add(ok);
+      } else {
+        for (let k = 0; k < 3; k++) {
+          g.fillStyle(k < step ? 0xffd45a : 0x14324f, 1);
+          g.fillCircle(-SIGN_W / 2 + 22 + k * 18, 0, 6);
+        }
+        const price = roadNextPrice(v.w, this.district, i) ?? 0;
+        c.add(richText(this, 22, 0, `${price}{coin}`, 26, '#ffffff', true, SIGN_W - 70));
+      }
+      const zone = this.add.zone(0, 0, SIGN_W, SIGN_H + 10).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => this.openRoad(i));
+      c.add(zone);
+      this.map.add(c);
+    });
+  }
+
+  private openDecor(slot: number) {
+    if (this.modal) return;
+    sfx.tap();
+    showDecor(this, slot);
+  }
+
+  private openRoad(i: number) {
+    if (this.modal) return;
+    sfx.tap();
+    showRoad(this, i);
+  }
+
+  /** Первый вход в «Украсить»: рука показывает слот и табличку дороги. */
+  private teachDecor() {
+    const toWorld = (x: number, y: number) => ({ x: this.mapX + x * this.mapS, y: this.mapY + y * this.mapS });
+    const v = workshopNow();
+    const free = SLOTS.findIndex((_, k) => decorPlaced(v.w, this.district, k) < 0 && SLOTS[k].base > 900);
+    const slot = SLOTS[free >= 0 ? free : 0];
+    const a = toWorld(slot.x, slot.base - DECOR_H / 2);
+    const r = toWorld(ROAD_SIGNS[1].x, ROAD_SIGNS[1].y);
+    showTour(this, 'ws_decor', [
+      { x: a.x, y: a.y, text: t('ws_decor_slot') },
+      { x: r.x, y: r.y, text: t('ws_decor_road') },
+    ], 250);
   }
 
   private openBuilding(id: string) {

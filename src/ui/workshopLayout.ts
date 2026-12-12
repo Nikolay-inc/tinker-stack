@@ -86,6 +86,17 @@ export const SIGN_W = 140;
 export const SIGN_H = 60;
 export const signRect = (p: { x: number; y: number }): Rect => ({ x0: p.x - SIGN_W / 2, x1: p.x + SIGN_W / 2, y0: p.y - SIGN_H / 2, y1: p.y + SIGN_H / 2 });
 
+/** Фонари дороги с разметкой (ступень 3): низ столбика на верхнем краю дороги, столбик уходит во двор. */
+export const ROAD_LAMPS: readonly (readonly { x: number; y: number }[])[] = [
+  [{ x: 290, y: 337 }, { x: 790, y: 337 }],
+  [{ x: 225, y: 677 }, { x: 855, y: 677 }],
+  [{ x: 320, y: 1042 }],
+  [{ x: 760, y: 1042 }],
+];
+export const LAMP_W = 18;
+export const LAMP_H = 58;
+export const lampRect = (p: { x: number; y: number }): Rect => ({ x0: p.x - LAMP_W / 2, x1: p.x + LAMP_W / 2, y0: p.y - LAMP_H, y1: p.y });
+
 /** Пересекаются ли прямоугольники (касание краями — нет). */
 export const overlap = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
