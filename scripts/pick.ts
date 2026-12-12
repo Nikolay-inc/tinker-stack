@@ -48,7 +48,7 @@ const readLevel = (num: number) => (existsSync(fileOf(num)) ? (JSON.parse(readFi
 const used = new Set<string>();
 for (const slot of CURVE) {
   const j = slot.num >= world.first && slot.num < world.first + world.count ? readLevel(slot.num) : null;
-  if (j && !(only?.has(slot.num) ?? false)) used.add(layoutKey({ moves: j.moves, stars: j.stars ?? null, magnet: j.magnet ?? true, order: j.order, shelves: j.shelves }));
+  if (j && !(only?.has(slot.num) ?? false)) used.add(layoutKey({ moves: j.moves, stars: j.stars ?? null, magnet: j.magnet ?? true, order: j.order, shelves: j.shelves, locks: j.locks }));
 }
 
 const rows: string[] = [];
@@ -99,7 +99,7 @@ for (const slot of CURVE.slice(world.first - 1, world.first - 1 + world.count)) 
     continue;
   }
   used.add(layoutKey(best.level));
-  const json: LevelJson = { name: slot.name, moves: best.level.moves, stars: best.level.stars, tutorial: null, magnet: best.level.magnet, intro: slot.intro, order: best.level.order, shelves: best.level.shelves };
+  const json: LevelJson = { name: slot.name, moves: best.level.moves, stars: best.level.stars, tutorial: null, magnet: best.level.magnet, intro: slot.intro, order: best.level.order, shelves: best.level.shelves, ...(best.level.locks ? { locks: best.level.locks } : {}) };
   const level = parseLevel(slot.num, json);
   json.ease = easeSteps(level, false).map((e) => ({ shelves: e.shelves.map((s) => s.map(pieceName)), moves: e.moves, minMoves: e.minMoves }));
   const m = best.metrics;

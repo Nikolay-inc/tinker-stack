@@ -9,6 +9,7 @@ import { setFitted } from './UIText';
 import { keepFitted, type ViewRect } from './viewport';
 import { BG_H, CAR_H, CAR_W, CONE_TEX, DECOR_PAD, decorTextures, drawCar, drawCone, drawGarage, drawLamp, drawVignette, LAMP, LAMP_TEX } from './garage';
 import { decorLayout, type Rect } from './decorLayout';
+import { drawPadlock, LOCK_TEX } from './lockView';
 
 export { PIECE_TEX };
 
@@ -57,6 +58,7 @@ export function createTextures(scene: Phaser.Scene) {
   canvasTex(scene, 'car', CAR_W, CAR_H, (ctx) => drawCar(ctx, 0, 0, 1));
   canvasTex(scene, 'hand', 150, 190, drawHand);
   canvasTex(scene, 'piece-box', PIECE_TEX, PIECE_TEX, drawBox);
+  canvasTex(scene, 'lock-pad', LOCK_TEX.w, LOCK_TEX.h, drawPadlock);
   for (const c of COLORS) for (let r = 1; r <= MAX_RANK; r++) {
     const p = code(c, r as 1 | 2 | 3);
     canvasTex(scene, pieceKey(p), PIECE_TEX, PIECE_TEX, (ctx) => drawPiece(ctx, c, r));

@@ -8,7 +8,7 @@ import { parseLevel } from './core/level';
 import type { Action, State } from './core/types';
 import { SaveService } from './save/SaveService';
 
-export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust' | 'box';
+export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust' | 'box' | 'lock';
 
 /** Шаг демонстрации: перенос (палец тянет группу), неудачный перенос (полка трясётся), магнит. */
 export type DemoStep = { move: [number, number] } | { fail: [number, number] } | { magnet: number };
@@ -17,6 +17,8 @@ export interface DemoPhase {
   /** Полки снизу вверх в записи JSON («r1»); ржавые детали — с «!» (этап 5.4), в ящике — с «?» (этап 8.1). */
   shelves: string[][];
   order: Record<string, number>;
+  /** Замки по полкам (этап 8.2). */
+  locks?: number[];
   steps: DemoStep[];
 }
 
@@ -52,13 +54,25 @@ export const RULE_CARDS: Record<RuleId, RuleCard> = {
     id: 'box',
     phases: [{ shelves: [['b1?', 'r1'], ['r1', 'r1'], ['b1', 'b1', 'b1']], order: { b2: 1 }, steps: [{ move: [0, 1] }, { move: [2, 0] }] }],
   },
+  // Полку на замке не тронуть; собрали колесо — замок открылся, гайку с неё можно взять (этап 8.2).
+  lock: {
+    id: 'lock',
+    phases: [
+      {
+        shelves: [['y2', 'y2', 'y2'], ['y2'], ['r1', 'r1', 'r1'], ['r1']],
+        order: { y3: 1, r2: 1 },
+        locks: [0, 0, 0, 1],
+        steps: [{ fail: [3, 2] }, { move: [1, 0] }, { move: [3, 2] }],
+      },
+    ],
+  },
 };
 
 /** На каком уровне карточка показывается впервые. merge — только в «Как играть»: на уровне 1 учит рука, без текста. */
-export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21, box: 31 };
+export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21, box: 31, lock: 41 };
 
 /** Порядок карточек в «Как играть». */
-export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust', 'box'];
+export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust', 'box', 'lock'];
 
 const tipId = (id: RuleId) => `rule_${id}`;
 
@@ -89,7 +103,7 @@ export function openedRules(unlocked: number): RuleId[] {
 
 /** Состояние мини-сцены демонстрации. */
 export function demoState(ph: DemoPhase): State {
-  return initialState(parseLevel(0, { name: '', shelves: ph.shelves, order: ph.order, moves: null, magnet: ph.steps.some((s) => 'magnet' in s) }));
+  return initialState(parseLevel(0, { name: '', shelves: ph.shelves, order: ph.order, moves: null, magnet: ph.steps.some((s) => 'magnet' in s), locks: ph.locks }));
 }
 
 export function demoAction(step: DemoStep): Action {

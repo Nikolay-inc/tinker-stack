@@ -6,7 +6,7 @@ import { analyzeLevel, type Metrics } from './difficulty';
 import { boxFair } from './box';
 import { apply, initialState, starThresholds } from './game';
 import { validateLevel } from './level';
-import { clean, code, hide, isRusty, pieceName } from './pieces';
+import { clean, code, colorOf, hide, isRusty, pieceName, rankOf } from './pieces';
 import { countShortest, solve } from './solver';
 import { CAPACITY, COLORS, MERGE_COUNT, type Level, type OrderItem } from './types';
 
@@ -39,6 +39,12 @@ export interface GenParams {
    * только если решение не требует угадывания (boxFair) и кратчайшее решение открывает хотя бы один ящик.
    */
   box?: Range;
+  /**
+   * Замки (этап 8.2): сколько полок закрыть (с деталями) и на сколько колёс замок (не больше колёс в заказе).
+   * Кандидат берётся, только если замок мешает — без него решение короче или кратчайших решений больше.
+   */
+  lock?: Range;
+  lockWheels?: Range;
   /** Режим дизайнера: готовый набор деталей и заказ (тогда colors/positions/wheels не используются). */
   pieces?: string[];
   order?: OrderItem[];
@@ -51,6 +57,7 @@ export interface CandidateLevel {
   magnet: boolean;
   order: Record<string, number>;
   shelves: string[][];
+  locks?: number[];
 }
 
 export interface Candidate {
@@ -59,7 +66,7 @@ export interface Candidate {
   metrics: Metrics;
 }
 
-export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box';
+export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box' | 'lock';
 
 /** Перебор решателя в генераторе — чтобы подсказка на телефоне потом тоже справлялась. */
 export const GEN_MAX_STATES = 600_000;
@@ -188,11 +195,34 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     }
     if (left > 0) return 'box';
   }
-  const level: Level = { id: 0, name: '', shelves: layout, order: set.order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [] };
+  // Замки: полки с деталями (не меньше двух), замок — на 1…колёс в заказе.
+  const lockN = p.lock ? pick(r, p.lock) : 0;
+  let locks: number[] | undefined;
+  if (lockN > 0) {
+    const wheels = set.order.filter((o) => rankOf(o.piece) === 3).reduce((a, o) => a + o.count, 0);
+    const value = Math.min(wheels, pick(r, p.lockWheels ?? [1, 1]));
+    // Замок на все колёса заказа откроется последним — за ним не должно быть деталей для этих колёс.
+    const wheelColors = new Set(set.order.filter((o) => rankOf(o.piece) === 3).map((o) => colorOf(o.piece)));
+    const pool = shuffle(r, layout.map((_, i) => i).filter((i) => layout[i].length >= 2 && (value < wheels || !layout[i].some((q) => wheelColors.has(colorOf(q))))));
+    if (value < 1 || pool.length < lockN) return 'lock';
+    locks = layout.map(() => 0);
+    for (const i of pool.slice(0, lockN)) locks[i] = value;
+  }
+  const level: Level = { id: 0, name: '', shelves: layout, order: set.order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [], ...(locks ? { locks } : {}) };
   if (validateLevel(level).length) return 'invalid';
   const plain = solve(initialState(level), { magnet: false, maxStates: GEN_MAX_STATES });
   if (!plain.solvable) return 'unsolvable';
   if (plain.minMoves < p.minMoves[0] || plain.minMoves > p.minMoves[1]) return 'min';
+  if (locks) {
+    // Замок должен мешать: без него уровень решался бы быстрее или кратчайших решений было бы больше.
+    const open: Level = { ...level, locks: undefined };
+    const free = solve(initialState(open), { magnet: false, maxStates: GEN_MAX_STATES });
+    if (free.solvable && free.minMoves >= plain.minMoves) {
+      const a = countShortest(initialState(level), GEN_MAX_STATES);
+      const b = countShortest(initialState(open), GEN_MAX_STATES);
+      if (a.capped || b.capped || a.paths >= b.paths) return 'lock';
+    }
+  }
   if (rustN > 0) {
     // Ржавчина должна работать: без неё уровень решался бы быстрее или кратчайших решений было бы больше.
     const free = initialState({ ...level, shelves: layout.map((s) => s.map(clean)) });
@@ -224,14 +254,14 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   }
   return {
     id: '',
-    level: { moves, stars, magnet: p.magnet, order: toJsonOrder(set.order), shelves: layout.map((s) => s.map(pieceName)) },
+    level: { moves, stars, magnet: p.magnet, order: toJsonOrder(set.order), shelves: layout.map((s) => s.map(pieceName)), ...(locks ? { locks } : {}) },
     metrics,
   };
 }
 
 /** Ключ раскладки: перестановки полок — одна и та же раскладка. */
 export function layoutKey(c: CandidateLevel): string {
-  return c.shelves.map((s) => s.join('')).sort().join('|') + '#' + JSON.stringify(c.order);
+  return c.shelves.map((s, i) => s.join('') + (c.locks?.[i] ? `@${c.locks[i]}` : '')).sort().join('|') + '#' + JSON.stringify(c.order);
 }
 
 /** Сколько колёс и шестерёнок в заказе — для отчётов. */

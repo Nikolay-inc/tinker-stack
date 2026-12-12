@@ -53,6 +53,11 @@ export interface Level {
   magnet: boolean;
   /** Облегчение после 2 и после 4 поражений подряд (npm run ease). */
   ease?: EaseStep[];
+  /**
+   * Замки на полках (этап 8.2), по полкам снизу вверх: сколько колёс собрать, чтобы полка открылась; 0 или нет — открыта.
+   * Облегчение раскладывает детали по тем же полкам — замки остаются на своих местах.
+   */
+  locks?: number[];
   /** Что на уровне появляется впервые (src/teach.ts учит каждую новинку; verify сверяет с планом и данными). */
   intro: string[];
 }
@@ -75,6 +80,8 @@ export interface State {
   keys: number;
   /** Сделано ходов (магнит и ключ ходом не считаются). */
   moves: number;
+  /** Замки по полкам: сколько ещё колёс собрать до открытия (0 — полка открыта). */
+  locks: number[];
 }
 
 export type Action =
@@ -100,7 +107,9 @@ export interface Effects {
   /** Запасная полка: группа ушла с полки в место slot (in) или вернулась на полку (out). */
   spare?: { dir: 'in' | 'out'; slot: number; shelf: number; piece: string; count: number; shelfIndex: number } | null;
   /** Ключ снял ржавчину с детали (полка, номер снизу). */
-  unrust?: { shelf: number; index: number; kind?: 'rust' | 'box' } | null;
+  unrust?: { shelf: number; index: number; kind?: 'rust' | 'box' | 'lock' } | null;
   /** Открылись детали из ящика (оказались сверху полки): полка и место. */
   opened?: { shelf: number; index: number }[];
+  /** Собрано колесо (этап 8.2): замки на этих полках стали на одно колесо ближе, opened — какие открылись. */
+  locks?: { shelves: number[]; opened: number[] } | null;
 }

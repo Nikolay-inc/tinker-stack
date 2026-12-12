@@ -5,6 +5,7 @@
 import Phaser from 'phaser';
 import { apply, topGroup } from '../core/game';
 import { isObstacle } from '../core/pieces';
+import { LOCKED_TINT, LockView } from './lockView';
 import type { Action, State } from '../core/types';
 import { HAND_TIP, pieceKey, PIECE_TEX } from './draw';
 import { drawPlank, drawRack } from './garage';
@@ -20,6 +21,7 @@ export class MiniRack {
   private planks: Phaser.GameObjects.Graphics[] = [];
   private orderIcons: { img: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; piece: string }[] = [];
   private hand: Phaser.GameObjects.Image;
+  private locks: (LockView | null)[] = [];
   private scale: number;
   state: State;
 
@@ -75,6 +77,16 @@ export class MiniRack {
       }),
     );
     this.orderIcons.forEach((o, i) => o.label.setText(s.need[i] > 0 ? `×${s.need[i]}` : '✓'));
+    // Замки (этап 8.2): по состоянию — появились (новый круг демонстрации), открылись — убрать.
+    this.L.shelves.forEach((box, i) => {
+      const n = s.locks[i] ?? 0;
+      const v = this.locks[i];
+      if (n > 0 && !v) this.locks[i] = new LockView(this.scene, box, this.L.piece, n, 26);
+      else if (n === 0 && v) {
+        v.destroy();
+        this.locks[i] = null;
+      } else v?.label.setText(String(n));
+    });
     this.refreshAccess();
   }
 
@@ -82,6 +94,7 @@ export class MiniRack {
     this.pieces.forEach((col, i) => {
       const g = topGroup(this.state.shelves[i]);
       const free = g ? g.count : 0;
+      if (this.state.locks[i] > 0) return col.forEach((img) => img.setTint(LOCKED_TINT));
       col.forEach((img, k) => (k < col.length - free ? img.setTint(isObstacle(this.state.shelves[i][k]) ? 0xd6c8ba : BLOCKED_TINT) : img.clearTint()));
     });
   }
@@ -113,6 +126,8 @@ export class MiniRack {
     const b = this.slot(to, Math.max(0, this.state.shelves[to].length - 1));
     await this.finger(a, b);
     const plank = this.planks[to];
+    const lock = this.locks[from];
+    if (lock) this.scene.tweens.add({ targets: lock.pad, angle: { from: -14, to: 0 }, duration: 380, ease: 'Elastic.easeOut' });
     await this.tween({ targets: plank, x: plank.x + 12, duration: 45, yoyo: true, repeat: 3 });
     this.hideFinger();
   }
@@ -171,6 +186,13 @@ export class MiniRack {
         await this.tween({ targets: res, x: p.x, y: p.y, scale: this.scale, duration: 200 });
         res.destroy();
       }
+    }
+    // Собрано колесо — замок открылся: падает вместе с цепью.
+    for (const i of r.fx.locks?.opened ?? []) {
+      const v = this.locks[i];
+      if (!v) continue;
+      this.locks[i] = null;
+      await new Promise<void>((res) => v.open(res));
     }
     this.setState(r.state);
     return true;

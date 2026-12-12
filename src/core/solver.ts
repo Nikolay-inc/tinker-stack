@@ -2,7 +2,7 @@
 // Полки одинаковые, поэтому состояние хэшируется по отсортированным полкам: перестановки полок
 // считаются одним состоянием — это сокращает перебор в разы.
 
-import { apply, isMeaningful, isWon, keyTargets, magnetTargets, spareActions } from './game';
+import { apply, hasLocks, isMeaningful, isWon, keyTargets, magnetTargets, spareActions } from './game';
 import type { Action, State } from './types';
 
 export interface SolveOptions {
@@ -35,7 +35,9 @@ export interface SolveResult {
 
 export function stateKey(s: State): string {
   const spare = s.spare.length ? '#s' + s.spare.slice().sort().join(',') : '';
-  return s.shelves.slice().sort().join('|') + '#' + s.need.join(',') + '#m' + s.magnets + (s.keys ? '#k' + s.keys : '') + spare;
+  // Полки на замке не равны открытым: замок — часть ключа полки (этап 8.2).
+  const shelves = hasLocks(s) ? s.shelves.map((sh, i) => (s.locks[i] ? `${sh}@${s.locks[i]}` : sh)) : s.shelves.slice();
+  return shelves.sort().join('|') + '#' + s.need.join(',') + '#m' + s.magnets + (s.keys ? '#k' + s.keys : '') + spare;
 }
 
 /** Положение без бустеров: магнит и ключи кончились, отложенное остаётся (его можно вернуть). */

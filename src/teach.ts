@@ -23,6 +23,7 @@ export const TEACHING: Record<string, string> = {
   magnet: 'карточка правил «Магнит» и рука',
   rust: 'карточка правил «Ржавчина», ржавые детали пульсируют, плашка, рука показывает первый ход',
   box: 'карточка правил «Ящик с сюрпризом», ящики пульсируют, плашка, рука показывает ход, который открывает ящик',
+  lock: 'карточка правил «Замок на полке», замок пульсирует, плашка, рука показывает первый ход',
 };
 
 /** Новинки, которые по данным не вычислить (объявляются в плане). */
@@ -49,6 +50,8 @@ export function noveltyOf(level: Level, prev: Level[]): string[] {
   if (rust(level) && !prev.some(rust)) out.push('rust');
   const box = (l: Level) => l.shelves.flat().some(isHidden);
   if (box(level) && !prev.some(box)) out.push('box');
+  const lock = (l: Level) => !!l.locks?.some((n) => n > 0);
+  if (lock(level) && !prev.some(lock)) out.push('lock');
   return out;
 }
 

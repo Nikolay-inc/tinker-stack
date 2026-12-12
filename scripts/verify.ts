@@ -15,17 +15,18 @@ import { analyzeLevel, fmtPaths } from '../src/core/difficulty';
 import { checkEase } from '../src/core/ease';
 import { DECLARED, noveltyOf, TEACHING } from '../src/teach';
 import type { Level } from '../src/core/types';
-import { boxRange } from '../src/levels/pickRules';
+import { boxRange, lockRange } from '../src/levels/pickRules';
 import { computedIntro, CURVE, DECLARED_INTRO, MAX_STEP, MIN_FIRST_MOVES, TARGET_TOLERANCE, type Mechanic, type Role, type Slot } from '../src/levels/curve';
 
 const onlyWorld = process.argv.includes('--world') ? process.argv[process.argv.indexOf('--world') + 1] : null;
 
 /** Механики, которые уже есть в игре. Остальные из плана появятся на этапах 5–10. */
-const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box'];
+const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock'];
 const mechanicsOf = (level: Level): Mechanic[] => [
   ...(level.magnet ? (['magnet'] as const) : []),
   ...(level.shelves.flat().some(isRusty) ? (['rust'] as const) : []),
   ...(level.shelves.flat().some(isHidden) ? (['box'] as const) : []),
+  ...(level.locks?.some((n) => n > 0) ? (['lock'] as const) : []),
 ];
 
 const ROLE_RU: Record<Role, string> = { tutorial: 'обучение', easy: 'лёгкий', medium: 'средний', breather: 'передышка', harder: 'сложнее', challenge: 'испытание' };
@@ -122,6 +123,9 @@ for (const level of LEVELS) {
     const boxes = level.shelves.flat().filter(isHidden).length;
     const br = boxRange(slot);
     if (slot.needs.includes('box') && !inRange(boxes, br)) err.push(`деталей в ящиках ${boxes}, по плану ${range(br)}`);
+    const lr = lockRange(slot);
+    const lockMax = Math.max(0, ...(level.locks ?? []));
+    if (slot.needs.includes('lock') && !inRange(lockMax, lr)) err.push(`замок на ${lockMax} кол., по плану ${range(lr)}`);
     // Обучение новичка: поле intro в JSON — как в плане; у каждой новинки есть обучение; по данным новинка
     // не встречается раньше своего уровня знакомства (и intro не объявляет то, что уже было).
     const same = level.intro.length === slot.intro.length && slot.intro.every((x) => level.intro.includes(x));

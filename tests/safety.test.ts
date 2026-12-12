@@ -37,5 +37,6 @@ describe('безопасность начала уровня', () => {
       expect(r.safeMoves, `уровень ${level.id}`).toBe(need);
       expect(r.firstMoves, `уровень ${level.id}`).toBeGreaterThanOrEqual(4);
     }
-  });
+    // Перебор по всем уровням: с каждым миром дольше (то же проверяет verify).
+  }, 240_000);
 });

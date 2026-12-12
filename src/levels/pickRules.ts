@@ -5,7 +5,7 @@ import { parsePiece, rankOf } from '../core/pieces';
 import { MAX_STEP, MIN_FIRST_MOVES, type Mechanic, type Slot } from './curve';
 
 /** Механики, которые уже есть в игре (остальные из плана появятся на этапах 5–10). */
-export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box'];
+export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock'];
 
 /** Чего не хватает механик места — уровень под него пока не подобрать. */
 export function missingMechanics(slot: Slot): Mechanic[] {
@@ -13,6 +13,13 @@ export function missingMechanics(slot: Slot): Mechanic[] {
 }
 
 const inRange = (v: number, r: [number, number]) => v >= r[0] && v <= r[1];
+
+/** На сколько колёс замок на месте плана (этап 8.2): знакомство, лёгкие и передышка — 1, средние — 1–2, сложный и испытание — 2. */
+export function lockRange(slot: Slot): [number, number] {
+  if (!slot.needs.includes('lock') && !slot.allows.includes('lock')) return [0, 0];
+  if (slot.intro.length || slot.role === 'easy' || slot.role === 'breather') return [1, 1];
+  return slot.role === 'harder' || slot.role === 'challenge' ? [2, 2] : [1, 2];
+}
 
 /** Сколько деталей в ящиках на месте плана (этап 8.1): знакомство — 2, лёгкие и передышка — 2–3, остальные — 3–5. */
 export function boxRange(slot: Slot): [number, number] {
@@ -45,6 +52,10 @@ export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string
   if (boxed && !slot.needs.includes('box') && !slot.allows.includes('box')) return 'ящики раньше времени';
   const boxes = lv.shelves.flat().filter((p) => p.endsWith('?')).length;
   if (slot.needs.includes('box') && !inRange(boxes, boxRange(slot))) return 'число ящиков';
+  const locked = (lv.locks ?? []).filter((n) => n > 0);
+  if (slot.needs.includes('lock') && !locked.length) return 'нет замка';
+  if (locked.length && !slot.needs.includes('lock') && !slot.allows.includes('lock')) return 'замок раньше времени';
+  if (slot.needs.includes('lock') && !inRange(Math.max(...locked), lockRange(slot))) return 'число колёс на замке';
   if ((lv.moves === null) !== (slot.reserve === null)) return 'лимит';
   if (lv.moves !== null && slot.reserve && !inRange(lv.moves - m.minMoves, slot.reserve)) return 'запас';
   if (slot.intro.includes('shelf') && shelves !== slot.shelves[1]) return 'полки (знакомство)';

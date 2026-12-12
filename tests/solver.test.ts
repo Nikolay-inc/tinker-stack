@@ -77,5 +77,6 @@ describe('подсказка', () => {
       expect(isWon(s), `уровень ${level.id}`).toBe(true);
       if (level.moves !== null) expect(s.moves).toBeLessThanOrEqual(level.moves);
     }
-  });
+    // Каждый шаг — полный перебор решателя; уровней всё больше (50 — около 40 с без нагрузки).
+  }, 240_000);
 });

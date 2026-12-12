@@ -15,6 +15,8 @@ export interface LevelJson {
   magnet?: boolean;
   /** Что появляется впервые: shelf, color, limit, magnet, rust… (план — src/levels/curve.ts). */
   intro?: string[];
+  /** Замки (этап 8.2): по полкам снизу вверх — сколько колёс собрать, чтобы полка открылась (0 — открыта). */
+  locks?: number[];
   /** Заранее посчитанное облегчение (npm run ease): полки, лимит, минимум ходов. */
   ease?: { shelves: string[][]; moves: number | null; minMoves: number }[];
 }
@@ -31,6 +33,7 @@ export function parseLevel(id: number, json: LevelJson): Level {
     tutorial: json.tutorial ?? null,
     magnet: json.magnet ?? true,
     intro: json.intro ?? [],
+    ...(json.locks?.some((n) => n > 0) ? { locks: json.locks } : {}),
     ease: json.ease?.map((e) => ({ shelves: e.shelves.map((s) => s.map(parsePiece)), moves: e.moves, minMoves: e.minMoves })),
   };
 }
@@ -91,6 +94,15 @@ export function validateLevel(level: Level): string[] {
     if (m2 - o2 !== MERGE_COUNT * o3) {
       err.push(`${tag}: квадратов ${m2} (старт ${n2} + из кругов ${made2}), нужно ${o2} в заказ + ${MERGE_COUNT * o3} на звёзды`);
     }
+  }
+  // Замки: по одному числу на полку; колёс, которые можно собрать, должно хватить на каждый замок.
+  if (level.locks) {
+    if (level.locks.length > level.shelves.length) err.push(`замков ${level.locks.length}, а полок ${level.shelves.length}`);
+    if (level.locks.some((n) => !Number.isInteger(n) || n < 0)) err.push('замок — целое число колёс ≥ 0');
+    const wheels = colorBalance(level).reduce((a, b) => a + Math.floor((b.start[1] + Math.floor(b.start[0] / MERGE_COUNT)) / MERGE_COUNT), 0);
+    const most = Math.max(0, ...level.locks);
+    if (most > wheels) err.push(`замок на ${most} кол., а собрать можно ${wheels}`);
+    if (level.locks.every((n) => n > 0)) err.push('все полки на замке');
   }
   if (level.moves !== null) {
     if (!level.stars) err.push('у уровня с лимитом нет порогов звёзд');

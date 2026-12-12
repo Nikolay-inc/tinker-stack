@@ -10,7 +10,9 @@ import {
   apply,
   canPick,
   canStash,
+  hasLocks,
   hasObstacle,
+  isLocked,
   initialState,
   isDeadEnd,
   isWon,
@@ -45,6 +47,7 @@ import { showChallengeReward } from '../ui/workshopPanels';
 import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, type Reward } from '../storage';
 import { drawBolt, drawCoin } from '../ui/currency';
 import { addBackground, Button, drawIcon, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
+import { LOCKED_TINT, LockView } from '../ui/lockView';
 import { drawPlank, drawRack } from '../ui/garage';
 import { arrowStart, placePlaque } from '../ui/plaque';
 import type { Rect } from '../ui/decorLayout';
@@ -87,7 +90,7 @@ interface Plaque {
 }
 
 /** Порядок новинок на уровне: сначала главная по смыслу (механика, лимит ходов), потом остальные. */
-const INTRO_ORDER = ['box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
+const INTRO_ORDER = ['lock', 'box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
 /** Притушить ржавую деталь, которую нельзя взять (светлее, чем обычную закрытую). */
 const RUSTY_TINT = 0xd6c8ba;
 
@@ -147,6 +150,8 @@ export class GameScene extends Phaser.Scene {
   private pieces: Img[][] = [];
   private shelfG: Phaser.GameObjects.Graphics[] = [];
   private hlG: Phaser.GameObjects.Graphics[] = [];
+  /** Замки на полках (этап 8.2): цепь и висячий замок; null — полка открыта. */
+  private lockViews: (LockView | null)[] = [];
   private orderSlots: OrderSlot[] = [];
   private movesText!: Phaser.GameObjects.Text;
   private movesLabel!: Phaser.GameObjects.Text;
@@ -217,7 +222,7 @@ export class GameScene extends Phaser.Scene {
       this.state = initialState(this.level, { extraShelves: this.ease === 'shelf' ? 1 : 0, boosters });
       this.limit = this.level.moves === null ? null : this.level.moves + (this.ease === 'moves' ? EASE_MOVES : 0);
     }
-    if (!this.state.shelves.some(hasObstacle)) this.state = { ...this.state, keys: 0 };
+    if (!this.state.shelves.some(hasObstacle) && !hasLocks(this.state)) this.state = { ...this.state, keys: 0 };
     this.starLimit = this.limit;
     this.history = [];
     this.extraUsed = false;
@@ -422,6 +427,7 @@ export class GameScene extends Phaser.Scene {
     this.pieceScale = this.layout.piece / PIECE_TEX;
     this.shelfG = [];
     this.hlG = [];
+    this.lockViews = [];
     drawRack(this.add.graphics().setDepth(0), this.layout);
     const L = this.layout;
     L.shelves.forEach((box, i) => {
@@ -458,6 +464,41 @@ export class GameScene extends Phaser.Scene {
         return img;
       }),
     );
+    this.renderLocks();
+    this.refreshAccess();
+  }
+
+  /** Замки по состоянию: появились (отмена) — нарисовать, открылись — убрать, число — обновить. */
+  private renderLocks() {
+    this.layout.shelves.forEach((box, i) => {
+      const n = this.state.locks[i] ?? 0;
+      const v = this.lockViews[i];
+      if (n > 0 && !v) this.lockViews[i] = new LockView(this, box, this.layout.piece, n);
+      else if (n === 0 && v) {
+        v.destroy();
+        this.lockViews[i] = null;
+      } else if (v && v.label.text !== String(n)) v.label.setText(String(n));
+    });
+  }
+
+  /** Собрано колесо: замки подпрыгивают и показывают, сколько осталось; открытые падают вместе с цепью. */
+  private animateLocks(fx: NonNullable<Effects['locks']>) {
+    for (const i of fx.shelves) {
+      const v = this.lockViews[i];
+      if (!v) continue;
+      if (fx.opened.includes(i)) {
+        this.lockViews[i] = null;
+        this.sparks.setParticleTint(0xe8b64a);
+        this.sparks.explode(16, v.x, v.y);
+        this.sparks.setParticleTint(0xffffff);
+        sfx.unlock();
+        v.open();
+        this.wobbleShelf(i);
+      } else {
+        v.setCount(this.state.locks[i]);
+        sfx.tap();
+      }
+    }
     this.refreshAccess();
   }
 
@@ -469,8 +510,10 @@ export class GameScene extends Phaser.Scene {
     this.pieces.forEach((col, i) => {
       const g = topGroup(this.state.shelves[i]);
       const free = g ? g.count : 0;
+      const locked = isLocked(this.state, i);
       col.forEach((img, k) => {
         if (!img.active) return;
+        if (locked) return void img.setTint(LOCKED_TINT);
         // Ржавую деталь притушиваем слабее: её цвет должен оставаться узнаваемым (замок на ней и так говорит «не взять»).
         const p = this.state.shelves[i][k];
         if (k < col.length - free) img.setTint(p && isObstacle(p) ? RUSTY_TINT : BLOCKED_TINT);
@@ -810,6 +853,15 @@ export class GameScene extends Phaser.Scene {
         this.tutorialStep();
         return;
       }
+      if (isLocked(this.state, i)) {
+        sfx.invalid();
+        this.shakeShelf(i);
+        const v = this.lockViews[i];
+        if (v) this.tweens.add({ targets: v.pad, angle: { from: -14, to: 0 }, duration: 380, ease: 'Elastic.easeOut' });
+        this.showToast(t('lock_stuck', { n: this.state.locks[i] }));
+        this.tutorialStep();
+        return;
+      }
       if (!canPick(this.state, i)) {
         sfx.invalid();
         this.shakeShelf(i);
@@ -1053,6 +1105,10 @@ export class GameScene extends Phaser.Scene {
       r.fx.unrust ? this.animateUnrust(r.fx, done) : r.fx.spare ? this.animateSpare(r.fx, done) : this.animateMove(r.fx, a.kind === 'magnet', done);
     // Ящики: с полки ушли детали — верхний ящик открывается (массив картинок полки уже обновлён анимацией).
     if (r.fx.opened?.length) this.animateOpen(r.fx.opened);
+    const merged = () => {
+      if (r.fx.locks) this.animateLocks(r.fx.locks);
+      this.afterAction();
+    };
     animate(() => {
       if (!r.fx.merge) return this.afterAction();
       // Уровень знакомства со слиянием: первое слияние замедлено, плашка-значки «4 × гайка = шестерёнка».
@@ -1064,9 +1120,9 @@ export class GameScene extends Phaser.Scene {
         // Скорость возвращается, когда деталь долетит до бланка (победу покажет win — там тоже сброс).
         this.animateMerge(r.fx, () => {
           this.time.delayedCall(400, () => this.normalSpeed());
-          this.afterAction();
+          merged();
         });
-      } else this.animateMerge(r.fx, () => this.afterAction());
+      } else this.animateMerge(r.fx, merged);
     });
   }
 
@@ -1255,6 +1311,7 @@ export class GameScene extends Phaser.Scene {
   /** Ключ: гаечный ключ проворачивается над деталью, ржавчина осыпается искрами, деталь снова чистая. */
   private animateUnrust(fx: Effects, done: () => void) {
     const u = fx.unrust!;
+    if (u.kind === 'lock') return this.animateLockKey(u.shelf, done);
     const img = this.pieces[u.shelf][u.index];
     const p = this.slot(u.shelf, u.index);
     const w = this.add.graphics().setDepth(70).setPosition(p.x + this.layout.piece * 0.25, p.y - this.layout.piece * 0.25);
@@ -1272,6 +1329,28 @@ export class GameScene extends Phaser.Scene {
       this.refreshAccess();
     });
     this.time.delayedCall(620, done);
+  }
+
+  /** Ключ открывает замок: гаечный ключ проворачивается у замка, замок с цепью падают. */
+  private animateLockKey(shelf: number, done: () => void) {
+    const v = this.lockViews[shelf];
+    if (!v) return done();
+    const w = this.add.graphics().setDepth(70).setPosition(v.x - this.layout.piece * 0.2, v.y - this.layout.piece * 0.2);
+    drawIcon(w, 'wrench', this.layout.piece * 0.9, 0xd9dde2);
+    w.setAngle(-50).setAlpha(0);
+    this.tweens.add({ targets: w, alpha: 1, duration: 120 });
+    this.tweens.add({ targets: w, angle: 30, duration: 360, delay: 100, ease: 'Back.easeOut' });
+    this.time.delayedCall(360, () => {
+      this.animateLocks({ shelves: [shelf], opened: [shelf] });
+      this.tweens.add({ targets: w, alpha: 0, duration: 200, delay: 120, onComplete: () => w.destroy() });
+    });
+    this.time.delayedCall(620, done);
+  }
+
+  /** Где у полки помеха для ключа: замок — у правого края, деталь — на своём месте. */
+  private keySpot(shelf: number, index: number) {
+    const v = this.lockViews[shelf];
+    return index < 0 && v ? { x: v.x, y: v.y } : this.slot(shelf, Math.max(0, index));
   }
 
   private wobbleShelf(i: number) {
@@ -1770,6 +1849,20 @@ export class GameScene extends Phaser.Scene {
     const pulse = (targets: object[], k = 1.18) => targets.length && this.tweens.add({ targets, scale: `*=${k}`, duration: 260, yoyo: true, repeat: 3, ease: 'Sine.easeInOut' });
     if (intro.includes('merge')) this.slowMerge = true;
     const steps: Record<string, Plaque | null> = {};
+    if (intro.includes('lock')) {
+      // Замки пульсируют, плашка у первого, потом рука показывает первый ход.
+      const views = this.lockViews.filter((v): v is LockView => !!v);
+      if (views.length)
+        steps.lock = {
+          text: t('intro_lock', { n: this.state.locks.find((n) => n > 0) ?? 1 }),
+          at: { x: views[0].x, y: views[0].y },
+          before: () => views.forEach((v) => v.pulse(true)),
+          after: () => {
+            views.forEach((v) => v.pulse(false));
+            this.autoHint();
+          },
+        };
+    }
     if (intro.includes('box')) {
       // Ящики пульсируют, плашка у первого, потом рука показывает ход, который его откроет.
       const boxes: Phaser.GameObjects.Image[] = [];
@@ -1986,7 +2079,7 @@ export class GameScene extends Phaser.Scene {
       this.guide.push(glow);
     };
     if (a.kind === 'key' && fx.unrust) {
-      const p = this.slot(a.shelf, fx.unrust.index);
+      const p = this.keySpot(a.shelf, fx.unrust.index);
       glowAt(p);
       if (this.keyArmed || !this.keyBtn) this.pointHand([p], loops);
       else this.pointHand([{ x: this.keyBtn.x, y: this.keyBtn.y }, p], loops);
@@ -2199,7 +2292,8 @@ export class GameScene extends Phaser.Scene {
   private showToast(msg: string) {
     this.clearToast();
     const t = text(this, W / 2, this.btnY - 150, msg, 42).setDepth(80).setAlpha(0);
-    t.setBackgroundColor('rgba(40,22,10,0.85)').setPadding(28, 14, 28, 14);
+    // Длинная подсказка переносится по ширине поля — не уходит за край экрана.
+    t.setBackgroundColor('rgba(40,22,10,0.85)').setPadding(28, 14, 28, 14).setWordWrapWidth(W - 220, true).setAlign('center');
     this.tweens.add({ targets: t, alpha: 1, y: this.btnY - 165, duration: 200 });
     this.toast = t;
   }
