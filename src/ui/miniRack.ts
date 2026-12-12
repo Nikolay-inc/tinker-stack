@@ -4,7 +4,7 @@
 
 import Phaser from 'phaser';
 import { apply, topGroup } from '../core/game';
-import { isRusty } from '../core/pieces';
+import { isObstacle } from '../core/pieces';
 import type { Action, State } from '../core/types';
 import { HAND_TIP, pieceKey, PIECE_TEX } from './draw';
 import { drawPlank, drawRack } from './garage';
@@ -82,7 +82,7 @@ export class MiniRack {
     this.pieces.forEach((col, i) => {
       const g = topGroup(this.state.shelves[i]);
       const free = g ? g.count : 0;
-      col.forEach((img, k) => (k < col.length - free ? img.setTint(isRusty(this.state.shelves[i][k]) ? 0xd6c8ba : BLOCKED_TINT) : img.clearTint()));
+      col.forEach((img, k) => (k < col.length - free ? img.setTint(isObstacle(this.state.shelves[i][k]) ? 0xd6c8ba : BLOCKED_TINT) : img.clearTint()));
     });
   }
 
@@ -140,6 +140,15 @@ export class MiniRack {
     for (const { m, img } of moving) {
       this.pieces[m.from] = this.pieces[m.from].filter((x) => x !== img);
       this.pieces[m.to][m.toIndex] = img;
+    }
+    // Ящик открылся: крышка отлетает, внутри — деталь (этап 8.1).
+    for (const o of r.fx.opened ?? []) {
+      const img = this.pieces[o.shelf][o.index];
+      if (!img) continue;
+      const lid = this.scene.add.image(img.x, img.y, 'piece-box').setScale(this.scale).setDepth(30).setRotation(SHELF_TILT);
+      img.setTexture(pieceKey(r.state.shelves[o.shelf][o.index])).setScale(this.scale * 0.5).clearTint();
+      this.scene.tweens.add({ targets: lid, y: img.y - this.L.piece, x: img.x + this.L.piece * 0.4, angle: 70, alpha: 0, duration: 480, ease: 'Quad.easeOut', onComplete: () => lid.destroy() });
+      await this.tween({ targets: img, scale: this.scale, duration: 320, ease: 'Back.easeOut' });
     }
     // Слияние: четыре детали съезжаются, на их месте — деталь следующего уровня.
     if (r.fx.merge) {

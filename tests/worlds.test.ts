@@ -29,9 +29,10 @@ describe('миры и сквозные номера уровней', () => {
     expect(isChallenge(11)).toBe(false);
   });
 
-  it('готовые уровни — в гараже, номера подряд с 1; остальные места — «Скоро»', () => {
+  it('готовые уровни — по мирам, номера подряд с 1; остальные места — «Скоро»', () => {
     const n = LEVELS.length;
-    expect(WORLDS[0].levels.map((l) => l.id)).toEqual(Array.from({ length: n }, (_, i) => i + 1));
+    expect(WORLDS.flatMap((w) => w.levels.map((l) => l.id))).toEqual(Array.from({ length: n }, (_, i) => i + 1));
+    for (const w of WORLDS) for (const l of w.levels) expect(l.id >= w.first && l.id < w.first + w.count, `${w.id}: ${l.id}`).toBe(true);
     expect(LEVELS.map((l) => l.id)).toEqual(LEVELS.map((_, i) => i + 1));
     expect(levelByNum(n)?.id).toBe(n);
     expect(levelByNum(n + 1)).toBeNull();

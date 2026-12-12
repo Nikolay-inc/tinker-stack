@@ -8,13 +8,13 @@ import { parseLevel } from './core/level';
 import type { Action, State } from './core/types';
 import { SaveService } from './save/SaveService';
 
-export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust';
+export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust' | 'box';
 
 /** Шаг демонстрации: перенос (палец тянет группу), неудачный перенос (полка трясётся), магнит. */
 export type DemoStep = { move: [number, number] } | { fail: [number, number] } | { magnet: number };
 
 export interface DemoPhase {
-  /** Полки снизу вверх в записи JSON («r1»); ржавые детали — с «!» (этап 5.4). */
+  /** Полки снизу вверх в записи JSON («r1»); ржавые детали — с «!» (этап 5.4), в ящике — с «?» (этап 8.1). */
   shelves: string[][];
   order: Record<string, number>;
   steps: DemoStep[];
@@ -47,13 +47,18 @@ export const RULE_CARDS: Record<RuleId, RuleCard> = {
     id: 'rust',
     phases: [{ shelves: [['r1!', 'r1', 'r1'], ['b1', 'r1'], ['r1!']], order: { r2: 1 }, steps: [{ fail: [2, 0] }, { move: [1, 0] }] }],
   },
+  // Ящик открывается, когда над ним освободилось место: под гайкой оказалась синяя — к ней три синие (этап 8.1).
+  box: {
+    id: 'box',
+    phases: [{ shelves: [['b1?', 'r1'], ['r1', 'r1'], ['b1', 'b1', 'b1']], order: { b2: 1 }, steps: [{ move: [0, 1] }, { move: [2, 0] }] }],
+  },
 };
 
 /** На каком уровне карточка показывается впервые. merge — только в «Как играть»: на уровне 1 учит рука, без текста. */
-export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21 };
+export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21, box: 31 };
 
 /** Порядок карточек в «Как играть». */
-export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust'];
+export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust', 'box'];
 
 const tipId = (id: RuleId) => `rule_${id}`;
 

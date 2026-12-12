@@ -1,6 +1,8 @@
 // Правила игры: неизменяемое состояние, ходы, слияние, заказ, магнит, звёзды.
+// Ящик (этап 8.1): скрытые детали лежат под открытыми; верхняя открывается, как только оказывается сверху полки
+// (openTop после каждого действия, которое что-то с полки забрало).
 
-import { clean, isRusty, nextRank } from './pieces';
+import { clean, isHidden, isObstacle, isRusty, nextRank, reveal } from './pieces';
 import { CAPACITY, MAGNET_PULL, MAX_RANK, MERGE_COUNT, type Action, type Effects, type Level, type State } from './types';
 
 export interface StartOptions {
@@ -18,6 +20,7 @@ export interface Boosters {
 
 export function initialState(level: Level, opts: StartOptions = {}): State {
   const shelves = level.shelves.map((s) => s.join(''));
+  shelves.forEach((_, i) => openTop(shelves, i));
   for (let i = 0; i < (opts.extraShelves ?? 0); i++) shelves.push('');
   return {
     shelves,
@@ -30,13 +33,24 @@ export function initialState(level: Level, opts: StartOptions = {}): State {
   };
 }
 
-/** Есть ли ржавчина (или, позже, другая помеха, которую снимает ключ) на полке. */
-export const hasRust = (shelf: string) => [...shelf].some(isRusty);
+/** Есть ли на полке помеха, которую снимает ключ: ржавчина или крышка ящика (позже — замок). */
+export const hasObstacle = (shelf: string) => [...shelf].some(isObstacle);
+/** Есть ли в ящиках полки скрытые детали. */
+export const hasHidden = (shelf: string) => [...shelf].some(isHidden);
 
 /** Полки, на которых ключ может снять помеху (если ключи есть). */
 export function keyTargets(s: State): number[] {
   if (s.keys <= 0) return [];
-  return s.shelves.map((_, i) => i).filter((i) => hasRust(s.shelves[i]));
+  return s.shelves.map((_, i) => i).filter((i) => hasObstacle(s.shelves[i]));
+}
+
+/** Верхняя деталь полки в ящике — открывается (крышка снята). Возвращает номер открытой детали или -1. */
+function openTop(shelves: string[], i: number, fx?: Effects): number {
+  const sh = shelves[i];
+  if (!sh || !isHidden(sh[sh.length - 1])) return -1;
+  shelves[i] = sh.slice(0, -1) + reveal(sh[sh.length - 1]);
+  fx?.opened?.push({ shelf: i, index: sh.length - 1 });
+  return sh.length - 1;
 }
 
 /** Можно ли отложить верхнюю группу полки from в место slot запасной полки. */
@@ -177,19 +191,21 @@ function settle(shelves: string[], need: number[], orderPieces: string[], shelf:
 export function apply(s: State, a: Action): { state: State; fx: Effects } | null {
   const shelves = s.shelves.slice();
   const need = s.need.slice();
-  const fx: Effects = { moved: [], merge: null, delivered: null, rustOff: null, spare: null, unrust: null };
+  const fx: Effects = { moved: [], merge: null, delivered: null, rustOff: null, spare: null, unrust: null, opened: [] };
   if (a.kind === 'key') {
     if (s.keys <= 0) return null;
     const sh = shelves[a.shelf] ?? '';
+    // Ключ снимает верхнюю помеху полки: ржавчину или крышку ящика.
     let index = -1;
     for (let i = sh.length - 1; i >= 0; i--)
-      if (isRusty(sh[i])) {
+      if (isObstacle(sh[i])) {
         index = i;
         break;
       }
     if (index < 0) return null;
-    shelves[a.shelf] = sh.slice(0, index) + clean(sh[index]) + sh.slice(index + 1);
-    fx.unrust = { shelf: a.shelf, index };
+    const box = isHidden(sh[index]);
+    shelves[a.shelf] = sh.slice(0, index) + (box ? reveal(sh[index]) : clean(sh[index])) + sh.slice(index + 1);
+    fx.unrust = box ? { shelf: a.shelf, index, kind: 'box' } : { shelf: a.shelf, index };
     return { state: { ...s, shelves, keys: s.keys - 1 }, fx };
   }
   if (a.kind === 'stash') {
@@ -200,6 +216,7 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
     const spare = s.spare.slice();
     spare[a.slot] = g.piece.repeat(g.count);
     fx.spare = { dir: 'in', slot: a.slot, shelf: a.from, piece: g.piece, count: g.count, shelfIndex: src.length - g.count };
+    openTop(shelves, a.from, fx);
     return { state: { ...s, shelves, spare, moves: s.moves + 1 }, fx };
   }
   if (a.kind === 'unstash') {
@@ -212,6 +229,7 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
     spare[a.slot] = g.slice(n);
     fx.spare = { dir: 'out', slot: a.slot, shelf: a.to, piece: g[0], count: n, shelfIndex: dst.length };
     settle(shelves, need, s.orderPieces, a.to, fx);
+    openTop(shelves, a.to, fx);
     return { state: { ...s, shelves, need, spare, moves: s.moves + 1 }, fx };
   }
   if (a.kind === 'move') {
@@ -225,7 +243,9 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
     }
     shelves[a.from] = src.slice(0, src.length - n);
     shelves[a.to] = dst + piece.repeat(n);
+    openTop(shelves, a.from, fx);
     settle(shelves, need, s.orderPieces, a.to, fx);
+    openTop(shelves, a.to, fx);
     return { state: { ...s, shelves, need, moves: s.moves + 1 }, fx };
   }
   const n = magnetCount(s, a.shelf);
@@ -241,10 +261,12 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
     const k = Math.min(g.count, quota);
     for (let j = 0; j < k; j++) fx.moved.push({ from: i, fromIndex: shelves[i].length - 1 - j, to: a.shelf, toIndex: toIndex++, piece });
     shelves[i] = shelves[i].slice(0, shelves[i].length - k);
+    openTop(shelves, i, fx);
     quota -= k;
   }
   shelves[a.shelf] = dst + piece.repeat(n);
   settle(shelves, need, s.orderPieces, a.shelf, fx);
+  openTop(shelves, a.shelf, fx);
   return { state: { ...s, shelves, need, magnets: s.magnets - 1 }, fx };
 }
 

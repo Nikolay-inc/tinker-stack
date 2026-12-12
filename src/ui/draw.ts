@@ -2,9 +2,9 @@
 
 import Phaser from 'phaser';
 import { COLORS, MAX_RANK } from '../core/types';
-import { code } from '../core/pieces';
+import { code, isHidden } from '../core/pieces';
 import { C, FONT, FONT_BODY, H, W } from './theme';
-import { drawPiece, drawRust, PIECE_TEX } from './parts';
+import { drawBox, drawPiece, drawRust, PIECE_TEX } from './parts';
 import { setFitted } from './UIText';
 import { keepFitted, type ViewRect } from './viewport';
 import { BG_H, CAR_H, CAR_W, CONE_TEX, DECOR_PAD, decorTextures, drawCar, drawCone, drawGarage, drawLamp, drawVignette, LAMP, LAMP_TEX } from './garage';
@@ -15,7 +15,8 @@ export { PIECE_TEX };
 type G = Phaser.GameObjects.Graphics;
 type Ctx = CanvasRenderingContext2D;
 
-export const pieceKey = (p: string) => `piece-${p}`;
+/** Текстура детали; деталь в ящике (этап 8.1) — одна общая текстура ящика: что внутри, не видно. */
+export const pieceKey = (p: string) => (isHidden(p) ? 'piece-box' : `piece-${p}`);
 
 /** Создаёт все текстуры один раз при загрузке. */
 export function createTextures(scene: Phaser.Scene) {
@@ -55,6 +56,7 @@ export function createTextures(scene: Phaser.Scene) {
   canvasTex(scene, 'cone', CONE_TEX.w, CONE_TEX.h, drawCone);
   canvasTex(scene, 'car', CAR_W, CAR_H, (ctx) => drawCar(ctx, 0, 0, 1));
   canvasTex(scene, 'hand', 150, 190, drawHand);
+  canvasTex(scene, 'piece-box', PIECE_TEX, PIECE_TEX, drawBox);
   for (const c of COLORS) for (let r = 1; r <= MAX_RANK; r++) {
     const p = code(c, r as 1 | 2 | 3);
     canvasTex(scene, pieceKey(p), PIECE_TEX, PIECE_TEX, (ctx) => drawPiece(ctx, c, r));

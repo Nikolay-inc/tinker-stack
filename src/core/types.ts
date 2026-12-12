@@ -100,5 +100,7 @@ export interface Effects {
   /** Запасная полка: группа ушла с полки в место slot (in) или вернулась на полку (out). */
   spare?: { dir: 'in' | 'out'; slot: number; shelf: number; piece: string; count: number; shelfIndex: number } | null;
   /** Ключ снял ржавчину с детали (полка, номер снизу). */
-  unrust?: { shelf: number; index: number } | null;
+  unrust?: { shelf: number; index: number; kind?: 'rust' | 'box' } | null;
+  /** Открылись детали из ящика (оказались сверху полки): полка и место. */
+  opened?: { shelf: number; index: number }[];
 }

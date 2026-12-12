@@ -19,6 +19,7 @@ import { t, tk } from '../i18n';
 import { C, W } from '../ui/theme';
 import { addHeader, addTabBar, showCurrencyIntro, TAB_BAR_HALF, tabCenter, type Tab } from '../ui/meta';
 import { markTip, tipSeen, tutorialDone } from '../tutorial';
+import { districtOpen } from '../core/workshop';
 import { uiText } from '../ui/UIText';
 import { Modal } from '../ui/Modal';
 import { richText } from '../ui/currency';
@@ -71,6 +72,12 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create() {
+    // «Свалка» открылась (уровень 30 пройден или пропущен) и в ней есть уровни — сначала сцена въезда (один раз).
+    const prog = loadProgress();
+    if (!tipSeen('world_scrapyard') && districtOpen('scrapyard', prog) && LEVELS.some((l) => l.id > 30 && l.id <= 60)) {
+      this.scene.start('ScrapyardIntro');
+      return;
+    }
     this.velocity = 0;
     this.drag = null;
     this.culled = [];

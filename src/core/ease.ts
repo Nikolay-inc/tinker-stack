@@ -8,6 +8,7 @@
 // Обучающий уровень (keepLayout): раскладку не трогаем — +1 пустая полка без лимита, +EASE_MOVES ходов с лимитом;
 // на втором шаге — ещё полка.
 
+import { boxFair, hasBoxes } from './box';
 import { initialState } from './game';
 import { mulberry32 } from './generator';
 import { validateLevel } from './level';
@@ -112,6 +113,8 @@ export function easeSteps(level: Level, keepLayout: boolean): EaseStep[] {
       const lv = { ...level, shelves: f.shelves, moves };
       const s = safetyReport(lv, 2);
       if (s.safeMoves < 2 || s.firstMoves < 4) continue;
+      // Ящики: облегчённая раскладка тоже не должна требовать угадывания.
+      if (hasBoxes(lv) && !boxFair(lv, { limit: moves ?? undefined }).ok) continue;
       chosen = { shelves: f.shelves, moves, minMoves: f.min };
       break;
     }
@@ -144,6 +147,7 @@ export function checkEase(level: Level, min: number): string[] {
       if (m !== e.minMoves) err.push(`${tag}: минимум ${m}, а в JSON ${e.minMoves} — запусти npm run ease`);
       if (m > min) err.push(`${tag}: минимум ${m} больше, чем у уровня (${min})`);
       if (e.moves !== null && m > e.moves) err.push(`${tag}: минимум ${m} больше лимита ${e.moves}`);
+      if (hasBoxes(lv) && !boxFair(lv).ok) err.push(`${tag}: ящики — без угадывания не решить`);
     }
   });
   if (steps[1].minMoves > steps[0].minMoves) err.push('второй шаг облегчения труднее первого');

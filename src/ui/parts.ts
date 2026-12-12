@@ -278,3 +278,93 @@ export function drawRust(ctx: Ctx, seed: number) {
   ctx.fill();
   ctx.restore();
 }
+
+/**
+ * Деталь в ящике (этап 8.1): небольшой деревянный ящик со свалки — доски, обвязка по краю, гвозди, на крышке
+ * трафаретный «?». Какая деталь внутри — не видно; ящик чуть меньше детали, чтобы стопка выглядела как стопка.
+ */
+export function drawBox(ctx: Ctx) {
+  const S = PIECE_TEX;
+  const m = S * 0.1;
+  const w = S - m * 2;
+  const r = S * 0.06;
+  const rr = (x: number, y: number, ww: number, hh: number, rad: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + ww, y, x + ww, y + hh, rad);
+    ctx.arcTo(x + ww, y + hh, x, y + hh, rad);
+    ctx.arcTo(x, y + hh, x, y, rad);
+    ctx.arcTo(x, y, x + ww, y, rad);
+    ctx.closePath();
+  };
+  // Тень под ящиком.
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  rr(m + S * 0.02, m + S * 0.04, w, w, r);
+  ctx.fill();
+  // Корпус: тёплое дерево с вертикальным градиентом.
+  const g = ctx.createLinearGradient(0, m, 0, m + w);
+  g.addColorStop(0, '#c48a4e');
+  g.addColorStop(1, '#8f5a2c');
+  ctx.fillStyle = g;
+  rr(m, m, w, w, r);
+  ctx.fill();
+  // Доски: три горизонтальные, щели между ними и волокна.
+  ctx.save();
+  rr(m, m, w, w, r);
+  ctx.clip();
+  const plank = w / 3;
+  for (let i = 0; i < 3; i++) {
+    const y = m + i * plank;
+    ctx.fillStyle = i % 2 ? 'rgba(255,220,170,0.08)' : 'rgba(60,30,10,0.08)';
+    ctx.fillRect(m, y, w, plank);
+    ctx.strokeStyle = 'rgba(70,38,14,0.35)';
+    ctx.lineWidth = S * 0.008;
+    for (let k = 0; k < 3; k++) {
+      const yy = y + plank * (0.25 + k * 0.25);
+      ctx.beginPath();
+      ctx.moveTo(m, yy);
+      ctx.bezierCurveTo(m + w * 0.3, yy - S * 0.01, m + w * 0.7, yy + S * 0.012, m + w, yy);
+      ctx.stroke();
+    }
+    if (i > 0) {
+      ctx.fillStyle = '#4a2a12';
+      ctx.fillRect(m, y - S * 0.008, w, S * 0.016);
+    }
+  }
+  ctx.restore();
+  // Обвязка по краю — рамка из тёмных брусков.
+  ctx.strokeStyle = '#5e3818';
+  ctx.lineWidth = S * 0.07;
+  rr(m + S * 0.035, m + S * 0.035, w - S * 0.07, w - S * 0.07, r * 0.6);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,214,160,0.35)';
+  ctx.lineWidth = S * 0.012;
+  rr(m + S * 0.012, m + S * 0.012, w - S * 0.024, w - S * 0.024, r);
+  ctx.stroke();
+  // Гвозди по углам.
+  for (const [x, y] of [
+    [m + S * 0.07, m + S * 0.07],
+    [m + w - S * 0.07, m + S * 0.07],
+    [m + S * 0.07, m + w - S * 0.07],
+    [m + w - S * 0.07, m + w - S * 0.07],
+  ]) {
+    ctx.fillStyle = '#2c2620';
+    ctx.beginPath();
+    ctx.arc(x, y, S * 0.022, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#b9bec3';
+    ctx.beginPath();
+    ctx.arc(x - S * 0.005, y - S * 0.005, S * 0.012, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Трафаретный «?» по центру (краска чуть облупилась).
+  ctx.save();
+  ctx.font = `900 ${Math.round(S * 0.5)}px "Russo One", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(40,20,6,0.45)';
+  ctx.fillText('?', S / 2 + S * 0.012, S / 2 + S * 0.03);
+  ctx.fillStyle = '#ffd66b';
+  ctx.fillText('?', S / 2, S / 2 + S * 0.02);
+  ctx.restore();
+}

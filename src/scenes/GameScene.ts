@@ -10,7 +10,7 @@ import {
   apply,
   canPick,
   canStash,
-  hasRust,
+  hasObstacle,
   initialState,
   isDeadEnd,
   isWon,
@@ -18,6 +18,7 @@ import {
   magnetCount,
   spareActions,
   magnetTargets,
+  meaningfulMoves,
   moveCount,
   orderProgress,
   outOfMoves,
@@ -35,7 +36,7 @@ import { pendingRules, rulesOfLevel } from '../rules';
 import { newColors } from '../teach';
 import { markTip, tipSeen } from '../tutorial';
 import { RULES_CLOSED } from './RulesScene';
-import { colorOf, isRusty, rankOf } from '../core/pieces';
+import { colorOf, isHidden, isObstacle, isRusty, rankOf } from '../core/pieces';
 import { hint, solvableFrom, solve, TOOL_STATES } from '../core/solver';
 import type { Action, Effects, Level, State } from '../core/types';
 import { isChallenge, LEVELS } from '../levels/index';
@@ -86,7 +87,7 @@ interface Plaque {
 }
 
 /** Порядок новинок на уровне: сначала главная по смыслу (механика, лимит ходов), потом остальные. */
-const INTRO_ORDER = ['rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
+const INTRO_ORDER = ['box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
 /** Притушить ржавую деталь, которую нельзя взять (светлее, чем обычную закрытую). */
 const RUSTY_TINT = 0xd6c8ba;
 
@@ -216,7 +217,7 @@ export class GameScene extends Phaser.Scene {
       this.state = initialState(this.level, { extraShelves: this.ease === 'shelf' ? 1 : 0, boosters });
       this.limit = this.level.moves === null ? null : this.level.moves + (this.ease === 'moves' ? EASE_MOVES : 0);
     }
-    if (!this.state.shelves.some(hasRust)) this.state = { ...this.state, keys: 0 };
+    if (!this.state.shelves.some(hasObstacle)) this.state = { ...this.state, keys: 0 };
     this.starLimit = this.limit;
     this.history = [];
     this.extraUsed = false;
@@ -471,7 +472,8 @@ export class GameScene extends Phaser.Scene {
       col.forEach((img, k) => {
         if (!img.active) return;
         // Ржавую деталь притушиваем слабее: её цвет должен оставаться узнаваемым (замок на ней и так говорит «не взять»).
-        if (k < col.length - free) img.setTint(isRusty(this.state.shelves[i][k]) ? RUSTY_TINT : BLOCKED_TINT);
+        const p = this.state.shelves[i][k];
+        if (k < col.length - free) img.setTint(p && isObstacle(p) ? RUSTY_TINT : BLOCKED_TINT);
         else img.clearTint();
       });
     });
@@ -1049,6 +1051,8 @@ export class GameScene extends Phaser.Scene {
     this.lastActive = this.time.now;
     const animate = (done: () => void) =>
       r.fx.unrust ? this.animateUnrust(r.fx, done) : r.fx.spare ? this.animateSpare(r.fx, done) : this.animateMove(r.fx, a.kind === 'magnet', done);
+    // Ящики: с полки ушли детали — верхний ящик открывается (массив картинок полки уже обновлён анимацией).
+    if (r.fx.opened?.length) this.animateOpen(r.fx.opened);
     animate(() => {
       if (!r.fx.merge) return this.afterAction();
       // Уровень знакомства со слиянием: первое слияние замедлено, плашка-значки «4 × гайка = шестерёнка».
@@ -1220,6 +1224,32 @@ export class GameScene extends Phaser.Scene {
       this.wobbleShelf(sp.shelf);
       done();
     });
+  }
+
+  /**
+   * Ящик открылся (этап 8.1): крышка-ящик подпрыгивает и отлетает вверх, кувыркаясь, внутри — деталь, она
+   * «выпрыгивает» на своё место; щепки. Картинки берём сразу (до конца переноса), подменяем текстуру с задержкой.
+   */
+  private animateOpen(opened: { shelf: number; index: number }[], delay = 180) {
+    for (const o of opened) {
+      const img = this.pieces[o.shelf]?.[o.index];
+      if (!img) continue;
+      const p = this.slot(o.shelf, o.index);
+      const key = pieceKey(this.state.shelves[o.shelf]?.[o.index] ?? '');
+      this.time.delayedCall(delay, () => {
+        if (!img.active) return;
+        const lid = this.add.image(p.x, p.y, 'piece-box').setScale(this.pieceScale).setDepth(65).setRotation(SHELF_TILT);
+        img.setTexture(key).setScale(this.pieceScale * 0.5);
+        this.tweens.add({ targets: img, scale: this.pieceScale, duration: 320, delay: 90, ease: 'Back.easeOut' });
+        this.tweens.add({ targets: lid, y: p.y - this.layout.piece * 1.3, x: p.x + this.layout.piece * 0.5, angle: 70, alpha: 0, scale: this.pieceScale * 0.7, duration: 520, ease: 'Quad.easeOut', onComplete: () => lid.destroy() });
+        this.sparks.setParticleTint(0xc48a4e);
+        this.sparks.explode(10, p.x, p.y);
+        this.sparks.setParticleTint(0xffffff);
+        sfx.box();
+        // Открытая деталь — сверху полки, её можно брать (остальные полки могут быть ещё в анимации — их не трогаем).
+        img.clearTint();
+      });
+    }
   }
 
   /** Ключ: гаечный ключ проворачивается над деталью, ржавчина осыпается искрами, деталь снова чистая. */
@@ -1710,6 +1740,25 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
+   * Знакомство с ящиком (уровень 31): рука показывает ход, после которого открывается ящик и уровень ещё выигрывается
+   * (лучше — ход подсказки, если он сам открывает ящик); такого нет — обычная подсказка.
+   */
+  private boxHint() {
+    if (this.ended || this.busy || this.overlay) return;
+    const rem = this.remaining();
+    const opens = (a: Action) => {
+      const r = apply(this.state, a);
+      return !!r?.fx.opened?.length && solvableFrom(r.state, rem === null ? null : rem - 1);
+    };
+    const h = hint(this.state, rem);
+    const pick = h.kind === 'action' && h.action.kind === 'move' && opens(h.action) ? h.action : meaningfulMoves(this.state).find(opens);
+    if (!pick) return this.autoHint();
+    this.lastActive = this.time.now;
+    logEvent({ ev: 'auto_hint', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
+    this.showGuide(pick, 2);
+  }
+
+  /**
    * Новинки уровня (поле intro, src/teach.ts) — по очереди, начиная с главной по смыслу уровня (INTRO_ORDER:
    * механика, лимит ходов, перетаскивание, ещё полка, позиции бланка, новый цвет): у каждой своя подсветка, у главных —
    * плашка; следующая — после касания (плашка исчезает) или через секунду, если плашки нет.
@@ -1721,6 +1770,19 @@ export class GameScene extends Phaser.Scene {
     const pulse = (targets: object[], k = 1.18) => targets.length && this.tweens.add({ targets, scale: `*=${k}`, duration: 260, yoyo: true, repeat: 3, ease: 'Sine.easeInOut' });
     if (intro.includes('merge')) this.slowMerge = true;
     const steps: Record<string, Plaque | null> = {};
+    if (intro.includes('box')) {
+      // Ящики пульсируют, плашка у первого, потом рука показывает ход, который его откроет.
+      const boxes: Phaser.GameObjects.Image[] = [];
+      const spots: { x: number; y: number }[] = [];
+      this.state.shelves.forEach((sh, i) =>
+        [...sh].forEach((p, k) => {
+          if (!isHidden(p)) return;
+          boxes.push(this.pieces[i][k]);
+          spots.push(this.slot(i, k));
+        }),
+      );
+      if (spots.length) steps.box = { text: t('intro_box'), at: spots[0], before: () => pulse(boxes, 1.15), after: () => this.boxHint() };
+    }
     if (intro.includes('rust')) {
       const rusty: Phaser.GameObjects.Image[] = [];
       const spots: { x: number; y: number }[] = [];

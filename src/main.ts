@@ -7,6 +7,7 @@ import { RulesScene } from './scenes/RulesScene';
 import { WorkshopScene } from './scenes/WorkshopScene';
 import { ShopScene } from './scenes/ShopScene';
 import { ProfileScene } from './scenes/ProfileScene';
+import { ScrapyardIntroScene } from './scenes/ScrapyardIntroScene';
 import { LEVELS } from './levels/index';
 import { Account } from './cloud/account';
 import { openAuthDialog, setGameInputHooks } from './ui/AuthDialog';
@@ -67,7 +68,7 @@ void fontsReady().then(() => {
   input: { activePointers: 2 },
   render: { antialias: true },
   banner: false,
-  scene: [BootScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene, RulesScene],
+  scene: [BootScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene, RulesScene, ScrapyardIntroScene],
   });
   // Поворот экрана: Phaser иногда не замечает новый размер — перечитываем сами (из Glowtrail).
   refreshScaleOnRotate(game);

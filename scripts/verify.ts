@@ -8,19 +8,25 @@
 import { LEVELS, WORLDS } from '../src/levels/index';
 import { initialState, magnetTargets, starThresholds, apply, magnetCount } from '../src/core/game';
 import { validateLevel } from '../src/core/level';
-import { colorOf, isRusty, rankOf } from '../src/core/pieces';
+import { colorOf, isHidden, isRusty, rankOf } from '../src/core/pieces';
+import { boxFair, hasBoxes } from '../src/core/box';
 import { solve } from '../src/core/solver';
 import { analyzeLevel, fmtPaths } from '../src/core/difficulty';
 import { checkEase } from '../src/core/ease';
 import { DECLARED, noveltyOf, TEACHING } from '../src/teach';
 import type { Level } from '../src/core/types';
+import { boxRange } from '../src/levels/pickRules';
 import { computedIntro, CURVE, DECLARED_INTRO, MAX_STEP, MIN_FIRST_MOVES, TARGET_TOLERANCE, type Mechanic, type Role, type Slot } from '../src/levels/curve';
 
 const onlyWorld = process.argv.includes('--world') ? process.argv[process.argv.indexOf('--world') + 1] : null;
 
 /** Механики, которые уже есть в игре. Остальные из плана появятся на этапах 5–10. */
-const IMPLEMENTED: Mechanic[] = ['magnet', 'rust'];
-const mechanicsOf = (level: Level): Mechanic[] => [...(level.magnet ? (['magnet'] as const) : []), ...(level.shelves.flat().some(isRusty) ? (['rust'] as const) : [])];
+const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box'];
+const mechanicsOf = (level: Level): Mechanic[] => [
+  ...(level.magnet ? (['magnet'] as const) : []),
+  ...(level.shelves.flat().some(isRusty) ? (['rust'] as const) : []),
+  ...(level.shelves.flat().some(isHidden) ? (['box'] as const) : []),
+];
 
 const ROLE_RU: Record<Role, string> = { tutorial: 'обучение', easy: 'лёгкий', medium: 'средний', breather: 'передышка', harder: 'сложнее', challenge: 'испытание' };
 const range = (r: [number, number]) => (r[0] === r[1] ? String(r[0]) : `${r[0]}–${r[1]}`);
@@ -62,6 +68,11 @@ for (const level of LEVELS) {
   const start = initialState(level);
   const m = analyzeLevel(level, { safeDepth: slot?.safe ?? 2 });
   const plain = solve(start, { magnet: false });
+  // Ящики (этап 8.1): решение не должно требовать угадывания (как fogFair в Glowtrail).
+  if (hasBoxes(level)) {
+    const f = boxFair(level);
+    if (!f.ok) err.push(`ящики: без угадывания не решить (безопасного хода нет на ходу ${f.stuckAt})`);
+  }
   const ms = Math.round(performance.now() - t0);
 
   const colors = new Set(level.shelves.flat().map(colorOf)).size;
@@ -108,6 +119,9 @@ for (const level of LEVELS) {
     if (slot.intro.includes('color') && colors !== slot.colors[1]) err.push(`уровень знакомит с ${slot.colors[1]}-м цветом, а цветов ${colors}`);
     if (slot.intro.includes('positions') && pos !== slot.positions[1]) err.push(`уровень знакомит с заказом из ${slot.positions[1]} позиций, а их ${pos}`);
     if (slot.intro.includes('chain') && !hasRank3) err.push('уровень знакомит с колесом, а колеса в заказе нет');
+    const boxes = level.shelves.flat().filter(isHidden).length;
+    const br = boxRange(slot);
+    if (slot.needs.includes('box') && !inRange(boxes, br)) err.push(`деталей в ящиках ${boxes}, по плану ${range(br)}`);
     // Обучение новичка: поле intro в JSON — как в плане; у каждой новинки есть обучение; по данным новинка
     // не встречается раньше своего уровня знакомства (и intro не объявляет то, что уже было).
     const same = level.intro.length === slot.intro.length && slot.intro.every((x) => level.intro.includes(x));

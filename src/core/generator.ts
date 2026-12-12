@@ -3,9 +3,10 @@
 // Из кандидатов уровни под план выбирает npm run pick.
 
 import { analyzeLevel, type Metrics } from './difficulty';
-import { initialState, starThresholds } from './game';
+import { boxFair } from './box';
+import { apply, initialState, starThresholds } from './game';
 import { validateLevel } from './level';
-import { clean, code, pieceName } from './pieces';
+import { clean, code, hide, isRusty, pieceName } from './pieces';
 import { countShortest, solve } from './solver';
 import { CAPACITY, COLORS, MERGE_COUNT, type Level, type OrderItem } from './types';
 
@@ -33,6 +34,11 @@ export interface GenParams {
   magnet: boolean;
   /** Сколько деталей сделать ржавыми (этап 5.4); ржавчина должна мешать — иначе кандидат отброшен. */
   rust?: Range;
+  /**
+   * Сколько деталей спрятать в ящики (этап 8.1): нижние 1–2 детали полок, верхняя всегда открыта. Кандидат берётся,
+   * только если решение не требует угадывания (boxFair) и кратчайшее решение открывает хотя бы один ящик.
+   */
+  box?: Range;
   /** Режим дизайнера: готовый набор деталей и заказ (тогда colors/positions/wheels не используются). */
   pieces?: string[];
   order?: OrderItem[];
@@ -53,7 +59,7 @@ export interface Candidate {
   metrics: Metrics;
 }
 
-export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust';
+export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box';
 
 /** Перебор решателя в генераторе — чтобы подсказка на телефоне потом тоже справлялась. */
 export const GEN_MAX_STATES = 600_000;
@@ -168,6 +174,20 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     if (bottoms.length < rustN) return 'rust';
     for (const i of bottoms.slice(0, rustN)) layout[i][0] = layout[i][0].toUpperCase();
   }
+  // Ящики: нижние детали полок (по 1–2 на полку, верхняя открыта), не на ржавых.
+  const boxN = p.box ? pick(r, p.box) : 0;
+  if (boxN > 0) {
+    let left = boxN;
+    for (const i of shuffle(r, layout.map((_, i) => i).filter((i) => layout[i].length > 1))) {
+      const k = Math.min(left, layout[i].length - 1, 1 + Math.floor(r() * 2));
+      for (let j = 0; j < k; j++) if (!isRusty(layout[i][j])) {
+        layout[i][j] = hide(layout[i][j]);
+        left--;
+      }
+      if (left <= 0) break;
+    }
+    if (left > 0) return 'box';
+  }
   const level: Level = { id: 0, name: '', shelves: layout, order: set.order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [] };
   if (validateLevel(level).length) return 'invalid';
   const plain = solve(initialState(level), { magnet: false, maxStates: GEN_MAX_STATES });
@@ -191,6 +211,17 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   if (!metrics) return 'unsolvable';
   if (metrics.safeMoves < p.safe) return 'safe';
   if (metrics.firstMoves < p.first) return 'first';
+  if (boxN > 0) {
+    // Ящик должен открываться по ходу решения, а само решение — не требовать угадывания.
+    let s = initialState(lv);
+    let opened = 0;
+    for (const a of plain.path) {
+      const res = apply(s, a)!;
+      opened += res.fx.opened?.length ?? 0;
+      s = res.state;
+    }
+    if (opened === 0 || !boxFair(lv, { maxStates: GEN_MAX_STATES }).ok) return 'box';
+  }
   return {
     id: '',
     level: { moves, stars, magnet: p.magnet, order: toJsonOrder(set.order), shelves: layout.map((s) => s.map(pieceName)) },

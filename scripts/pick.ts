@@ -10,7 +10,8 @@
 //
 // После записи: добавить названия level.<номер> в src/i18n/*.json, затем npm run verify и npm run i18n-check.
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fmtPaths } from '../src/core/difficulty';
 import { easeSteps, minMovesOf } from '../src/core/ease';
 import { layoutKey, orderText, type Candidate } from '../src/core/generator';
@@ -107,6 +108,7 @@ for (const slot of CURVE.slice(world.first - 1, world.first - 1 + world.count)) 
   );
   prevMin = m.minMoves;
   if (!dry) {
+    mkdirSync(dirname(fileOf(slot.num)), { recursive: true });
     writeFileSync(fileOf(slot.num), formatLevelJson(json) + '\n');
     written.push(slot.num);
   }
