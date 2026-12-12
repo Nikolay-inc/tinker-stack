@@ -194,7 +194,8 @@ export function startEditor(game: Phaser.Game) {
     render();
   }
 
-  const moveText = (a: Action) => (a.kind === 'move' ? `${a.from + 1}→${a.to + 1}` : `магнит ${a.shelf + 1}`);
+  const moveText = (a: Action) =>
+    a.kind === 'move' ? `${a.from + 1}→${a.to + 1}` : a.kind === 'magnet' ? `магнит ${a.shelf + 1}` : a.kind === 'key' ? `ключ ${a.shelf + 1}` : a.kind === 'stash' ? `${a.from + 1}→запас` : `запас→${a.to + 1}`;
 
   function fullJson(): string {
     const level = levelOf(draft);

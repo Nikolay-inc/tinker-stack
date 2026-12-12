@@ -9,35 +9,42 @@ import { openAuthDialog } from '../ui/AuthDialog';
 import {
   apply,
   canPick,
+  canStash,
+  hasRust,
   initialState,
   isDeadEnd,
   isWon,
+  keyTargets,
   magnetCount,
+  spareActions,
   magnetTargets,
   moveCount,
   orderProgress,
   outOfMoves,
   starsFor,
   topGroup,
+  unstashCount,
 } from '../core/game';
+import { boostersOf } from '../core/economy';
+import { SPARE_FROM_LEVEL } from '../core/workshopData';
 import { easedLevel, easeStepFor } from '../core/ease';
 import { pendingRules, rulesOfLevel } from '../rules';
 import { newColors } from '../teach';
 import { markTip, tipSeen } from '../tutorial';
 import { RULES_CLOSED } from './RulesScene';
 import { colorOf, isRusty, rankOf } from '../core/pieces';
-import { hint, solvableFrom } from '../core/solver';
+import { hint, solvableFrom, solve, TOOL_STATES } from '../core/solver';
 import type { Action, Effects, Level, State } from '../core/types';
 import { isChallenge, LEVELS } from '../levels/index';
 import { grantChallenge } from '../workshopStore';
 import { showChallengeReward } from '../ui/workshopPanels';
 import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, type Reward } from '../storage';
 import { drawBolt, drawCoin } from '../ui/currency';
-import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
+import { addBackground, Button, drawIcon, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { drawPlank, drawRack } from '../ui/garage';
 import { arrowStart, placePlaque } from '../ui/plaque';
 import type { Rect } from '../ui/decorLayout';
-import { buttonXs, levelLayout, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout, type LevelLayout } from '../ui/layout';
+import { buttonW, levelLayout, rowXs, SHELF_SLOPE, SHELF_TILT, slotPos, type BoardLayout, type LevelLayout } from '../ui/layout';
 import { Modal } from '../ui/Modal';
 import { dropResult, gestureOf, isDrag, shelfAt, type Box, type Pt } from '../ui/gesture';
 import { t, tk } from '../i18n';
@@ -117,6 +124,15 @@ export class GameScene extends Phaser.Scene {
   private busy = false;
   private selected: number | null = null;
   private magnetArmed = false;
+  /** Ключ взят в руку: следующий тап по полке с ржавчиной снимает её. */
+  private keyArmed = false;
+  /** Выбрано отложенное место запасной полки: следующий тап по полке возвращает группу. */
+  private spareSel: number | null = null;
+  private keyBtn?: Button;
+  /** Лоток запасной полки в нижнем ряду: места (по 1 группе), их содержимое и подсветка. */
+  private tray?: { x: number; y: number; w: number; h: number; cells: { x: number; y: number; w: number }[]; content: Phaser.GameObjects.Container; hl: Phaser.GameObjects.Graphics };
+  /** Над лотком ли сейчас перетаскиваемая группа. */
+  private dragTray = false;
 
   private layout!: BoardLayout;
   /** Раскладка экрана уровня (levelLayout): шапка, бланк и спидометр, стеллаж, кнопки. */
@@ -181,16 +197,21 @@ export class GameScene extends Phaser.Scene {
     // Незаметное облегчение при серии поражений: шаги заранее посчитаны (npm run ease, поле ease в JSON);
     // у уровня без них (например, из редактора) — по-старому: +1 пустая полка или +3 хода.
     const step = easeStepFor(streak);
+    // Бустеры из мастерской («Инструменты»): заряды магнита — где магнит есть, запасная полка — после обучения,
+    // ключ — только на уровне с ржавчиной.
+    const own = boostersOf(SaveService.load().economy);
+    const boosters = { magnets: own.magnets, spare: this.level.id >= SPARE_FROM_LEVEL ? own.spare : 0, keys: own.keys };
     if (step !== null && this.level.ease) {
       const eased = easedLevel(this.level, step);
       this.ease = step === 0 ? 'step1' : 'step2';
-      this.state = initialState(eased);
+      this.state = initialState(eased, { boosters });
       this.limit = eased.moves;
     } else {
       this.ease = streak >= EASE_AFTER ? (this.level.moves === null ? 'shelf' : 'moves') : null;
-      this.state = initialState(this.level, { extraShelves: this.ease === 'shelf' ? 1 : 0 });
+      this.state = initialState(this.level, { extraShelves: this.ease === 'shelf' ? 1 : 0, boosters });
       this.limit = this.level.moves === null ? null : this.level.moves + (this.ease === 'moves' ? EASE_MOVES : 0);
     }
+    if (!this.state.shelves.some(hasRust)) this.state = { ...this.state, keys: 0 };
     this.starLimit = this.limit;
     this.history = [];
     this.extraUsed = false;
@@ -199,6 +220,9 @@ export class GameScene extends Phaser.Scene {
     this.busy = false;
     this.selected = null;
     this.magnetArmed = false;
+    this.keyArmed = false;
+    this.spareSel = null;
+    this.dragTray = false;
     this.overlay = undefined;
     this.toast = undefined;
     this.guide = [];
@@ -447,21 +471,110 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /** Нижние кнопки — ряд по центру по их числу (2 или 3); тень на полу у каждой своя. */
+  /** Нижние кнопки — ряд по центру по их числу (2–5: магнит, ключ, лоток запасной полки); тень на полу у каждой своя. */
   private buildButtons() {
     const y = this.btnY;
-    const xs = buttonXs(this.level.magnet ? 3 : 2);
+    const items: ('undo' | 'hint' | 'magnet' | 'key' | 'spare')[] = ['undo', 'hint'];
+    if (this.level.magnet) items.push('magnet');
+    if (this.state.keys > 0) items.push('key');
+    if (this.state.spare.length) items.push('spare');
+    const bw = buttonW(items.length);
+    // Лоток с двумя местами шире кнопки — деталь в нём должна быть узнаваемой.
+    const trayW = this.state.spare.length > 1 ? Math.round(bw * 1.5) : bw;
+    const widths = items.map((id) => (id === 'spare' ? trayW : bw));
+    const xs = rowXs(widths);
+    const capW = Math.min(300, (xs.length > 1 ? xs[1] - xs[0] : 340) - 16);
     const shadows = this.add.graphics();
-    const caption = (x: number, s: string) => text(this, x, y + 100, s, 32, C.textDim, false);
-    const add = (x: number, icon: 'undo' | 'bulb' | 'magnet', label: string, onClick: () => void, primary = false) => {
+    const caption = (x: number, s: string, w = capW) => text(this, x, y + 100, s, 32, C.textDim, false, { w, lines: 1 });
+    const add = (x: number, icon: 'undo' | 'bulb' | 'magnet' | 'wrench', label: string, onClick: () => void, primary = false) => {
       shadows.fillStyle(0x0a0806, 0.35);
-      shadows.fillEllipse(x, y + 80, 250, 46);
+      shadows.fillEllipse(x, y + 80, bw + 20, 46);
       caption(x, label);
-      return new Button(this, x, y, { w: 230, h: 150, icon, primary, onClick });
+      return new Button(this, x, y, { w: bw, h: 150, icon, primary, onClick });
     };
-    this.undoBtn = add(xs[0], 'undo', t('btn_undo'), () => this.undo());
-    this.hintBtn = add(xs[1], 'bulb', t('btn_hint'), () => this.onHint(), true);
-    if (this.level.magnet) this.magnetBtn = add(xs[2], 'magnet', t('btn_magnet'), () => this.onMagnet());
+    this.magnetBtn = undefined;
+    this.keyBtn = undefined;
+    this.tray = undefined;
+    items.forEach((id, i) => {
+      const x = xs[i];
+      if (id === 'undo') this.undoBtn = add(x, 'undo', t('btn_undo'), () => this.undo());
+      else if (id === 'hint') this.hintBtn = add(x, 'bulb', t('btn_hint'), () => this.onHint(), true);
+      else if (id === 'magnet') this.magnetBtn = add(x, 'magnet', t('btn_magnet'), () => this.onMagnet());
+      else if (id === 'key') this.keyBtn = add(x, 'wrench', t('btn_key'), () => this.onKey());
+      else {
+        shadows.fillStyle(0x0a0806, 0.35);
+        shadows.fillEllipse(x, y + 80, trayW + 20, 46);
+        caption(x, t('btn_spare'), trayW + 10);
+        this.buildTray(x, y, trayW, 150);
+      }
+    });
+  }
+
+  /** Лоток запасной полки: деревянный ящик с местами по числу прокачки, в месте — деталь группы и «×N». */
+  private buildTray(x: number, y: number, w: number, h: number) {
+    const n = this.state.spare.length;
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.3);
+    g.fillRoundedRect(x - w / 2 + 2, y - h / 2 + 10, w, h, 36);
+    g.fillStyle(0x3b2414, 1);
+    g.fillRoundedRect(x - w / 2, y - h / 2 + 6, w, h, 36);
+    g.fillStyle(0x6b4425, 1);
+    g.fillRoundedRect(x - w / 2, y - h / 2, w, h - 4, 36);
+    const pad = 12;
+    const cw = (w - pad * (n + 1)) / n;
+    const cells = Array.from({ length: n }, (_, i) => ({ x: x - w / 2 + pad + cw / 2 + i * (cw + pad), y: y - 2, w: cw }));
+    for (const c of cells) {
+      g.fillStyle(0x24150b, 1);
+      g.fillRoundedRect(c.x - c.w / 2, c.y - (h - 34) / 2, c.w, h - 34, 18);
+      g.lineStyle(3, 0x8a5a32, 1);
+      g.strokeRoundedRect(c.x - c.w / 2, c.y - (h - 34) / 2, c.w, h - 34, 18);
+      const zone = this.add.zone(c.x, c.y, c.w + pad, h).setInteractive({ useHandCursor: true });
+      zone.on('pointerdown', () => this.onSpareTap(cells.indexOf(c)));
+    }
+    const hl = this.add.graphics().setDepth(3);
+    const content = this.add.container(0, 0).setDepth(12);
+    this.tray = { x, y, w, h, cells, content, hl };
+    this.renderSpare();
+  }
+
+  /** Содержимое лотка по состоянию: деталь отложенной группы и число. */
+  private renderSpare(pop = -1) {
+    const tr = this.tray;
+    if (!tr) return;
+    tr.content.removeAll(true);
+    this.state.spare.forEach((grp, i) => {
+      if (!grp) return;
+      const c = tr.cells[i];
+      const size = Math.min(c.w - 6, tr.h - 44);
+      const img = this.add.image(c.x, c.y - 4, pieceKey(grp[0])).setScale(size / PIECE_TEX);
+      tr.content.add(img);
+      if (grp.length > 1) {
+        const badge = this.add.graphics();
+        badge.fillStyle(0x3a1d05, 1);
+        badge.fillRoundedRect(c.x + c.w / 2 - 50, c.y + 18, 50, 36, 12);
+        tr.content.add([badge, text(this, c.x + c.w / 2 - 25, c.y + 36, `×${grp.length}`, 28, '#fff4dc', true)]);
+      }
+      if (i === pop) {
+        img.setScale(0);
+        this.tweens.add({ targets: img, scale: size / PIECE_TEX, duration: 260, ease: 'Back.easeOut' });
+      }
+    });
+  }
+
+  /** Центр места запасной полки. */
+  private trayCell(i: number) {
+    const c = this.tray!.cells[i];
+    return { x: c.x, y: c.y };
+  }
+
+  private inTray(p: Pt) {
+    const tr = this.tray;
+    return !!tr && Math.abs(p.x - tr.x) <= tr.w / 2 + 20 && Math.abs(p.y - tr.y) <= tr.h / 2 + 30;
+  }
+
+  /** Ключ взят, выбрано отложенное или включён магнит — нажатие на полку только тап, без перетаскивания. */
+  private get toolArmed() {
+    return this.magnetArmed || this.keyArmed || this.spareSel !== null;
   }
 
   // -------------------------------------------------------------------------
@@ -488,9 +601,14 @@ export class GameScene extends Phaser.Scene {
     }
     this.undoBtn.setEnabled(this.history.length > 0);
     if (this.magnetBtn) {
-      const can = !this.state.magnetUsed;
-      this.magnetBtn.setEnabled(can && magnetTargets(this.state).length > 0);
-      this.magnetBtn.setBadge(can ? '1' : null);
+      const n = this.state.magnets;
+      this.magnetBtn.setEnabled(n > 0 && magnetTargets(this.state).length > 0);
+      this.magnetBtn.setBadge(n > 0 ? String(n) : null);
+    }
+    if (this.keyBtn) {
+      const n = this.state.keys;
+      this.keyBtn.setEnabled(n > 0 && keyTargets(this.state).length > 0);
+      this.keyBtn.setBadge(n > 0 ? String(n) : null);
     }
   }
 
@@ -532,11 +650,11 @@ export class GameScene extends Phaser.Scene {
     this.clearToast();
     const down = { x: ptr.worldX, y: ptr.worldY };
     let liftedOnDown = false;
-    if (!this.magnetArmed && this.selected === null && this.state.shelves[i] && canPick(this.state, i)) {
+    if (!this.toolArmed && this.selected === null && this.state.shelves[i] && canPick(this.state, i)) {
       this.select(i);
       liftedOnDown = true;
     }
-    this.press = { shelf: i, down, liftedOnDown, magnet: this.magnetArmed, dragging: false, noDrag: false, group: [] };
+    this.press = { shelf: i, down, liftedOnDown, magnet: this.toolArmed, dragging: false, noDrag: false, group: [] };
   }
 
   private onPointerMove(ptr: Phaser.Input.Pointer) {
@@ -552,9 +670,11 @@ export class GameScene extends Phaser.Scene {
     const dx = cur.x - pr.down.x;
     const dy = cur.y - pr.down.y;
     for (const g of pr.group) g.img.setPosition(g.x + dx, g.y + dy);
-    const over = shelfAt(cur, this.dropBoxes());
-    if (over !== this.dragHover) {
+    const tray = this.inTray(cur);
+    const over = tray ? -1 : shelfAt(cur, this.dropBoxes());
+    if (over !== this.dragHover || tray !== this.dragTray) {
       this.dragHover = over;
+      this.dragTray = tray;
       this.drawHighlights();
     }
   }
@@ -602,6 +722,15 @@ export class GameScene extends Phaser.Scene {
     if (pr.dragging) {
       this.setDragDim(null);
       this.dragHover = -1;
+      this.dragTray = false;
+      const slot = this.state.spare.indexOf('');
+      if (this.inTray(up) && slot >= 0 && canStash(this.state, pr.shelf, slot)) {
+        this.selected = null;
+        this.drawHighlights();
+        this.moveMethod = 'drag';
+        this.doAction({ kind: 'stash', from: pr.shelf, slot });
+        return;
+      }
       const res = dropResult(this.state, pr.shelf, shelfAt(up, this.dropBoxes()));
       if (res.kind === 'move') {
         this.selected = null;
@@ -627,6 +756,30 @@ export class GameScene extends Phaser.Scene {
     if (this.busy || this.ended) return;
     this.hideHand();
     this.clearToast();
+    if (this.keyArmed) {
+      if (keyTargets(this.state).includes(i)) {
+        this.setKeyArmed(false);
+        this.doAction({ kind: 'key', shelf: i });
+      } else {
+        sfx.invalid();
+        this.shakeShelf(i);
+      }
+      return;
+    }
+    if (this.spareSel !== null) {
+      const slot = this.spareSel;
+      this.spareSel = null;
+      if (unstashCount(this.state, slot, i) > 0) {
+        this.drawHighlights();
+        this.moveMethod = 'tap';
+        this.doAction({ kind: 'unstash', slot, to: i });
+      } else {
+        sfx.invalid();
+        this.shakeShelf(i, true);
+        this.drawHighlights();
+      }
+      return;
+    }
     if (this.magnetArmed) {
       if (magnetCount(this.state, i) > 0) {
         this.setMagnetArmed(false);
@@ -728,7 +881,10 @@ export class GameScene extends Phaser.Scene {
   private drawHighlights() {
     const targets = new Set<number>();
     if (this.selected !== null) this.state.shelves.forEach((_, j) => moveCount(this.state, this.selected!, j) > 0 && targets.add(j));
+    if (this.spareSel !== null) this.state.shelves.forEach((_, j) => unstashCount(this.state, this.spareSel!, j) > 0 && targets.add(j));
     const magnet = new Set(this.magnetArmed ? magnetTargets(this.state) : []);
+    const keys = new Set(this.keyArmed ? keyTargets(this.state) : []);
+    this.drawTrayHighlight();
     this.layout.shelves.forEach((box, i) => {
       const g = this.hlG[i];
       g.clear();
@@ -744,6 +900,7 @@ export class GameScene extends Phaser.Scene {
         color = 0xfff0c0;
         width = 5;
       } else if (magnet.has(i)) color = 0x7fd0ff;
+      else if (keys.has(i)) color = 0xffa04a;
       if (color === null) return;
       g.lineStyle(width, color, 0.95);
       const x0 = box.left - 14;
@@ -751,6 +908,84 @@ export class GameScene extends Phaser.Scene {
       g.strokeRoundedRect(x0, box.baseY - box.rowH + 22, x1 - x0, box.rowH - 4, 18);
       if (i !== this.selected) this.tweens.add({ targets: g, alpha: 0.35, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     });
+  }
+
+  /** Лоток: выбранное место — жёлтое, куда можно отложить выбранную группу — светлое, под пальцем — зелёное. */
+  private drawTrayHighlight() {
+    const tr = this.tray;
+    if (!tr) return;
+    const g = tr.hl;
+    g.clear();
+    this.tweens.killTweensOf(g);
+    g.setAlpha(1);
+    const free = this.state.spare.indexOf('');
+    const canDrop = this.selected !== null && free >= 0 && canStash(this.state, this.selected, free);
+    let color: number | null = null;
+    let width = 8;
+    let cell = -1;
+    if (this.spareSel !== null) {
+      color = C.select;
+      cell = this.spareSel;
+    } else if (canDrop && this.dragTray) {
+      color = C.good;
+      width = 10;
+      cell = free;
+    } else if (canDrop) {
+      color = 0xfff0c0;
+      width = 5;
+      cell = free;
+    }
+    if (color === null) return;
+    const c = tr.cells[cell];
+    const h = tr.h - 26;
+    g.lineStyle(width, color, 0.95);
+    g.strokeRoundedRect(c.x - c.w / 2 - 6, c.y - h / 2, c.w + 12, h, 20);
+    if (this.spareSel === null && !this.dragTray) this.tweens.add({ targets: g, alpha: 0.35, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+
+  private shakeTray() {
+    const tr = this.tray;
+    if (!tr) return;
+    this.tweens.add({ targets: [tr.content, tr.hl], x: 12, duration: 45, yoyo: true, repeat: 2, onComplete: () => (tr.content.x = tr.hl.x = 0) });
+  }
+
+  /** Тап по месту запасной полки: выбрана группа на полке — отложить; место занято — взять отложенное. */
+  private onSpareTap(slot: number) {
+    if (this.busy || this.ended || this.goalCard || this.overlay) return;
+    this.lastActive = this.time.now;
+    this.hideHand();
+    this.clearToast();
+    if (this.magnetArmed) this.setMagnetArmed(false);
+    if (this.keyArmed) this.setKeyArmed(false);
+    if (this.selected !== null) {
+      const from = this.selected;
+      const target = this.state.spare[slot] === '' ? slot : this.state.spare.indexOf('');
+      if (target >= 0 && canStash(this.state, from, target)) {
+        this.selected = null;
+        this.drawHighlights();
+        this.moveMethod = 'tap';
+        this.doAction({ kind: 'stash', from, slot: target });
+      } else {
+        sfx.invalid();
+        this.shakeTray();
+        this.deselect(false);
+      }
+      return;
+    }
+    if (this.state.spare[slot]) {
+      if (this.spareSel === slot) {
+        this.spareSel = null;
+        sfx.drop();
+      } else {
+        this.spareSel = slot;
+        sfx.pick();
+      }
+      this.drawHighlights();
+      return;
+    }
+    // Пустое место и ничего не выбрано — напомнить, как отложить.
+    sfx.tap();
+    this.showToast(t('spare_how'));
   }
 
   private shakeShelf(i: number, red = false) {
@@ -787,6 +1022,13 @@ export class GameScene extends Phaser.Scene {
       sfx.magnet();
       logEvent({ ev: 'magnet_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
       this.magnetBtn && this.tweens.add({ targets: this.magnetBtn, angle: { from: -18, to: 0 }, duration: 420, ease: 'Elastic.easeOut' });
+    } else if (a.kind === 'key') {
+      sfx.key();
+      logEvent({ ev: 'key_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
+      this.keyBtn && this.tweens.add({ targets: this.keyBtn, angle: { from: 24, to: 0 }, duration: 420, ease: 'Elastic.easeOut' });
+    } else if (a.kind === 'stash' || a.kind === 'unstash') {
+      this.bumpMoves();
+      logEvent({ ev: 'spare_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves, method: this.moveMethod });
     } else {
       this.bumpMoves();
       logEvent({ ev: 'move', level: this.level.id, attempt: this.attempt, moves: this.state.moves, method: this.moveMethod });
@@ -794,7 +1036,9 @@ export class GameScene extends Phaser.Scene {
     this.moveMethod = 'tap';
     this.refreshHud();
     this.lastActive = this.time.now;
-    this.animateMove(r.fx, a.kind === 'magnet', () => {
+    const animate = (done: () => void) =>
+      r.fx.unrust ? this.animateUnrust(r.fx, done) : r.fx.spare ? this.animateSpare(r.fx, done) : this.animateMove(r.fx, a.kind === 'magnet', done);
+    animate(() => {
       if (!r.fx.merge) return this.afterAction();
       // Уровень знакомства со слиянием: первое слияние замедлено, плашка-значки «4 × гайка = шестерёнка».
       if (this.slowMerge) {
@@ -886,6 +1130,107 @@ export class GameScene extends Phaser.Scene {
       });
     });
     this.time.delayedCall(last + 40, done);
+  }
+
+  /** Запасная полка: группа улетает в лоток и складывается в одну деталь с числом — или вылетает из лотка на полку. */
+  private animateSpare(fx: Effects, done: () => void) {
+    const sp = fx.spare!;
+    const cell = this.trayCell(sp.slot);
+    const cellScale = Math.min(this.tray!.cells[sp.slot].w - 6, this.tray!.h - 44) / PIECE_TEX;
+    let last = 0;
+    if (sp.dir === 'in') {
+      const imgs = this.pieces[sp.shelf].splice(sp.shelfIndex, sp.count);
+      imgs.forEach((img, j) => {
+        this.tweens.killTweensOf(img);
+        img.setDepth(80 + j);
+        const from = { x: img.x, y: img.y };
+        const ctrl = { x: Math.max(from.x, cell.x) + 120, y: (from.y + cell.y) / 2 };
+        const delay = j * 55;
+        const duration = 380;
+        last = Math.max(last, delay + duration);
+        this.tweens.addCounter({
+          from: 0,
+          to: 1,
+          duration,
+          delay,
+          ease: 'Sine.easeInOut',
+          onUpdate: (tw) => {
+            const p = this.bezier(from, ctrl, cell, tw.getValue() ?? 0);
+            img.setPosition(p.x, p.y);
+            img.setScale(Phaser.Math.Linear(this.pieceScale, cellScale, tw.getValue() ?? 0));
+            img.rotation = Phaser.Math.Linear(SHELF_TILT, 0, tw.getValue() ?? 0);
+          },
+          onComplete: () => {
+            img.destroy();
+            sfx.place(j);
+          },
+        });
+      });
+      this.time.delayedCall(last + 30, () => {
+        this.renderSpare(sp.slot);
+        this.dust.explode(6, cell.x, cell.y + 30);
+        done();
+      });
+      return;
+    }
+    this.renderSpare();
+    const col = this.pieces[sp.shelf];
+    for (let j = 0; j < sp.count; j++) {
+      const k = sp.shelfIndex + j;
+      const img = this.add.image(cell.x, cell.y, pieceKey(sp.piece)).setScale(cellScale).setDepth(80 + j);
+      col[k] = img;
+      const to = this.slot(sp.shelf, k);
+      const ctrl = { x: Math.max(cell.x, to.x) + 140, y: (cell.y + to.y) / 2 };
+      const delay = j * 55;
+      const duration = 420;
+      last = Math.max(last, delay + duration);
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        duration,
+        delay,
+        ease: 'Sine.easeInOut',
+        onUpdate: (tw) => {
+          const p = this.bezier(cell, ctrl, to, tw.getValue() ?? 0);
+          img.setPosition(p.x, p.y);
+          img.setScale(Phaser.Math.Linear(cellScale, this.pieceScale, tw.getValue() ?? 0));
+          img.rotation = Phaser.Math.Linear(0, SHELF_TILT, tw.getValue() ?? 0);
+        },
+        onComplete: () => {
+          img.setDepth(10 + k).setRotation(SHELF_TILT);
+          img.setScale(this.pieceScale * 1.22, this.pieceScale * 0.78);
+          this.tweens.add({ targets: img, scaleX: this.pieceScale, scaleY: this.pieceScale, duration: 240, ease: 'Back.easeOut' });
+          sfx.place(j);
+          this.dust.explode(5, to.x, to.y + this.layout.piece * 0.42);
+        },
+      });
+    }
+    this.time.delayedCall(last + 40, () => {
+      this.wobbleShelf(sp.shelf);
+      done();
+    });
+  }
+
+  /** Ключ: гаечный ключ проворачивается над деталью, ржавчина осыпается искрами, деталь снова чистая. */
+  private animateUnrust(fx: Effects, done: () => void) {
+    const u = fx.unrust!;
+    const img = this.pieces[u.shelf][u.index];
+    const p = this.slot(u.shelf, u.index);
+    const w = this.add.graphics().setDepth(70).setPosition(p.x + this.layout.piece * 0.25, p.y - this.layout.piece * 0.25);
+    drawIcon(w, 'wrench', this.layout.piece * 0.9, 0xd9dde2);
+    w.setAngle(-50).setAlpha(0);
+    this.tweens.add({ targets: w, alpha: 1, duration: 120 });
+    this.tweens.add({ targets: w, angle: 30, duration: 360, delay: 100, ease: 'Back.easeOut' });
+    this.time.delayedCall(360, () => {
+      img.setTexture(pieceKey(this.state.shelves[u.shelf][u.index]));
+      this.tweens.add({ targets: img, scale: this.pieceScale * 1.2, duration: 120, yoyo: true, ease: 'Quad.easeOut' });
+      this.sparks.setParticleTint(0xc8662a);
+      this.sparks.explode(18, p.x, p.y);
+      this.sparks.setParticleTint(0xffffff);
+      this.tweens.add({ targets: w, alpha: 0, duration: 200, delay: 120, onComplete: () => w.destroy() });
+      this.refreshAccess();
+    });
+    this.time.delayedCall(620, done);
   }
 
   private wobbleShelf(i: number) {
@@ -1043,7 +1388,10 @@ export class GameScene extends Phaser.Scene {
     if (isWon(this.state)) return; // победу покажет полёт в заказ
     if (outOfMoves(this.state, this.limit)) this.showAlmost('moves');
     else if (isDeadEnd(this.state)) this.showAlmost('stuck');
-    else this.tutorialStep();
+    else {
+      this.tutorialStep();
+      this.teachSpare();
+    }
   }
 
   private undo() {
@@ -1055,11 +1403,14 @@ export class GameScene extends Phaser.Scene {
     this.state = this.history.pop()!;
     this.undos++;
     this.selected = null;
+    this.spareSel = null;
+    this.keyArmed = false;
     this.setMagnetArmed(false);
     sfx.undo();
     const changed = new Set<number>();
     this.state.shelves.forEach((s, i) => s !== prev.shelves[i] && changed.add(i));
     this.buildPieces(changed);
+    if (this.state.spare.join() !== prev.spare.join()) this.renderSpare();
     this.drawHighlights();
     this.refreshOrder(false);
     this.refreshHud();
@@ -1094,9 +1445,12 @@ export class GameScene extends Phaser.Scene {
   // Магнит и подсказка
 
   private onMagnet() {
-    if (this.busy || this.ended || this.state.magnetUsed) return;
+    if (this.busy || this.ended || this.state.magnets <= 0) return;
     this.hideHand();
     if (this.selected !== null) this.deselect(false);
+    this.spareSel = null;
+    this.keyArmed = false;
+    this.keyBtn?.pulse(false);
     this.setMagnetArmed(!this.magnetArmed);
     sfx.tap();
     this.tutorialStep();
@@ -1108,6 +1462,24 @@ export class GameScene extends Phaser.Scene {
     this.drawHighlights();
   }
 
+  /** Ключ: взять в руку (подсвечены полки с ржавчиной), тап по такой полке снимает ржавчину с верхней ржавой детали. */
+  private onKey() {
+    if (this.busy || this.ended || this.state.keys <= 0) return;
+    this.hideHand();
+    this.clearToast();
+    if (this.selected !== null) this.deselect(false);
+    this.spareSel = null;
+    if (this.magnetArmed) this.setMagnetArmed(false);
+    this.setKeyArmed(!this.keyArmed);
+    sfx.tap();
+  }
+
+  private setKeyArmed(v: boolean) {
+    this.keyArmed = v;
+    this.keyBtn?.pulse(v);
+    this.drawHighlights();
+  }
+
   private onHint() {
     if (this.busy || this.ended) return;
     this.hintBtn.pulse(false);
@@ -1115,6 +1487,10 @@ export class GameScene extends Phaser.Scene {
     sfx.hint();
     logEvent({ ev: 'hint_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
     if (this.selected !== null) this.deselect(false);
+    if (this.spareSel !== null) {
+      this.spareSel = null;
+      this.drawHighlights();
+    }
     const h = hint(this.state, this.remaining());
     if (h.kind === 'action') {
       this.showGuide(h.action, 3);
@@ -1169,7 +1545,7 @@ export class GameScene extends Phaser.Scene {
     });
     m.row(icons, 160, 30);
     if (this.limit !== null) m.text(t('goal_moves', { n: this.limit }), TYPE.body, C.text, 2, true);
-    if (this.level.magnet) m.text(t('goal_magnet'), TYPE.caption, C.textDim, 2);
+    if (this.level.magnet) m.text(t('goal_magnet', { n: this.state.magnets }), TYPE.caption, C.textDim, 2);
     const shownAt = Date.now();
     let done = false;
     const start = () => {
@@ -1203,6 +1579,7 @@ export class GameScene extends Phaser.Scene {
     if (this.ended) return;
     this.lastActive = this.time.now;
     this.teachIntro();
+    this.teachBoosters();
     this.tutorialStep();
     const intro = this.level.intro.length > 0 && this.level.tutorial !== 'moves';
     if (!intro) return;
@@ -1215,6 +1592,47 @@ export class GameScene extends Phaser.Scene {
         if (this.time.now - this.lastActive >= 10_000) this.autoHint();
       },
     });
+  }
+
+  /**
+   * Бустеры после покупки (окно «Инструменты»): на первом уровне, где бустер помогает, — плашка и рука. Магнит
+   * с 2+ зарядами и ключ на уровне с ржавчиной помогают с начала уровня; запасная полка — когда свободных полок
+   * не осталось (teachSpare после хода).
+   */
+  private teachBoosters() {
+    if (this.level.tutorial) return;
+    const above = (b: Button) => ({ x: b.x, y: b.y - 70 });
+    if (this.magnetBtn && this.state.magnets >= 2 && !tipSeen('boost_magnet')) {
+      markTip('boost_magnet');
+      const btn = this.magnetBtn;
+      this.plaques.push({ text: t('boost_magnet_tip', { n: this.state.magnets }), at: above(btn), before: () => btn.pulse(true), after: () => btn.pulse(false) });
+    }
+    if (this.keyBtn && keyTargets(this.state).length && !tipSeen('boost_key')) {
+      markTip('boost_key');
+      // Полка, где ключ — часть кратчайшего решения (ключ ходом не считается — решатель берёт его охотно).
+      const r = solve({ ...this.state, spare: [], magnets: 0 }, { magnet: false, tools: true, maxMoves: this.remaining() ?? Infinity, maxStates: TOOL_STATES });
+      const k = r.path.find((a) => a.kind === 'key');
+      const shelf = k && k.kind === 'key' ? k.shelf : keyTargets(this.state)[0];
+      this.plaques.push({ text: t('boost_key_tip'), at: above(this.keyBtn), after: () => this.showGuide({ kind: 'key', shelf }, 2) });
+    }
+    this.nextPlaque();
+  }
+
+  /** Свободных полок нет, а отложить группу — ход, после которого ещё можно выиграть: показать запасную полку. */
+  private teachSpare() {
+    const tr = this.tray;
+    if (!tr || this.level.tutorial || tipSeen('boost_shelf') || this.state.shelves.includes('') || !this.state.spare.includes('')) return;
+    const rem = this.remaining();
+    const stashes = spareActions(this.state).filter((a) => a.kind === 'stash').slice(0, 4);
+    for (const a of stashes) {
+      const next = apply(this.state, a)!.state;
+      const r = solve({ ...next, magnets: 0, keys: 0 }, { magnet: false, tools: false, maxMoves: rem === null ? Infinity : rem - 1, maxStates: TOOL_STATES / 2 });
+      if (!r.solvable) continue;
+      markTip('boost_shelf');
+      this.plaques.push({ text: t('boost_shelf_tip'), at: { x: tr.x, y: tr.y - 70 }, after: () => this.showGuide(a, 2) });
+      this.nextPlaque();
+      return;
+    }
   }
 
   /** Рука показывает следующий верный ход (помощь на уровне знакомства). */
@@ -1355,7 +1773,7 @@ export class GameScene extends Phaser.Scene {
       if (h.kind === 'action' && h.action.kind === 'move' && (this.selected === null || this.selected === h.action.from)) {
         this.showGuide(h.action, -1);
       }
-    } else if (this.level.tutorial === 'magnet' && !this.state.magnetUsed && this.magnetBtn) {
+    } else if (this.level.tutorial === 'magnet' && this.state.magnets > 0 && this.magnetBtn) {
       const targets = magnetTargets(this.state).sort((a, b) => magnetCount(this.state, b) - magnetCount(this.state, a));
       if (!targets.length) return;
       if (this.magnetArmed) this.showGuide({ kind: 'magnet', shelf: targets[0] }, -1);
@@ -1394,6 +1812,7 @@ export class GameScene extends Phaser.Scene {
     this.hideHand();
     const r = apply(this.state, a);
     if (!r) return;
+    if (a.kind === 'key' || a.kind === 'stash' || a.kind === 'unstash') return this.showToolGuide(a, r.fx, loops);
     const moved = r.fx.moved;
     // Откуда: место детали на полке, а если группа уже выдвинута (выбрана) — её выдвинутое положение.
     const sources = moved.map((m) => {
@@ -1425,8 +1844,53 @@ export class GameScene extends Phaser.Scene {
       if (this.selected === a.from) this.pointHand([targets[0]], loops);
       else if (this.level.tutorial === 'moves' && !forceDrag) this.pointHand([sources[0], targets[0]], loops);
       else this.dragHand(sources[0], targets[0], loops);
-    } else if (this.magnetArmed) this.pointHand([this.shelfPoint(a.shelf)], loops);
-    else if (this.magnetBtn) this.pointHand([{ x: this.magnetBtn.x, y: this.magnetBtn.y }, this.shelfPoint(a.shelf)], loops);
+    } else if (a.kind === 'magnet') {
+      if (this.magnetArmed) this.pointHand([this.shelfPoint(a.shelf)], loops);
+      else if (this.magnetBtn) this.pointHand([{ x: this.magnetBtn.x, y: this.magnetBtn.y }, this.shelfPoint(a.shelf)], loops);
+    }
+  }
+
+  /** Подсказка бустера: ключ — свечение на ржавой детали и рука с кнопки; запасная полка — стрелка в лоток или из него. */
+  private showToolGuide(a: Action, fx: Effects, loops: number) {
+    const size = this.layout.piece;
+    const glowAt = (p: { x: number; y: number }) => {
+      const glow = this.add.image(p.x, p.y, 'glow').setTint(0xffd66b).setBlendMode(Phaser.BlendModes.ADD).setDepth(9);
+      glow.setScale((size / 128) * 2.1).setAlpha(0.5);
+      this.guideTween(this.tweens.add({ targets: glow, alpha: 0.95, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' }));
+      this.guide.push(glow);
+    };
+    if (a.kind === 'key' && fx.unrust) {
+      const p = this.slot(a.shelf, fx.unrust.index);
+      glowAt(p);
+      if (this.keyArmed || !this.keyBtn) this.pointHand([p], loops);
+      else this.pointHand([{ x: this.keyBtn.x, y: this.keyBtn.y }, p], loops);
+      return;
+    }
+    if (!fx.spare || !this.tray) return;
+    const sp = fx.spare;
+    const cell = this.trayCell(sp.slot);
+    if (a.kind === 'stash') {
+      const sources = Array.from({ length: sp.count }, (_, j) => {
+        const p = this.slot(sp.shelf, sp.shelfIndex + j);
+        return this.selected === sp.shelf ? { x: p.x + this.layout.pull, y: p.y - this.layout.pull * SHELF_SLOPE - size * 0.16 } : p;
+      });
+      sources.forEach(glowAt);
+      const src = sources[sources.length - 1];
+      this.guideArrow(src, cell);
+      if (this.selected === sp.shelf) this.pointHand([cell], loops);
+      else this.dragHand(src, cell, loops);
+      return;
+    }
+    glowAt(cell);
+    const targets = Array.from({ length: sp.count }, (_, j) => this.slot(sp.shelf, sp.shelfIndex + j));
+    targets.forEach((p) => {
+      const ghost = this.add.image(p.x, p.y, pieceKey(sp.piece)).setScale(this.pieceScale).setRotation(SHELF_TILT).setDepth(9).setAlpha(0.2);
+      this.guideTween(this.tweens.add({ targets: ghost, alpha: 0.55, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' }));
+      this.guide.push(ghost);
+    });
+    this.guideArrow(cell, targets[0]);
+    if (this.spareSel === sp.slot) this.pointHand([targets[0]], loops);
+    else this.pointHand([cell, targets[0]], loops);
   }
 
   /** Стрелка по дуге перелёта с бегущим пунктиром и наконечником. */

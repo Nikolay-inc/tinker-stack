@@ -78,3 +78,20 @@ describe('экран уровня (levelLayout) на телефонах', () => 
     expect(buttonXs(2)).toEqual([W / 2 - 170, W / 2 + 170]);
   });
 });
+
+describe('нижний ряд кнопок (rowXs)', () => {
+  it('2–3 кнопки — прежний шаг 340; 5 элементов с широким лотком помещаются в экран без наложений', async () => {
+    const { rowXs, buttonW } = await import('../src/ui/layout');
+    expect(rowXs([230, 230, 230])).toEqual([200, 540, 880]);
+    for (const n of [4, 5]) {
+      const bw = buttonW(n);
+      const widths = [...Array(n - 1).fill(bw), Math.round(bw * 1.5)];
+      const xs = rowXs(widths);
+      expect(xs[0] - widths[0] / 2).toBeGreaterThanOrEqual(20 - 1e-9);
+      expect(xs[n - 1] + widths[n - 1] / 2).toBeLessThanOrEqual(W - 20 + 1e-9);
+      for (let i = 1; i < n; i++) expect(xs[i] - widths[i] / 2 - (xs[i - 1] + widths[i - 1] / 2)).toBeGreaterThanOrEqual(20);
+      // Кнопка не уже пальца на 375 px (44 css px ≈ 127 единиц поля).
+      expect(bw).toBeGreaterThanOrEqual(127);
+    }
+  });
+});

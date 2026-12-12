@@ -1,7 +1,7 @@
 // Мастерская поверх сохранения: читает состояние, проводит покупки через чистые функции src/core/workshop.ts,
 // сохраняет и пишет событие workshop в лог. Сцены и окна мастерской зовут только эти функции.
 
-import { balance } from './core/economy';
+import { balance, buyUpgrade, upgradePrice } from './core/economy';
 import {
   buildCarStage,
   buyRoad,
@@ -16,7 +16,7 @@ import {
   type BuyError,
   type Workshop,
 } from './core/workshop';
-import type { DistrictId } from './core/workshopData';
+import type { DistrictId, UpgradeId } from './core/workshopData';
 import { SaveService, type LogEvent } from './save/SaveService';
 
 export interface WorkshopView {
@@ -102,4 +102,17 @@ export function claimTuning(id: string): boolean {
   if (typeof r === 'string') return false;
   commit(r, { what: 'tuning', id, step: 3 });
   return true;
+}
+
+/** Прокачка бустера в окне «Инструменты» за монеты (событие лога upgrade: id, новый уровень, цена). */
+export function buyTool(id: UpgradeId): { level: number; coins: number } | 'maxed' | 'notEnoughCoins' {
+  const e = SaveService.load().economy;
+  const price = upgradePrice(e, id);
+  const r = buyUpgrade(e, id);
+  if (typeof r === 'string') return r;
+  SaveService.update((d) => {
+    d.economy = r;
+    d.log.push({ t: new Date().toISOString(), ev: 'upgrade', id, step: r.upgrades[id], price: price ?? 0, currency: 'coins' });
+  });
+  return { level: r.upgrades[id], coins: price ?? 0 };
 }

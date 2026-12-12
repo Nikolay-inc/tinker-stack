@@ -148,6 +148,24 @@ export function levelLayout(n: number, bounds: { top: number; bottom: number }):
   };
 }
 
+/** Ширина нижней кнопки по их числу: 2–3 — просторно, 4–5 (бустеры: ключ, лоток запасной полки) — уже. */
+export const buttonW = (count: number) => (count <= 3 ? 230 : count === 4 ? 200 : 170);
+
+/**
+ * Центры нижнего ряда по ширинам элементов: зазор между краями — до 110 (как у 2–3 кнопок), при нехватке места
+ * меньше, ряд по центру экрана.
+ */
+export function rowXs(widths: number[], maxW = W - 40, maxGap = 110): number[] {
+  const sum = widths.reduce((a, b) => a + b, 0);
+  const gap = widths.length > 1 ? Math.min(maxGap, (maxW - sum) / (widths.length - 1)) : 0;
+  let x = W / 2 - (sum + gap * (widths.length - 1)) / 2;
+  return widths.map((w) => {
+    const c = x + w / 2;
+    x += w + gap;
+    return c;
+  });
+}
+
 /** Центры нижних кнопок по их числу: 2 или 3 — ряд по центру экрана. */
 export function buttonXs(count: number): number[] {
   const gap = 340;

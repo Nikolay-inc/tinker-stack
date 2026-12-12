@@ -173,6 +173,9 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   earn_hint_click: 'подсказка «где заработать»',
   auto_hint: 'рука сама показала ход',
   workshop: 'мастерская',
+  upgrade: 'прокачка',
+  key_used: 'ключ',
+  spare_used: 'запасная полка',
 };
 
 export function eventLine(e: LogEvent): string {

@@ -124,7 +124,7 @@ export class MiniRack {
     if (a.kind === 'move') {
       const src = this.state.shelves[a.from].length - 1;
       await this.finger(this.slot(a.from, src), this.slot(a.to, this.state.shelves[a.to].length));
-    } else if (magnetPos) {
+    } else if (magnetPos && a.kind === 'magnet') {
       await this.finger(magnetPos, this.slot(a.shelf, this.state.shelves[a.shelf].length - 1));
     }
     this.hideFinger();

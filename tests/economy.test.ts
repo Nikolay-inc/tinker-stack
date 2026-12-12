@@ -20,7 +20,7 @@ describe('экономика: монеты и болты', () => {
   it('normalizeEconomy: мусор отбрасывается, потрачено не больше заработанного', () => {
     expect(normalizeEconomy(null)).toEqual(defaultEconomy());
     const e = normalizeEconomy({ coinsEarned: 10.7, coinsSpent: 99, boltsEarned: -3, boltsSpent: 'x', paidStars: { '1': 5, '2': 0, '3': 2 }, junk: 1 });
-    expect(e).toEqual({ coinsEarned: 10, coinsSpent: 10, boltsBonus: 0, boltsSpent: 0, paidStars: { '1': 3, '3': 2 }, replays: { day: '', counts: {} }, workshop: defaultWorkshop() });
+    expect(e).toEqual({ coinsEarned: 10, coinsSpent: 10, boltsBonus: 0, boltsSpent: 0, paidStars: { '1': 3, '3': 2 }, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 } });
   });
 
   it('болты считаются из лучших звёзд (2 за звезду) плюс бонус минус потраченное', () => {
@@ -39,7 +39,7 @@ describe('экономика: монеты и болты', () => {
     const a = { ...defaultEconomy(), coinsEarned: 100, coinsSpent: 30, boltsBonus: 2, paidStars: { '1': 3 }, replays: { day: '2026-12-06', counts: { '1': 2 } } };
     const b = { ...defaultEconomy(), coinsEarned: 80, coinsSpent: 60, boltsBonus: 5, boltsSpent: 1, paidStars: { '1': 1, '2': 2 }, replays: { day: '2026-12-06', counts: { '1': 1, '2': 1 } } };
     const m = mergeEconomy(a, b);
-    expect(m).toEqual({ coinsEarned: 100, coinsSpent: 60, boltsBonus: 5, boltsSpent: 1, paidStars: { '1': 3, '2': 2 }, replays: { day: '2026-12-06', counts: { '1': 2, '2': 1 } }, workshop: defaultWorkshop() });
+    expect(m).toEqual({ coinsEarned: 100, coinsSpent: 60, boltsBonus: 5, boltsSpent: 1, paidStars: { '1': 3, '2': 2 }, replays: { day: '2026-12-06', counts: { '1': 2, '2': 1 } }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 } });
     // Повторы другого дня: берём более поздний день целиком.
     expect(mergeEconomy(a, { ...b, replays: { day: '2026-12-05', counts: { '3': 3 } } }).replays).toEqual(a.replays);
     expect(mergeEconomy(m, m)).toEqual(m);
@@ -104,7 +104,7 @@ describe('сохранение: миграция v1 → v3', () => {
   it('прогресс и playerId сохраняются, экономика — с нуля, язык — системный', () => {
     const d = migrate(v1);
     expect(d.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(4);
+    expect(SAVE_VERSION).toBe(5);
     expect(d.profile).toMatchObject({ playerId: 'player-0001-abcdef', hintsUsed: 4, accountAsked: true });
     expect(d.progress).toMatchObject({ unlocked: 4, stars: { 1: 3, 2: 2, 3: 1 }, muted: true, language: '' });
     expect(d.economy).toEqual(defaultEconomy());
@@ -116,7 +116,7 @@ describe('сохранение: миграция v1 → v3', () => {
     SaveService.setBackend(mem);
     expect(SaveService.load().economy).toEqual(defaultEconomy());
     const stored = JSON.parse(mem.dump()[SAVE_KEY]);
-    expect(stored.version).toBe(4);
+    expect(stored.version).toBe(5);
     expect(stored.economy).toEqual(defaultEconomy());
     expect(stored.profile.playerId).toBe('player-0001-abcdef');
   });
@@ -150,5 +150,34 @@ describe('слияние с облаком Supabase', () => {
     local.economy = { ...defaultEconomy(), boltsBonus: 6, boltsSpent: 2 };
     const old: CloudPayload = { version: 1, profile: emptySave().profile, progress: emptySave().progress };
     expect(mergeSaves(local, old).economy).toEqual(local.economy);
+  });
+});
+
+describe('прокачка бустеров', () => {
+  it('покупка — по уровням, траты считаются из уровней, до конца прокачки', async () => {
+    const { buyUpgrade, upgradePrice, upgradeValue, upgradesCoins, boostersOf, defaultEconomy, balance } = await import('../src/core/economy');
+    let e = { ...defaultEconomy(), coinsEarned: 1000 };
+    expect(boostersOf(e)).toEqual({ magnets: 1, spare: 0, keys: 0 });
+    expect(upgradePrice(e, 'shelf')).toBe(120);
+    const a = buyUpgrade(e, 'shelf');
+    if (typeof a === 'string') throw new Error(a);
+    e = a;
+    expect(upgradeValue(e, 'shelf')).toBe(1);
+    expect(balance(e, 'coins')).toBe(880);
+    const b = buyUpgrade(e, 'shelf');
+    if (typeof b === 'string') throw new Error(b);
+    expect(buyUpgrade(b, 'shelf')).toBe('maxed');
+    expect(upgradesCoins(b.upgrades)).toBe(400);
+    expect(buyUpgrade({ ...defaultEconomy(), coinsEarned: 10 }, 'key')).toBe('notEnoughCoins');
+  });
+
+  it('слияние устройств: уровень — максимум, монеты не удваиваются', async () => {
+    const { mergeEconomy, normalizeEconomy, balance } = await import('../src/core/economy');
+    const a = normalizeEconomy({ coinsEarned: 1000, upgrades: { shelf: 1, magnet: 9 } });
+    expect(a.upgrades).toEqual({ magnet: 2, shelf: 1, key: 0 });
+    const b = normalizeEconomy({ coinsEarned: 1000, upgrades: { shelf: 2 } });
+    const m = mergeEconomy(a, b);
+    expect(m.upgrades).toEqual({ magnet: 2, shelf: 2, key: 0 });
+    expect(balance(m, 'coins')).toBe(1000 - 120 - 280 - 150 - 300);
   });
 });

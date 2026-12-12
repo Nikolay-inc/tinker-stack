@@ -8,10 +8,14 @@
 // мастерской и заданий) минус потраченные. Поэтому переигровка добавляет только разницу, а слияние с облаком
 // не может «удвоить» болты.
 //
+// Прокачка бустеров (v5, окно «Инструменты»): хранится только уровень каждого бустера, потраченные монеты считаются
+// из уровней (upgradesCoins) — слияние устройств берёт максимум уровня и не теряет и не удваивает монеты.
+//
 // Мастерская (v4, src/core/workshop.ts) тоже не ведёт счётчиков трат: потраченное на постройки, дороги и украшения
 // считается из её состояния, а репутация добавляет болты.
 
 import { defaultWorkshop, mergeWorkshop, normalizeWorkshop, reputationBolts, workshopBolts, workshopCoins, type Workshop } from './workshop';
+import { UPGRADE_PRICES, UPGRADE_VALUES, UPGRADES, type UpgradeId } from './workshopData';
 
 export type Currency = 'coins' | 'bolts';
 
@@ -27,7 +31,12 @@ export interface Economy {
   replays: { day: string; counts: Record<string, number> };
   /** Мастерская: постройки, дороги, украшения, машина мечты, награды испытаний. */
   workshop: Workshop;
+  /** Прокачка бустеров: уровень каждого (0 — не куплено), см. UPGRADE_VALUES. */
+  upgrades: Record<UpgradeId, number>;
 }
+
+const noUpgrades = (): Record<UpgradeId, number> => ({ magnet: 0, shelf: 0, key: 0 });
+const maxLevel = (id: UpgradeId) => UPGRADE_VALUES[id].length - 1;
 
 /** Монеты за первое прохождение и за каждую звезду. */
 export const FIRST_WIN_COINS = 10;
@@ -38,7 +47,7 @@ export const REPLAY_COINS: readonly number[] = [6, 3, 1, 0];
 export const BOLTS_PER_STAR = 2;
 
 export function defaultEconomy(): Economy {
-  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop() };
+  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades() };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -72,6 +81,7 @@ export function normalizeEconomy(raw: unknown): Economy {
     for (const [k, v] of Object.entries(raw.replays.counts)) if (num(v) > 0) e.replays.counts[k] = num(v);
   }
   e.workshop = normalizeWorkshop(raw.workshop);
+  if (isObj(raw.upgrades)) for (const id of UPGRADES) e.upgrades[id] = Math.min(maxLevel(id), num(raw.upgrades[id]));
   return e;
 }
 
@@ -95,13 +105,14 @@ export function mergeEconomy(local: Economy, cloud: Economy | null): Economy {
     paidStars,
     replays: { day: replays.day, counts: { ...replays.counts } },
     workshop: mergeWorkshop(local.workshop, cloud.workshop),
+    upgrades: Object.fromEntries(UPGRADES.map((id) => [id, Math.max(local.upgrades[id], cloud.upgrades[id])])) as Record<UpgradeId, number>,
   };
 }
 
 /** Сколько валюты сейчас на руках. Для болтов нужны лучшие звёзды уровней (progress.stars). */
 export function balance(e: Economy, c: Currency, stars: Record<string | number, number> = {}): number {
   // Не меньше нуля — на случай несогласованных данных после слияния устройств.
-  if (c === 'coins') return Math.max(0, e.coinsEarned - e.coinsSpent - workshopCoins(e.workshop));
+  if (c === 'coins') return Math.max(0, e.coinsEarned - e.coinsSpent - workshopCoins(e.workshop) - upgradesCoins(e.upgrades));
   return Math.max(0, boltsOfStars(stars) + e.boltsBonus + reputationBolts(e.workshop) - e.boltsSpent - workshopBolts(e.workshop));
 }
 
@@ -117,6 +128,33 @@ export function spend(e: Economy, c: Currency, amount: number, stars: Record<str
   const n = num(amount);
   if (balance(e, c, stars) < n) return null;
   return c === 'coins' ? { ...e, coinsSpent: e.coinsSpent + n } : { ...e, boltsSpent: e.boltsSpent + n };
+}
+
+// ---------------------------------------------------------------------------
+// Прокачка бустеров (окно «Инструменты»)
+
+/** Что даёт прокачка сейчас: заряды магнита, места запасной полки, ключи. */
+export const upgradeValue = (e: Economy, id: UpgradeId) => UPGRADE_VALUES[id][e.upgrades[id]];
+/** Цена следующего уровня; null — прокачано до конца. */
+export const upgradePrice = (e: Economy, id: UpgradeId): number | null => UPGRADE_PRICES[id][e.upgrades[id]] ?? null;
+
+/** Монеты, потраченные на прокачку (из уровней). */
+export function upgradesCoins(u: Record<UpgradeId, number>): number {
+  let n = 0;
+  for (const id of UPGRADES) for (let k = 0; k < u[id]; k++) n += UPGRADE_PRICES[id][k] ?? 0;
+  return n;
+}
+
+export function buyUpgrade(e: Economy, id: UpgradeId): Economy | 'maxed' | 'notEnoughCoins' {
+  const price = upgradePrice(e, id);
+  if (price === null) return 'maxed';
+  if (balance(e, 'coins') < price) return 'notEnoughCoins';
+  return { ...e, upgrades: { ...e.upgrades, [id]: e.upgrades[id] + 1 } };
+}
+
+/** Бустеры на попытку по прокачке (initialState их ещё сверяет с уровнем). */
+export function boostersOf(e: Economy): { magnets: number; spare: number; keys: number } {
+  return { magnets: upgradeValue(e, 'magnet'), spare: upgradeValue(e, 'shelf'), keys: upgradeValue(e, 'key') };
 }
 
 // ---------------------------------------------------------------------------

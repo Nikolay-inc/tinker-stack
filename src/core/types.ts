@@ -64,12 +64,28 @@ export interface State {
   need: number[];
   /** Коды позиций заказа (копия level.order[].piece — чтобы правила не зависели от Level). */
   orderPieces: string[];
-  magnetUsed: boolean;
-  /** Сделано ходов (магнит ходом не считается). */
+  /** Заряды магнита на эту попытку (прокачка в мастерской: 1 → 2 → 3; 0 — магнита нет или кончился). */
+  magnets: number;
+  /**
+   * Запасная полка (прокачка: 0 → 1 → 2 места): в каждом месте — одна группа одинаковых деталей (строка) или ''.
+   * Отложить группу и вернуть её на полку — по ходу.
+   */
+  spare: string[];
+  /** Заряды ключа на эту попытку (прокачка: 0 → 1 → 2): ключ снимает одну помеху — ржавчину с детали. */
+  keys: number;
+  /** Сделано ходов (магнит и ключ ходом не считаются). */
   moves: number;
 }
 
-export type Action = { kind: 'move'; from: number; to: number } | { kind: 'magnet'; shelf: number };
+export type Action =
+  | { kind: 'move'; from: number; to: number }
+  | { kind: 'magnet'; shelf: number }
+  /** Отложить верхнюю группу полки в пустое место запасной полки. */
+  | { kind: 'stash'; from: number; slot: number }
+  /** Вернуть отложенное на полку (пустую или с такой же деталью сверху), сколько влезет. */
+  | { kind: 'unstash'; slot: number; to: number }
+  /** Ключ: снять ржавчину с верхней ржавой детали полки. */
+  | { kind: 'key'; shelf: number };
 
 /** Что произошло за действие — для анимации. */
 export interface Effects {
@@ -81,4 +97,8 @@ export interface Effects {
   delivered: { shelf: number; piece: string; orderIndex: number } | null;
   /** После слияния с деталей полки облетела ржавчина: номера деталей (снизу), которые стали чистыми. */
   rustOff: { shelf: number; indices: number[] } | null;
+  /** Запасная полка: группа ушла с полки в место slot (in) или вернулась на полку (out). */
+  spare?: { dir: 'in' | 'out'; slot: number; shelf: number; piece: string; count: number; shelfIndex: number } | null;
+  /** Ключ снял ржавчину с детали (полка, номер снизу). */
+  unrust?: { shelf: number; index: number } | null;
 }

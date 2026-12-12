@@ -1,13 +1,15 @@
-// Решатель: поиск в ширину по состояниям (0-1 BFS — магнит ходом не считается).
+// Решатель: поиск в ширину по состояниям (0-1 BFS — магнит и ключ ходом не считаются, запасная полка — по ходу).
 // Полки одинаковые, поэтому состояние хэшируется по отсортированным полкам: перестановки полок
 // считаются одним состоянием — это сокращает перебор в разы.
 
-import { apply, isMeaningful, isWon, magnetTargets } from './game';
+import { apply, isMeaningful, isWon, keyTargets, magnetTargets, spareActions } from './game';
 import type { Action, State } from './types';
 
 export interface SolveOptions {
-  /** Разрешить магнит (если он ещё не использован). */
+  /** Разрешить магнит (если заряды есть). */
   magnet?: boolean;
+  /** Разрешить ключ и «отложить» на запасную полку (вернуть отложенное можно всегда). */
+  tools?: boolean;
   /** Не искать дальше этого числа ходов. */
   maxMoves?: number;
   /** Ограничение перебора (защита от зависания в браузере). */
@@ -32,14 +34,20 @@ export interface SolveResult {
 }
 
 export function stateKey(s: State): string {
-  return s.shelves.slice().sort().join('|') + '#' + s.need.join(',') + (s.magnetUsed ? 'm' : '');
+  const spare = s.spare.length ? '#s' + s.spare.slice().sort().join(',') : '';
+  return s.shelves.slice().sort().join('|') + '#' + s.need.join(',') + '#m' + s.magnets + (s.keys ? '#k' + s.keys : '') + spare;
 }
+
+/** Положение без бустеров: магнит и ключи кончились, отложенное остаётся (его можно вернуть). */
+export const withoutBoosters = (s: State): State => ({ ...s, magnets: 0, keys: 0 });
 
 export function solve(start: State, opts: SolveOptions = {}): SolveResult {
   const useMagnet = opts.magnet ?? true;
+  const tools = opts.tools ?? true;
   const maxMoves = opts.maxMoves ?? Infinity;
   const maxStates = opts.maxStates ?? 3_000_000;
-  const root: State = useMagnet ? start : { ...start, magnetUsed: true };
+  let root: State = useMagnet ? start : { ...start, magnets: 0 };
+  if (!tools) root = { ...root, keys: 0 };
 
   const states: State[] = [root];
   const parent: number[] = [-1];
@@ -104,10 +112,17 @@ export function solve(start: State, opts: SolveOptions = {}): SolveResult {
       }
     };
 
-    if (!s.magnetUsed) for (const shelf of magnetTargets(s)) relax({ kind: 'magnet', shelf }, 0);
+    if (s.magnets > 0) for (const shelf of magnetTargets(s)) relax({ kind: 'magnet', shelf }, 0);
+    for (const shelf of keyTargets(s)) relax({ kind: 'key', shelf }, 0);
     for (let from = 0; from < s.shelves.length; from++) {
       if (!s.shelves[from]) continue;
       for (let to = 0; to < s.shelves.length; to++) if (isMeaningful(s, from, to)) relax({ kind: 'move', from, to }, 1);
+    }
+    // Отложить — только когда свободной полки нет: иначе перенос на пустую полку стоит столько же, а перебор
+    // с запасной полкой разрастается в разы. Вернуть отложенное можно всегда.
+    if (s.spare.length) {
+      const full = !s.shelves.includes('');
+      for (const a of spareActions(s)) if (a.kind === 'unstash' || (tools && full)) relax(a, 1);
     }
   }
   return { solvable: false, minMoves: -1, path: [], states: states.length, capped };
@@ -115,25 +130,37 @@ export function solve(start: State, opts: SolveOptions = {}): SolveResult {
 
 export type Hint = { kind: 'action'; action: Action; minMoves: number } | { kind: 'none' };
 
+/** Предел перебора подсказки с ключом и запасной полкой. */
+export const TOOL_STATES = 60_000;
+
 /**
- * Следующий верный ход из текущего положения. Сначала ищем без магнита (магнит — ресурс
- * игрока, подсказка не тратит его зря), и только если без него не успеть — с магнитом.
+ * Следующий верный ход из текущего положения. Бустеры — ресурс игрока, подсказка не тратит их зря: сначала ищем
+ * без них, потом с ключом и запасной полкой, и только если без магнита не успеть — со всем.
  */
 export function hint(s: State, remaining: number | null, maxStates = 400_000): Hint {
   const maxMoves = remaining ?? Infinity;
-  const plain = solve(s, { magnet: false, maxMoves, maxStates });
-  if (plain.solvable && plain.path.length) return { kind: 'action', action: plain.path[0], minMoves: plain.minMoves };
-  if (!s.magnetUsed) {
-    const withMagnet = solve(s, { magnet: true, maxMoves, maxStates });
-    if (withMagnet.solvable && withMagnet.path.length) return { kind: 'action', action: withMagnet.path[0], minMoves: withMagnet.minMoves };
+  const hasTools = s.keys > 0 || s.spare.some((g) => g === '');
+  // Перебор с ключом и запасной полкой разрастается в разы — ему меньший предел (иначе подсказка думает секунды).
+  const toolStates = Math.min(maxStates, TOOL_STATES);
+  const tries: SolveOptions[] = [{ magnet: false, tools: false, maxStates }];
+  if (hasTools) tries.push({ magnet: false, tools: true, maxStates: toolStates });
+  if (s.magnets > 0) tries.push({ magnet: true, tools: hasTools, maxStates: hasTools ? toolStates : maxStates });
+  for (const o of tries) {
+    const r = solve(s, { ...o, maxMoves });
+    if (r.solvable && r.path.length) return { kind: 'action', action: r.path[0], minMoves: r.minMoves };
   }
   return { kind: 'none' };
 }
 
 /** Решаемо ли положение в оставшиеся ходы. */
 export function solvableFrom(s: State, remaining: number | null, maxStates = 400_000): boolean {
-  const r = solve(s, { magnet: true, maxMoves: remaining ?? Infinity, maxStates });
-  return r.solvable || r.capped; // при упоре в лимит не пугаем игрока ложным «тупиком»
+  const maxMoves = remaining ?? Infinity;
+  // При упоре в лимит не пугаем игрока ложным «тупиком».
+  const plain = solve(s, { magnet: true, tools: false, maxMoves, maxStates });
+  if (plain.solvable || plain.capped) return true;
+  if (s.keys <= 0 && !s.spare.includes('')) return false;
+  const r = solve(s, { magnet: true, tools: true, maxMoves, maxStates: Math.min(maxStates, TOOL_STATES) });
+  return r.solvable || r.capped;
 }
 
 /** Не считаем дальше: число решений бывает астрономическим. */
@@ -144,7 +171,7 @@ const PATHS_CAP = 1e12;
  * Поиск в ширину по слоям с подсчётом путей; перестановки полок — одно состояние, как в solve.
  */
 export function countShortest(start: State, maxStates = 1_500_000): { minMoves: number; paths: number; capped: boolean } {
-  const root: State = { ...start, magnetUsed: true };
+  const root: State = { ...start, magnets: 0, keys: 0, spare: [] };
   const rootKey = stateKey(root);
   let layer = new Map<string, { s: State; n: number }>([[rootKey, { s: root, n: 1 }]]);
   const seen = new Set([rootKey]);
@@ -181,7 +208,7 @@ export function countShortest(start: State, maxStates = 1_500_000): { minMoves: 
  * соседних положений обрываются, едва дойдя до уже известного.
  */
 export function winnableWithin(s: State, rem: number, known: Map<string, number>, maxStates = 1_500_000): boolean {
-  const root: State = { ...s, magnetUsed: true };
+  const root: State = { ...s, magnets: 0, keys: 0, spare: [] };
   const k0 = known.get(stateKey(root));
   if (k0 !== undefined && k0 <= rem) return true;
   const r = solve(root, { magnet: false, maxMoves: rem, maxStates, known });

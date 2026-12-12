@@ -38,7 +38,7 @@ export interface WorkshopHost extends Phaser.Scene {
 export const buildingName = (id: string) => tk(`building.${id}.name`);
 export const stepName = (step: number) => tk(`ws_step_${step}`);
 
-function track(host: WorkshopHost, m: Modal) {
+export function track(host: WorkshopHost, m: Modal) {
   host.modal = m;
   const close = m.close.bind(m);
   m.close = (silent = false) => {

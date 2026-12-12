@@ -80,20 +80,33 @@ export const CAR_OF: Record<DistrictId, 'sedan' | 'pickup' | 'racer'> = { garage
 /** Награда испытания: шаг дороги; если все дороги открытых районов уже с разметкой — монеты вместо него. */
 export const CHALLENGE_ROAD_COINS = 100;
 
-/** Прокачка (этап 7): заряды магнита, запасная полка, ключ — уровни за монеты, в порядке, в котором их обычно берут. */
-export type UpgradeId = 'magnet' | 'shelf' | 'key';
-export const UPGRADE_PRICES: Record<UpgradeId, readonly number[]> = {
-  magnet: [80, 180, 350],
-  shelf: [250],
-  key: [120, 300],
+/**
+ * Прокачка (этап 7) — окно «Инструменты» в мастерской: заряды магнита за попытку 1 → 2 → 3, места запасной полки
+ * 0 → 1 → 2, ключи за попытку 0 → 1 → 2. UPGRADE_VALUES — что даёт уровень прокачки (0 — не куплено),
+ * UPGRADE_PRICES[id][k] — цена перехода на уровень k + 1, в монетах.
+ */
+export const UPGRADES = ['magnet', 'shelf', 'key'] as const;
+export type UpgradeId = (typeof UPGRADES)[number];
+export const UPGRADE_VALUES: Record<UpgradeId, readonly number[]> = {
+  magnet: [1, 2, 3],
+  shelf: [0, 1, 2],
+  key: [0, 1, 2],
 };
+export const UPGRADE_PRICES: Record<UpgradeId, readonly number[]> = {
+  magnet: [150, 300],
+  shelf: [120, 280],
+  key: [130, 300],
+};
+/** С какого уровня бустер можно применить: магнит — где он есть на уровне (с 6-го), запасная полка — после обучения, ключ — где есть помеха (ржавчина с 21-го). */
+export const SPARE_FROM_LEVEL = 11;
+/** В каком порядке прокачку обычно берут (модель экономики). */
 export const UPGRADE_ORDER: readonly { id: UpgradeId; level: number }[] = [
-  { id: 'magnet', level: 1 },
-  { id: 'key', level: 1 },
-  { id: 'magnet', level: 2 },
   { id: 'shelf', level: 1 },
+  { id: 'key', level: 1 },
+  { id: 'magnet', level: 1 },
+  { id: 'shelf', level: 2 },
+  { id: 'magnet', level: 2 },
   { id: 'key', level: 2 },
-  { id: 'magnet', level: 3 },
 ];
 
 /** Скины енота (этап 9) — цены за монеты; в «хвост» не входят, считаются отдельно. */

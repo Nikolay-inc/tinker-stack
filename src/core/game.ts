@@ -6,6 +6,14 @@ import { CAPACITY, MAGNET_PULL, MAX_RANK, MERGE_COUNT, type Action, type Effects
 export interface StartOptions {
   /** Незаметное облегчение: добавить пустые полки. */
   extraShelves?: number;
+  /** Бустеры игрока (прокачка в мастерской): заряды магнита (если магнит на уровне есть), места запасной полки, ключи. */
+  boosters?: Boosters;
+}
+
+export interface Boosters {
+  magnets?: number;
+  spare?: number;
+  keys?: number;
 }
 
 export function initialState(level: Level, opts: StartOptions = {}): State {
@@ -15,9 +23,50 @@ export function initialState(level: Level, opts: StartOptions = {}): State {
     shelves,
     need: level.order.map((o) => o.count),
     orderPieces: level.order.map((o) => o.piece),
-    magnetUsed: !level.magnet,
+    magnets: level.magnet ? Math.max(1, opts.boosters?.magnets ?? 1) : 0,
+    spare: Array.from({ length: Math.max(0, opts.boosters?.spare ?? 0) }, () => ''),
+    keys: Math.max(0, opts.boosters?.keys ?? 0),
     moves: 0,
   };
+}
+
+/** Есть ли ржавчина (или, позже, другая помеха, которую снимает ключ) на полке. */
+export const hasRust = (shelf: string) => [...shelf].some(isRusty);
+
+/** Полки, на которых ключ может снять помеху (если ключи есть). */
+export function keyTargets(s: State): number[] {
+  if (s.keys <= 0) return [];
+  return s.shelves.map((_, i) => i).filter((i) => hasRust(s.shelves[i]));
+}
+
+/** Можно ли отложить верхнюю группу полки from в место slot запасной полки. */
+export function canStash(s: State, from: number, slot: number): boolean {
+  return s.spare[slot] === '' && !!topGroup(s.shelves[from] ?? '');
+}
+
+/** Сколько отложенных деталей из места slot встанет на полку to (0 — нельзя). */
+export function unstashCount(s: State, slot: number, to: number): number {
+  const g = s.spare[slot];
+  const dst = s.shelves[to];
+  if (!g || dst === undefined) return 0;
+  const space = CAPACITY - dst.length;
+  if (space <= 0) return 0;
+  if (dst && clean(dst[dst.length - 1]) !== g[0]) return 0;
+  return Math.min(g.length, space);
+}
+
+/** Все действия с запасной полкой из положения (для решателя и «ходов нет»). */
+export function spareActions(s: State): Action[] {
+  const out: Action[] = [];
+  s.spare.forEach((g, slot) => {
+    if (g) {
+      for (let to = 0; to < s.shelves.length; to++) if (unstashCount(s, slot, to) > 0) out.push({ kind: 'unstash', slot, to });
+    } else if (s.spare.indexOf('') === slot) {
+      // Пустые места одинаковые — откладываем только в первое пустое.
+      for (let from = 0; from < s.shelves.length; from++) if (canStash(s, from, slot)) out.push({ kind: 'stash', from, slot });
+    }
+  });
+  return out;
 }
 
 /**
@@ -78,7 +127,7 @@ export function meaningfulMoves(s: State): Action[] {
 
 /** Сколько деталей притянет магнит на полку (0 — нельзя). */
 export function magnetCount(s: State, shelf: number): number {
-  if (s.magnetUsed) return 0;
+  if (s.magnets <= 0) return 0;
   const dst = s.shelves[shelf];
   if (!dst) return 0;
   const piece = clean(dst[dst.length - 1]);
@@ -128,7 +177,43 @@ function settle(shelves: string[], need: number[], orderPieces: string[], shelf:
 export function apply(s: State, a: Action): { state: State; fx: Effects } | null {
   const shelves = s.shelves.slice();
   const need = s.need.slice();
-  const fx: Effects = { moved: [], merge: null, delivered: null, rustOff: null };
+  const fx: Effects = { moved: [], merge: null, delivered: null, rustOff: null, spare: null, unrust: null };
+  if (a.kind === 'key') {
+    if (s.keys <= 0) return null;
+    const sh = shelves[a.shelf] ?? '';
+    let index = -1;
+    for (let i = sh.length - 1; i >= 0; i--)
+      if (isRusty(sh[i])) {
+        index = i;
+        break;
+      }
+    if (index < 0) return null;
+    shelves[a.shelf] = sh.slice(0, index) + clean(sh[index]) + sh.slice(index + 1);
+    fx.unrust = { shelf: a.shelf, index };
+    return { state: { ...s, shelves, keys: s.keys - 1 }, fx };
+  }
+  if (a.kind === 'stash') {
+    if (!canStash(s, a.from, a.slot)) return null;
+    const g = topGroup(shelves[a.from])!;
+    const src = shelves[a.from];
+    shelves[a.from] = src.slice(0, src.length - g.count);
+    const spare = s.spare.slice();
+    spare[a.slot] = g.piece.repeat(g.count);
+    fx.spare = { dir: 'in', slot: a.slot, shelf: a.from, piece: g.piece, count: g.count, shelfIndex: src.length - g.count };
+    return { state: { ...s, shelves, spare, moves: s.moves + 1 }, fx };
+  }
+  if (a.kind === 'unstash') {
+    const n = unstashCount(s, a.slot, a.to);
+    if (n === 0) return null;
+    const spare = s.spare.slice();
+    const g = spare[a.slot];
+    const dst = shelves[a.to];
+    shelves[a.to] = dst + g.slice(0, n);
+    spare[a.slot] = g.slice(n);
+    fx.spare = { dir: 'out', slot: a.slot, shelf: a.to, piece: g[0], count: n, shelfIndex: dst.length };
+    settle(shelves, need, s.orderPieces, a.to, fx);
+    return { state: { ...s, shelves, need, spare, moves: s.moves + 1 }, fx };
+  }
   if (a.kind === 'move') {
     const n = moveCount(s, a.from, a.to);
     if (n === 0) return null;
@@ -160,16 +245,16 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
   }
   shelves[a.shelf] = dst + piece.repeat(n);
   settle(shelves, need, s.orderPieces, a.shelf, fx);
-  return { state: { ...s, shelves, need, magnetUsed: true }, fx };
+  return { state: { ...s, shelves, need, magnets: s.magnets - 1 }, fx };
 }
 
 export function isWon(s: State): boolean {
   return s.need.every((n) => n === 0);
 }
 
-/** Ходов нет: ни одного осмысленного хода, и магнит ничего не даст. */
+/** Ходов нет: ни одного осмысленного хода, и ни магнит, ни ключ, ни запасная полка ничего не дадут. */
 export function isDeadEnd(s: State): boolean {
-  return !isWon(s) && meaningfulMoves(s).length === 0 && magnetTargets(s).length === 0;
+  return !isWon(s) && meaningfulMoves(s).length === 0 && magnetTargets(s).length === 0 && keyTargets(s).length === 0 && spareActions(s).length === 0;
 }
 
 /** Ходы кончились (только для уровней с лимитом). */

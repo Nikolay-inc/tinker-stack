@@ -85,7 +85,7 @@ describe('магнит', () => {
     expect(magnetCount(s, 0)).toBe(3);
     const r = apply(s, { kind: 'magnet', shelf: 0 })!;
     expect(r.state.moves).toBe(0);
-    expect(r.state.magnetUsed).toBe(true);
+    expect(r.state.magnets).toBe(0);
     expect(r.fx.moved).toHaveLength(3);
     expect(r.fx.delivered?.orderIndex).toBe(0); // 1 + 3 = 4 круга → квадрат → в заказ
     expect(isWon(r.state)).toBe(true);

@@ -11,7 +11,7 @@ import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { markTip, tipSeen } from '../tutorial';
 import { richText } from '../ui/currency';
-import { Button, drawIcon, drawStar, HAND_TIP, text } from '../ui/draw';
+import { Button, drawIcon, drawStar, HAND_TIP, layoutRow, text } from '../ui/draw';
 import { createMapTextures } from '../ui/mapScenery';
 import { addComingSoon, addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
 import type { Modal } from '../ui/Modal';
@@ -24,6 +24,7 @@ import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, create
 import { ART_H, badgeRect, BADGE_H, BADGE_W, CAR_BADGE, CAR_BOX, CAR_PAD, DECOR_H, MAP_H, MAP_W, mapScale, ROAD_LAMPS, ROAD_SIGNS, ROADS, SIGN_H, SIGN_W, SLOTS, SPOTS } from '../ui/workshopLayout';
 import { buildingName, carStageName, drawLampAt, showBuilding, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
 import { tuningGift, workshopNow } from '../workshopStore';
+import { showTools } from '../ui/toolsPanel';
 import { goTab } from './MenuScene';
 
 /** Районы, у которых уже нарисован двор (остальные — «скоро», даже если открыты). */
@@ -118,24 +119,43 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   }
 
   // -------------------------------------------------------------------------
-  // Нижний ряд: «Украсить» / «Готово»
+  // Нижний ряд: «Украсить» / «Готово» и «Инструменты»
 
   private drawBottom() {
     for (const b of this.bottom) b.destroy();
     this.bottom = [];
-    if (!this.districtShown()) return;
-    const b = new Button(this, W / 2, this.rowY - 118, {
-      w: 340,
-      h: 110,
-      icon: this.editMode ? 'check' : undefined,
-      label: this.editMode ? t('decor_done') : t('decor_mode'),
-      primary: this.editMode,
-      fontSize: 40,
-      onClick: () => this.toggleEdit(),
-    }).setDepth(21);
-    // Пока игрок не открывал «Украсить», а первое восстановление уже было, — кнопка зовёт.
-    if (!this.editMode && !tipSeen('ws_decor') && tipSeen('ws_first')) b.pulse(true);
-    this.bottom.push(b);
+    if (this.districtShown()) {
+      const b = new Button(this, W / 2, this.rowY - 118, {
+        w: 340,
+        h: 110,
+        icon: this.editMode ? 'check' : undefined,
+        label: this.editMode ? t('decor_done') : t('decor_mode'),
+        primary: this.editMode,
+        fontSize: 40,
+        onClick: () => this.toggleEdit(),
+      }).setDepth(21);
+      // Пока игрок не открывал «Украсить», а первое восстановление уже было, — кнопка зовёт.
+      if (!this.editMode && !tipSeen('ws_decor') && tipSeen('ws_first')) b.pulse(true);
+      this.bottom.push(b);
+    }
+    // «Инструменты» (прокачка бустеров) — не зависят от района; в режиме «Украсить» не мешают.
+    if (!this.editMode) {
+      const tools = new Button(this, W / 2, this.rowY - 118, { w: 340, h: 110, icon: 'wrench', label: t('tools_btn'), fontSize: 40, onClick: () => this.openTools() }).setDepth(21);
+      // До первого открытия кнопка зовёт — после первого восстановления, как «Украсить».
+      if (!tipSeen('ws_tools') && tipSeen('ws_first')) tools.pulse(true);
+      this.bottom.push(tools);
+    }
+    layoutRow(this.bottom, W / 2, 30);
+  }
+
+  private openTools() {
+    if (this.modal) return;
+    sfx.tap();
+    if (!tipSeen('ws_tools')) {
+      markTip('ws_tools');
+      this.drawBottom();
+    }
+    showTools(this);
   }
 
   private toggleEdit() {

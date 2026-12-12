@@ -151,7 +151,8 @@ export type IconName =
   | 'cloud'
   | 'user'
   | 'close'
-  | 'wrench';
+  | 'wrench'
+  | 'spare';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -258,6 +259,19 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
       g.beginPath();
       g.arc(s * 0.17, -s * 0.17, s * 0.15, Math.PI * 0.05, Math.PI * 1.45, false);
       g.strokePath();
+      break;
+    }
+    case 'spare': {
+      // Запасная полка: ящик-лоток, над ним деталь со стрелкой вниз.
+      g.lineStyle(s * 0.1, color, 1);
+      g.beginPath();
+      g.moveTo(-s * 0.34, s * 0.02);
+      g.lineTo(-s * 0.3, s * 0.32);
+      g.lineTo(s * 0.3, s * 0.32);
+      g.lineTo(s * 0.34, s * 0.02);
+      g.strokePath();
+      g.fillCircle(0, -s * 0.2, s * 0.12);
+      arrowHead(g, 0, s * 0.12, Math.PI / 2, s * 0.14);
       break;
     }
     case 'plus':
