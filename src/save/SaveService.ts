@@ -52,7 +52,8 @@ export type EventType =
   | 'account_prompt'
   | 'move'
   | 'earn_hint_click'
-  | 'auto_hint';
+  | 'auto_hint'
+  | 'workshop';
 
 export interface LogEvent {
   /** Время события, ISO. */
@@ -79,6 +80,12 @@ export interface LogEvent {
   bolts?: number;
   /** Способ хода (событие move): тап по двум полкам или перетаскивание. */
   method?: 'tap' | 'drag';
+  /** Мастерская (событие workshop): что сделано, с чем, ступень и цена. */
+  what?: 'building' | 'road' | 'decor' | 'car' | 'tuning' | 'challenge';
+  id?: string;
+  step?: number;
+  price?: number;
+  currency?: 'coins' | 'bolts';
 }
 
 export interface SaveData {

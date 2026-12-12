@@ -172,6 +172,7 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   move: 'ход',
   earn_hint_click: 'подсказка «где заработать»',
   auto_hint: 'рука сама показала ход',
+  workshop: 'мастерская',
 };
 
 export function eventLine(e: LogEvent): string {
@@ -189,6 +190,7 @@ export function eventLine(e: LogEvent): string {
     e.ease && (e.ease === 'shelf' ? '+1 полка' : e.ease === 'step1' || e.ease === 'step2' ? `шаг ${e.ease.slice(4)}, лимит +${e.added ?? 0}` : `+${e.added ?? 3} хода`),
     e.coins !== undefined && `+${e.coins} монет, +${e.bolts ?? 0} болтов`,
     e.method,
+    e.what && `${e.what} ${e.id ?? ''}${e.step !== undefined ? ` ступень ${e.step}` : ''}${e.price ? ` −${e.price} ${e.currency === 'coins' ? 'монет' : 'болтов'}` : ''}`,
   ]
     .filter(Boolean)
     .join(' ');

@@ -1,0 +1,105 @@
+// Мастерская поверх сохранения: читает состояние, проводит покупки через чистые функции src/core/workshop.ts,
+// сохраняет и пишет событие workshop в лог. Сцены и окна мастерской зовут только эти функции.
+
+import { balance } from './core/economy';
+import {
+  buildCarStage,
+  buyRoad,
+  buyStep,
+  clearDecor,
+  earnChallenge,
+  freeTuning,
+  openDistricts,
+  placeDecor,
+  tuningCandidates,
+  tuningsPending,
+  type BuyError,
+  type Workshop,
+} from './core/workshop';
+import type { DistrictId } from './core/workshopData';
+import { SaveService, type LogEvent } from './save/SaveService';
+
+export interface WorkshopView {
+  w: Workshop;
+  open: DistrictId[];
+  coins: number;
+  bolts: number;
+}
+
+export function workshopNow(): WorkshopView {
+  const d = SaveService.load();
+  return { w: d.economy.workshop, open: openDistricts(d.progress), coins: balance(d.economy, 'coins'), bolts: balance(d.economy, 'bolts', d.progress.stars) };
+}
+
+function commit(w: Workshop, ev: Omit<LogEvent, 't' | 'ev'> | null) {
+  SaveService.update((d) => {
+    d.economy.workshop = w;
+    if (ev) d.log.push({ t: new Date().toISOString(), ev: 'workshop', ...ev });
+  });
+}
+
+/** Следующая ступень постройки за болты. */
+export function buyBuilding(id: string): { step: number; bolts: number } | BuyError {
+  const v = workshopNow();
+  const r = buyStep(v.w, id, v.bolts, v.open);
+  if (typeof r === 'string') return r;
+  commit(r.workshop, { what: 'building', id, step: r.step, price: r.bolts, currency: 'bolts' });
+  return { step: r.step, bolts: r.bolts };
+}
+
+/** Следующий шаг дороги за монеты. */
+export function buyRoadStep(d: DistrictId, i: number): { coins: number } | BuyError {
+  const v = workshopNow();
+  const r = buyRoad(v.w, d, i, v.coins, v.open);
+  if (typeof r === 'string') return r;
+  commit(r.workshop, { what: 'road', id: `${d}:${i}`, step: r.workshop.roads[`${d}:${i}`], price: r.coins, currency: 'coins' });
+  return { coins: r.coins };
+}
+
+/** Поставить украшение (купить, если ещё не куплено). */
+export function setDecor(d: DistrictId, slot: number, variant: number): { bought: { currency: 'coins' | 'bolts'; amount: number } | null } | BuyError {
+  const v = workshopNow();
+  const r = placeDecor(v.w, d, slot, variant, { coins: v.coins, bolts: v.bolts }, v.open);
+  if (typeof r === 'string') return r;
+  commit(r.workshop, r.bought ? { what: 'decor', id: `${d}:${slot}:${variant}`, price: r.bought.amount, currency: r.bought.currency } : null);
+  return { bought: r.bought };
+}
+
+export function removeDecor(d: DistrictId, slot: number) {
+  commit(clearDecor(workshopNow().w, d, slot), null);
+}
+
+/** Собрать следующий этап машины мечты. */
+export function buildCar(d: DistrictId): number | 'locked' | 'done' | 'notYet' {
+  const v = workshopNow();
+  const r = buildCarStage(v.w, d, v.open);
+  if (typeof r === 'string') return r;
+  commit(r, { what: 'car', id: d, step: r.car[d] });
+  return r.car[d];
+}
+
+/** Награда испытания (один раз): шаг дороги сразу и ожидающий тюнинг. null — уже выдана. */
+export function grantChallenge(levelId: string): { road: string | null; coins: number } | null {
+  const v = workshopNow();
+  const r = earnChallenge(v.w, levelId, v.open);
+  if (!r) return null;
+  SaveService.update((d) => {
+    d.economy.workshop = r.workshop;
+    if (r.coins) d.economy.coinsEarned += r.coins;
+    d.log.push({ t: new Date().toISOString(), ev: 'workshop', what: 'challenge', id: levelId, coins: r.coins || undefined });
+  });
+  return { road: r.road, coins: r.coins };
+}
+
+/** Подарок испытания: ждёт ли бесплатный тюнинг и кому его можно отдать. */
+export function tuningGift(): { pending: number; candidates: string[] } {
+  const v = workshopNow();
+  return { pending: tuningsPending(v.w).length, candidates: tuningCandidates(v.w, v.open) };
+}
+
+export function claimTuning(id: string): boolean {
+  const r = freeTuning(workshopNow().w, id);
+  if (typeof r === 'string') return false;
+  commit(r, { what: 'tuning', id, step: 3 });
+  return true;
+}
