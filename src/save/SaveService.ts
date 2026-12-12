@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -196,6 +196,8 @@ function normalizeLog(raw: unknown): LogEvent[] {
  *      и profile.tipsSeen (показанные подсказки обучения, у старого игрока — пусто).
  * v3 — болты считаются из звёзд (economy.boltsEarned → boltsBonus, в v2 болты не начислялись), economy.replays —
  *      повторы уровней без улучшения за день. Переводит normalizeEconomy.
+ * v4 — economy.workshop: мастерская (постройки, дороги, украшения, машина мечты, награды испытаний); у старого
+ *      игрока — пустая. Заполняет normalizeEconomy.
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();

@@ -7,6 +7,11 @@
 // Болты не хранятся: они считаются из лучших результатов уровней (2 за звезду) плюс бонусные (на будущее — награды
 // мастерской и заданий) минус потраченные. Поэтому переигровка добавляет только разницу, а слияние с облаком
 // не может «удвоить» болты.
+//
+// Мастерская (v4, src/core/workshop.ts) тоже не ведёт счётчиков трат: потраченное на постройки, дороги и украшения
+// считается из её состояния, а репутация добавляет болты.
+
+import { defaultWorkshop, mergeWorkshop, normalizeWorkshop, reputationBolts, workshopBolts, workshopCoins, type Workshop } from './workshop';
 
 export type Currency = 'coins' | 'bolts';
 
@@ -20,6 +25,8 @@ export interface Economy {
   paidStars: Record<string, number>;
   /** Повторы уровней без улучшения за день: награда убывает 6 → 3 → 1 → 0, сброс раз в сутки. */
   replays: { day: string; counts: Record<string, number> };
+  /** Мастерская: постройки, дороги, украшения, машина мечты, награды испытаний. */
+  workshop: Workshop;
 }
 
 /** Монеты за первое прохождение и за каждую звезду. */
@@ -31,7 +38,7 @@ export const REPLAY_COINS: readonly number[] = [6, 3, 1, 0];
 export const BOLTS_PER_STAR = 2;
 
 export function defaultEconomy(): Economy {
-  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} } };
+  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop() };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -64,6 +71,7 @@ export function normalizeEconomy(raw: unknown): Economy {
     e.replays.day = raw.replays.day;
     for (const [k, v] of Object.entries(raw.replays.counts)) if (num(v) > 0) e.replays.counts[k] = num(v);
   }
+  e.workshop = normalizeWorkshop(raw.workshop);
   return e;
 }
 
@@ -86,14 +94,15 @@ export function mergeEconomy(local: Economy, cloud: Economy | null): Economy {
     boltsSpent: Math.max(local.boltsSpent, cloud.boltsSpent),
     paidStars,
     replays: { day: replays.day, counts: { ...replays.counts } },
+    workshop: mergeWorkshop(local.workshop, cloud.workshop),
   };
 }
 
 /** Сколько валюты сейчас на руках. Для болтов нужны лучшие звёзды уровней (progress.stars). */
 export function balance(e: Economy, c: Currency, stars: Record<string | number, number> = {}): number {
-  if (c === 'coins') return e.coinsEarned - e.coinsSpent;
   // Не меньше нуля — на случай несогласованных данных после слияния устройств.
-  return Math.max(0, boltsOfStars(stars) + e.boltsBonus - e.boltsSpent);
+  if (c === 'coins') return Math.max(0, e.coinsEarned - e.coinsSpent - workshopCoins(e.workshop));
+  return Math.max(0, boltsOfStars(stars) + e.boltsBonus + reputationBolts(e.workshop) - e.boltsSpent - workshopBolts(e.workshop));
 }
 
 /** Начислить валюту (неположительное количество ничего не меняет). Болты — в бонус. */

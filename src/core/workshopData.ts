@@ -43,10 +43,42 @@ export const ROADS_PER_DISTRICT = 4;
 export const ROAD_PRICES: readonly number[] = [30, 55, 90];
 export const roadPrice = (d: DistrictId, step: number) => Math.round((ROAD_PRICES[step] * DISTRICT_MULT[d]) / 5) * 5;
 
-/** Украшения: слотов на район и цена самого простого варианта (монеты); остальные варианты — позже. */
+/** Украшения: слотов на район и цена самого простого варианта (монеты) — её считает модель экономики. */
 export const DECOR_SLOTS = 24;
 export const DECOR_FIRST_COINS = 15;
 export const decorPrice = (d: DistrictId) => Math.round((DECOR_FIRST_COINS * DISTRICT_MULT[d]) / 5) * 5;
+
+/**
+ * Варианты украшения в слоте (3–5, по кругу): нечётные — за болты (немного: болты конечны и нужны постройкам),
+ * чётные — за монеты × район. Купленный вариант остаётся навсегда, смена и снятие бесплатны.
+ */
+export const DECOR_COINS: readonly (number | null)[] = [DECOR_FIRST_COINS, null, 30, null, 55];
+export const DECOR_BOLTS: readonly (number | null)[] = [null, 3, null, 6, null];
+export const decorVariants = (slot: number) => [3, 4, 3, 5, 4][slot % 5];
+export function decorVariantPrice(d: DistrictId, variant: number): { currency: 'coins' | 'bolts'; amount: number } {
+  const bolts = DECOR_BOLTS[variant];
+  if (bolts) return { currency: 'bolts', amount: bolts };
+  return { currency: 'coins', amount: Math.round(((DECOR_COINS[variant] ?? DECOR_FIRST_COINS) * DISTRICT_MULT[d]) / 5) * 5 };
+}
+/** Что стоит в слотах (по кругу): бочки, канистры, клумбы из шин, вывески, неон, флажки, ящики с инструментом, конусы. */
+export const DECOR_TYPES = ['barrel', 'canister', 'tyre-bed', 'sign', 'neon', 'flags', 'toolbox', 'cone'] as const;
+export type DecorType = (typeof DECOR_TYPES)[number];
+export const decorType = (slot: number): DecorType => DECOR_TYPES[slot % DECOR_TYPES.length];
+
+/** Первое восстановление (верстак «Гаража») — бесплатное: его показывает рука при первом входе в мастерскую. */
+export const FREE_FIRST = 'workbench';
+
+/**
+ * Машина мечты района: этапы восстановления по порядку; этап k открывается, когда восстановлено CAR_NEED[k] построек
+ * района. Этапы бесплатные — награда за восстановление района; последний («выезд») — машина уезжает на трассу.
+ */
+export const CAR_STAGES = ['body', 'frame', 'engine', 'wheels', 'paint', 'chrome', 'lights', 'drive'] as const;
+export type CarStage = (typeof CAR_STAGES)[number];
+export const CAR_NEED: readonly number[] = [1, 2, 3, 4, 6, 7, 8, 10];
+export const CAR_OF: Record<DistrictId, 'sedan' | 'pickup' | 'racer'> = { garage: 'sedan', scrapyard: 'pickup', factory: 'racer' };
+
+/** Награда испытания: шаг дороги; если все дороги открытых районов уже с разметкой — монеты вместо него. */
+export const CHALLENGE_ROAD_COINS = 100;
 
 /** Прокачка (этап 7): заряды магнита, запасная полка, ключ — уровни за монеты, в порядке, в котором их обычно берут. */
 export type UpgradeId = 'magnet' | 'shelf' | 'key';

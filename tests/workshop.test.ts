@@ -1,0 +1,269 @@
+import { describe, expect, it } from 'vitest';
+import { balance, defaultEconomy, mergeEconomy, normalizeEconomy } from '../src/core/economy';
+import {
+  ALL_BUILDINGS,
+  buildCarStage,
+  buildingStep,
+  buyRoad,
+  buyStep,
+  carReady,
+  carStage,
+  clearDecor,
+  decorPlaced,
+  defaultWorkshop,
+  districtBuildings,
+  districtOpen,
+  earnChallenge,
+  freeTuning,
+  mergeWorkshop,
+  nextStep,
+  nextToRestore,
+  normalizeWorkshop,
+  openDistricts,
+  placeDecor,
+  reputation,
+  restoredCount,
+  roadStep,
+  stepBolts,
+  tuningCandidates,
+  tuningsPending,
+  workshopBolts,
+  workshopCoins,
+  type Workshop,
+} from '../src/core/workshop';
+import { BUILDINGS, CAR_NEED, CAR_STAGES, DECOR_SLOTS, DISTRICTS, buildingBolts, decorVariantPrice, decorVariants, roadPrice } from '../src/core/workshopData';
+
+const ALL = ['garage', 'scrapyard', 'factory'] as const;
+const RICH = 1e6;
+
+/** Восстановить первые n построек района подряд. */
+function restoreN(w: Workshop, d: (typeof ALL)[number], n: number): Workshop {
+  for (let i = 0; i < n; i++) {
+    const r = buyStep(w, BUILDINGS[d][i], RICH, ALL);
+    if (typeof r === 'string') throw new Error(r);
+    w = r.workshop;
+  }
+  return w;
+}
+
+describe('мастерская: районы и постройки', () => {
+  it('3 района по 10 построек, id не повторяются, порядок — как в плане', () => {
+    expect(DISTRICTS).toEqual(['garage', 'scrapyard', 'factory']);
+    expect(ALL_BUILDINGS).toHaveLength(30);
+    expect(new Set(ALL_BUILDINGS.map((b) => b.id)).size).toBe(30);
+    for (const d of DISTRICTS) expect(districtBuildings(d).map((b) => b.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(BUILDINGS.garage[0]).toBe('workbench');
+    expect(BUILDINGS.garage[9]).toBe('neon-sign');
+  });
+
+  it('районы открываются после уровней 30 и 60 (пройден или пропущен)', () => {
+    expect(openDistricts({ stars: {} })).toEqual(['garage']);
+    expect(districtOpen('scrapyard', { stars: { 29: 3 } })).toBe(false);
+    expect(openDistricts({ stars: { 30: 1 } })).toEqual(['garage', 'scrapyard']);
+    expect(openDistricts({ stars: {}, skipped: { 30: true, 60: true } })).toEqual(['garage', 'scrapyard', 'factory']);
+  });
+
+  it('ступени: руины → восстановлено → улучшено → тюнинг, цены в болтах; первое восстановление бесплатно', () => {
+    expect(stepBolts('workbench', 1)).toBe(0);
+    expect(stepBolts('lift', 1)).toBe(buildingBolts('garage', 1, 1));
+    expect(stepBolts('lift', 2)).toBe(buildingBolts('garage', 1, 2));
+    expect(stepBolts('lift', 3)).toBe(buildingBolts('garage', 1, 3));
+    // Дальние районы дороже, но чуть-чуть.
+    expect(stepBolts('press', 1)).toBeGreaterThanOrEqual(stepBolts('workbench', 2) / 1.5);
+    let w = defaultWorkshop();
+    expect(nextStep(w, 'workbench')).toEqual({ step: 1, bolts: 0 });
+    for (const step of [1, 2, 3]) {
+      const r = buyStep(w, 'workbench', RICH, ALL);
+      if (typeof r === 'string') throw new Error(r);
+      expect(r.step).toBe(step);
+      w = r.workshop;
+    }
+    expect(buildingStep(w, 'workbench')).toBe(3);
+    expect(buyStep(w, 'workbench', RICH, ALL)).toBe('maxed');
+    expect(nextStep(w, 'workbench')).toBeNull();
+  });
+
+  it('восстанавливать — только по порядку; закрытый район и нехватка болтов — ошибка', () => {
+    const w = defaultWorkshop();
+    expect(buyStep(w, 'lift', RICH, ALL)).toBe('notNext');
+    expect(buyStep(w, 'press', RICH, ['garage'])).toBe('locked');
+    expect(buyStep(w, 'nope', RICH, ALL)).toBe('bad');
+    const w1 = restoreN(w, 'garage', 1);
+    expect(nextToRestore(w1, 'garage')?.id).toBe('lift');
+    expect(buyStep(w1, 'lift', stepBolts('lift', 1) - 1, ALL)).toBe('notEnoughBolts');
+    // Улучшать можно в любом порядке.
+    const w3 = restoreN(w1, 'garage', 0);
+    const up = buyStep(w3, 'workbench', RICH, ALL);
+    expect(typeof up).toBe('object');
+    expect(restoredCount(restoreN(w, 'garage', 10), 'garage')).toBe(10);
+    expect(nextToRestore(restoreN(w, 'garage', 10), 'garage')).toBeNull();
+  });
+});
+
+describe('мастерская: траты считаются из состояния', () => {
+  it('болты построек и монеты дорог/украшений входят в баланс', () => {
+    let e = { ...defaultEconomy(), coinsEarned: 500 };
+    const stars = { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 }; // 30 болтов
+    e = { ...e, workshop: restoreN(e.workshop, 'garage', 3) };
+    const spent = stepBolts('lift', 1) + stepBolts('tyres', 1);
+    expect(workshopBolts(e.workshop)).toBe(spent);
+    expect(balance(e, 'bolts', stars)).toBe(30 - spent);
+    const road = buyRoad(e.workshop, 'garage', 0, balance(e, 'coins'), ALL);
+    if (typeof road === 'string') throw new Error(road);
+    e = { ...e, workshop: road.workshop };
+    expect(road.coins).toBe(roadPrice('garage', 0));
+    expect(workshopCoins(e.workshop)).toBe(roadPrice('garage', 0));
+    expect(balance(e, 'coins')).toBe(500 - roadPrice('garage', 0));
+  });
+
+  it('дороги: грунт → щебень → асфальт → разметка, цены × район', () => {
+    let w = defaultWorkshop();
+    const prices: number[] = [];
+    for (let k = 0; k < 3; k++) {
+      const r = buyRoad(w, 'scrapyard', 2, RICH, ALL);
+      if (typeof r === 'string') throw new Error(r);
+      prices.push(r.coins);
+      w = r.workshop;
+    }
+    expect(roadStep(w, 'scrapyard', 2)).toBe(3);
+    expect(prices).toEqual([roadPrice('scrapyard', 0), roadPrice('scrapyard', 1), roadPrice('scrapyard', 2)]);
+    expect(roadPrice('scrapyard', 0)).toBeGreaterThan(roadPrice('garage', 0));
+    expect(buyRoad(w, 'scrapyard', 2, RICH, ALL)).toBe('maxed');
+    expect(buyRoad(w, 'garage', 4, RICH, ALL)).toBe('bad');
+    expect(buyRoad(w, 'garage', 0, roadPrice('garage', 0) - 1, ALL)).toBe('notEnoughCoins');
+  });
+
+  it('украшения: 24 слота, 3–5 вариантов, за монеты или болты; купленное ставится бесплатно', () => {
+    expect(DECOR_SLOTS).toBe(24);
+    for (let s = 0; s < DECOR_SLOTS; s++) expect(decorVariants(s)).toBeGreaterThanOrEqual(3);
+    expect(decorVariantPrice('garage', 0)).toEqual({ currency: 'coins', amount: 15 });
+    expect(decorVariantPrice('garage', 1).currency).toBe('bolts');
+    let w = defaultWorkshop();
+    const have = { coins: 100, bolts: 10 };
+    const a = placeDecor(w, 'garage', 5, 1, have, ALL);
+    if (typeof a === 'string') throw new Error(a);
+    expect(a.bought).toEqual(decorVariantPrice('garage', 1));
+    w = a.workshop;
+    const b = placeDecor(w, 'garage', 5, 0, have, ALL);
+    if (typeof b === 'string') throw new Error(b);
+    w = b.workshop;
+    expect(decorPlaced(w, 'garage', 5)).toBe(0);
+    // Вернуть купленный вариант — бесплатно.
+    const c = placeDecor(w, 'garage', 5, 1, { coins: 0, bolts: 0 }, ALL);
+    if (typeof c === 'string') throw new Error(c);
+    expect(c.bought).toBeNull();
+    w = clearDecor(c.workshop, 'garage', 5);
+    expect(decorPlaced(w, 'garage', 5)).toBe(-1);
+    expect(w.decor.owned).toHaveLength(2);
+    expect(workshopCoins(w)).toBe(15);
+    expect(workshopBolts(w)).toBe(decorVariantPrice('garage', 1).amount);
+    expect(placeDecor(w, 'garage', 24, 0, have, ALL)).toBe('bad');
+    expect(placeDecor(w, 'garage', 3, 3, { coins: 0, bolts: 0 }, ALL)).toBe('notEnoughBolts');
+  });
+
+  it('репутация: каждые 5 купленных ступеней и украшений — болты', () => {
+    let w = restoreN(defaultWorkshop(), 'garage', 4);
+    expect(reputation(w)).toMatchObject({ level: 0, into: 4 });
+    w = restoreN(w, 'garage', 0);
+    const r = placeDecor(w, 'garage', 0, 0, { coins: 99, bolts: 0 }, ALL);
+    if (typeof r === 'string') throw new Error(r);
+    expect(reputation(r.workshop)).toEqual({ level: 1, into: 0, step: 5, bolts: 6 });
+    const e = { ...defaultEconomy(), coinsEarned: 99, workshop: r.workshop };
+    expect(balance(e, 'bolts', { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 })).toBe(30 + 6 - workshopBolts(r.workshop));
+  });
+});
+
+describe('машина мечты', () => {
+  it('8 этапов, этап открывается по числу восстановленных построек', () => {
+    expect(CAR_STAGES).toEqual(['body', 'frame', 'engine', 'wheels', 'paint', 'chrome', 'lights', 'drive']);
+    expect(CAR_NEED).toHaveLength(8);
+    expect(CAR_NEED[CAR_NEED.length - 1]).toBe(10);
+    let w = defaultWorkshop();
+    expect(carReady(w, 'garage')).toBe(false);
+    expect(buildCarStage(w, 'garage', ALL)).toBe('notYet');
+    for (let k = 0; k < CAR_STAGES.length; k++) {
+      w = restoreN(w, 'garage', 0);
+      while (restoredCount(w, 'garage') < CAR_NEED[k]) {
+        const r = buyStep(w, nextToRestore(w, 'garage')!.id, RICH, ALL);
+        if (typeof r === 'string') throw new Error(r);
+        w = r.workshop;
+      }
+      const r = buildCarStage(w, 'garage', ALL);
+      if (typeof r === 'string') throw new Error(r);
+      w = r;
+      expect(carStage(w, 'garage')).toBe(k + 1);
+    }
+    expect(buildCarStage(w, 'garage', ALL)).toBe('done');
+    expect(buildCarStage(w, 'factory', ['garage'])).toBe('locked');
+  });
+});
+
+describe('награды испытаний', () => {
+  it('шаг дороги сразу, тюнинг постройки — на выбор, один раз за испытание', () => {
+    let w = restoreN(defaultWorkshop(), 'garage', 2);
+    const up = buyStep(w, 'lift', RICH, ALL);
+    if (typeof up === 'string') throw new Error(up);
+    w = up.workshop;
+    const g = earnChallenge(w, '10', ['garage']);
+    expect(g).not.toBeNull();
+    expect(g!.road).toBe('garage:0');
+    expect(g!.coins).toBe(0);
+    w = g!.workshop;
+    expect(roadStep(w, 'garage', 0)).toBe(1);
+    // Бесплатный шаг дороги не считается тратой.
+    expect(workshopCoins(w)).toBe(0);
+    expect(earnChallenge(w, '10', ['garage'])).toBeNull();
+    expect(tuningsPending(w)).toEqual(['10']);
+    expect(tuningCandidates(w, ['garage'])).toEqual(['lift']);
+    expect(freeTuning(w, 'workbench')).toBe('notUpgraded');
+    const before = workshopBolts(w);
+    const t = freeTuning(w, 'lift');
+    if (typeof t === 'string') throw new Error(t);
+    expect(buildingStep(t, 'lift')).toBe(3);
+    expect(workshopBolts(t)).toBe(before);
+    expect(tuningsPending(t)).toEqual([]);
+    expect(freeTuning(t, 'lift')).toBe('none');
+  });
+
+  it('все дороги с разметкой — монеты вместо шага', () => {
+    const w = defaultWorkshop();
+    for (let i = 0; i < 4; i++) w.roads[`garage:${i}`] = 3;
+    const g = earnChallenge(w, '20', ['garage'])!;
+    expect(g.road).toBeNull();
+    expect(g.coins).toBe(100);
+  });
+});
+
+describe('сохранение мастерской', () => {
+  it('normalizeWorkshop отбрасывает мусор и ограничивает ступени', () => {
+    expect(normalizeWorkshop(null)).toEqual(defaultWorkshop());
+    const w = normalizeWorkshop({
+      buildings: { workbench: 7, lift: 1.5, nope: 2, tyres: -1 },
+      roads: { 'garage:0': 9, 'garage:9': 1, 'moon:0': 1 },
+      decor: { owned: ['garage:1:0', 'garage:99:0', 'garage:0:9', 5], placed: { 'garage:1': 0, 'garage:2': 0 } },
+      car: { garage: 20, moon: 3 },
+      challenges: { earned: ['10', '10', 3], tuned: { '10': 'workbench', '20': 'lift' }, roads: { '10': 'garage:0:0' } },
+    });
+    expect(w.buildings).toEqual({ workbench: 3, lift: 1 });
+    expect(w.roads).toEqual({ 'garage:0': 3 });
+    expect(w.decor).toEqual({ owned: ['garage:1:0'], placed: { 'garage:1': 0 } });
+    expect(w.car).toEqual({ garage: 8 });
+    expect(w.challenges).toEqual({ earned: ['10'], tuned: { '10': 'workbench' }, roads: { '10': 'garage:0:0' } });
+  });
+
+  it('слияние устройств: ступени — максимум, купленное — объединение, баланс не удваивается', () => {
+    const a = restoreN(defaultWorkshop(), 'garage', 3);
+    const b = restoreN(defaultWorkshop(), 'garage', 5);
+    b.decor.owned.push('garage:0:0');
+    b.decor.placed['garage:0'] = 0;
+    const m = mergeWorkshop(a, b);
+    expect(restoredCount(m, 'garage')).toBe(5);
+    expect(m.decor.owned).toEqual(['garage:0:0']);
+    expect(mergeWorkshop(m, m)).toEqual(m);
+    const ea = { ...defaultEconomy(), coinsEarned: 100, workshop: a };
+    const eb = { ...defaultEconomy(), coinsEarned: 100, workshop: b };
+    const me = mergeEconomy(ea, eb);
+    expect(balance(me, 'coins')).toBe(85);
+    expect(normalizeEconomy(JSON.parse(JSON.stringify(me)))).toEqual(me);
+  });
+});
