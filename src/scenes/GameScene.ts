@@ -28,7 +28,9 @@ import { RULES_CLOSED } from './RulesScene';
 import { colorOf, isRusty, rankOf } from '../core/pieces';
 import { hint, solvableFrom } from '../core/solver';
 import type { Action, Effects, Level, State } from '../core/types';
-import { LEVELS } from '../levels/index';
+import { isChallenge, LEVELS } from '../levels/index';
+import { grantChallenge } from '../workshopStore';
+import { showChallengeReward } from '../ui/workshopPanels';
 import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, type Reward } from '../storage';
 import { drawBolt, drawCoin } from '../ui/currency';
 import { addBackground, Button, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
@@ -106,6 +108,8 @@ export class GameScene extends Phaser.Scene {
   private lastActive = 0;
   /** Награда последней победы — для окна «Заказ готов!». */
   private reward: Reward = { coins: 0, bolts: 0, kind: 'first' };
+  /** Награда испытания этой победы (выдана в win, окно — после окна победы). */
+  private challengeGift: { road: string | null; coins: number } | null = null;
   private undos = 0;
   private attempt = 0;
   private startTime = 0;
@@ -1626,6 +1630,8 @@ export class GameScene extends Phaser.Scene {
     const stars = starsFor(this.level, { moves: this.state.moves, limit: this.starLimit, undos: this.undos });
     const reward = recordWin(this.level.id, stars, LEVELS.length);
     this.reward = reward;
+    // Испытание (10, 20, 30 мира) — один раз шаг дороги в мастерской и бесплатный тюнинг на выбор.
+    this.challengeGift = isChallenge(this.level.id) ? grantChallenge(String(this.level.id)) : null;
     logEvent({
       ev: 'win',
       level: this.level.id,
@@ -1782,6 +1788,13 @@ export class GameScene extends Phaser.Scene {
    * уже после окна победы, не поверх него; дальше — туда, куда игрок шёл.
    */
   private leaveWin(go: () => void) {
+    const gift = this.challengeGift;
+    if (gift) {
+      this.challengeGift = null;
+      this.closeOverlay();
+      showChallengeReward(this, gift, { onWorkshop: () => this.scene.start('Workshop', { gift: true }), onLater: () => this.leaveWin(go) });
+      return;
+    }
     if (!shouldAskForAccount(SaveService.load(), { signedIn: Account.user !== null, configured: Account.configured })) return go();
     markAccountAsked();
     this.closeOverlay();

@@ -5,8 +5,8 @@
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { buildingStep, decorPlaced, districtBuildings, districtOpen, nextStep, nextToRestore, reputation, roadNextPrice, roadStep } from '../core/workshop';
-import { decorType, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
+import { buildingStep, carReady, carStage, decorPlaced, districtBuildings, districtOpen, nextStep, nextToRestore, reputation, roadNextPrice, roadStep } from '../core/workshop';
+import { CAR_STAGES, decorType, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { markTip, tipSeen } from '../tutorial';
@@ -20,10 +20,10 @@ import { showTour } from '../ui/tour';
 import { SPACE, TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
 import { edgeRows, stretchLayout } from '../ui/viewport';
-import { ART_RES, buildingKey, createBuildingTextures, createDecorTextures, createYardTextures, decorTexKey, hasArt, roadKey } from '../ui/workshopArt';
-import { ART_H, badgeRect, BADGE_H, BADGE_W, CAR_PAD, DECOR_H, MAP_H, MAP_W, mapScale, ROAD_LAMPS, ROAD_SIGNS, ROADS, SIGN_H, SIGN_W, SLOTS, SPOTS } from '../ui/workshopLayout';
-import { buildingName, drawLampAt, showBuilding, showDecor, showReputation, showRoad, type WorkshopHost } from '../ui/workshopPanels';
-import { workshopNow } from '../workshopStore';
+import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, createDecorTextures, createYardTextures, decorTexKey, dreamCarKey, hasArt, roadKey } from '../ui/workshopArt';
+import { ART_H, badgeRect, BADGE_H, BADGE_W, CAR_BADGE, CAR_BOX, CAR_PAD, DECOR_H, MAP_H, MAP_W, mapScale, ROAD_LAMPS, ROAD_SIGNS, ROADS, SIGN_H, SIGN_W, SLOTS, SPOTS } from '../ui/workshopLayout';
+import { buildingName, carStageName, drawLampAt, showBuilding, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
+import { tuningGift, workshopNow } from '../workshopStore';
 import { goTab } from './MenuScene';
 
 /** Районы, у которых уже нарисован двор (остальные — «скоро», даже если открыты). */
@@ -42,6 +42,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private mapX = 0;
   private mapY = 0;
   private arts = new Map<string, Phaser.GameObjects.Image>();
+  private carImg?: Phaser.GameObjects.Image;
   private wallet?: { refresh: () => void };
   private hand?: Phaser.GameObjects.Container;
   private goalRect = { x: 0, y: 0 };
@@ -54,9 +55,13 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     super('Workshop');
   }
 
-  init(data: { district?: DistrictId; edit?: boolean }) {
+  /** Пришли из окна награды испытания — сразу выбор тюнинга. */
+  private openGiftOnStart = false;
+
+  init(data: { district?: DistrictId; edit?: boolean; gift?: boolean }) {
     if (data?.district) this.district = data.district;
     this.editMode = !!data?.edit;
+    this.openGiftOnStart = !!data?.gift;
   }
 
   create() {
@@ -71,6 +76,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     createMapTextures(this);
     createBuildingTextures(this, DISTRICTS.flatMap((d) => districtBuildings(d).map((x) => x.id)).filter(hasArt));
     createDecorTextures(this);
+    for (const d of DRAWN) createCarTextures(this, d, CAR_BOX.w);
     this.bottom = [];
     const go = (k: Tab) => goTab(this, k);
     const h = addHeader(this, topY, go);
@@ -82,7 +88,9 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.drawBottom();
     addTabBar(this, 'Workshop', rowY + 40, go);
     addTabBackground(this, topY, rowY, [mapRect]);
-    this.startTeaching();
+    if (this.openGiftOnStart && tuningGift().pending) {
+      this.time.delayedCall(350, () => this.openGift());
+    } else this.startTeaching();
   }
 
   // -------------------------------------------------------------------------
@@ -195,6 +203,11 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private drawGoal(y: number) {
     const v = workshopNow();
     const d = this.district;
+    this.goalRect = { x: W / 2, y };
+    // Сначала подарок испытания (если есть кому отдать тюнинг), потом готовый этап машины.
+    const gift = tuningGift();
+    if (gift.pending && gift.candidates.length) return this.goalPill(y, t('ws_goal_gift'), true, () => this.openGift());
+    if (carReady(v.w, d)) return this.goalPill(y, t('ws_goal_car', { stage: carStageName(carStage(v.w, d)) }), true, () => this.openCar());
     const next = nextToRestore(v.w, d);
     let id: string | null = next?.id ?? null;
     let step = 1;
@@ -217,6 +230,11 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const name = buildingName(goalId);
     const can = v.bolts >= price;
     const label = price === 0 ? t('ws_goal_free', { name }) : can ? tk(`ws_goal_${step}`, { name, n: price }) : t('ws_goal_more', { name, n: price - v.bolts });
+    this.goalPill(y, label, can, () => this.openBuilding(goalId));
+  }
+
+  /** Плашка цели: доступная — оранжевая и пульсирует, нет — тёмная. */
+  private goalPill(y: number, label: string, can: boolean, onTap: () => void) {
     const c = this.add.container(W / 2, y);
     const rt = richText(this, 0, 0, label, TYPE.body - 4, can ? '#3a1d05' : C.textDim, true, W - 260);
     const w = Math.min(W - 120, rt.width + 90);
@@ -233,7 +251,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       g.strokeRoundedRect(-w / 2, -GOAL_H / 2, w, GOAL_H, GOAL_H / 2);
     }
     const zone = this.add.zone(0, 0, w, GOAL_H).setInteractive({ useHandCursor: true });
-    zone.on('pointerup', () => this.openBuilding(goalId));
+    zone.on('pointerup', onTap);
     c.add([g, rt, zone]);
     this.header.add(c);
     if (can) this.tweens.add({ targets: c, scale: 1.03, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
@@ -305,6 +323,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
         },
       });
     });
+    items.push({ base: CAR_BOX.base, add: () => this.drawCar() });
     items.sort((p, q) => p.base - q.base).forEach((it) => it.add());
     for (const [i, b] of list.entries()) map.add(this.badge(b.id, i));
     if (this.editMode) this.drawEditMarkers();
@@ -395,7 +414,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const zone = this.add.zone(0, 0, BADGE_W, BADGE_H + 10).setInteractive({ useHandCursor: true });
     zone.on('pointerup', () => this.openBuilding(id));
     c.add(zone);
-    if (can && step === 0) this.tweens.add({ targets: c, scale: 1.08, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    if (can && step === 0) this.tweens.add({ targets: c, scale: 1.15, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     return c;
   }
 
@@ -480,6 +499,81 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     ], 250);
   }
 
+  /** Машина мечты на площадке; этап готов — бирка «Собрать!» пульсирует. */
+  private drawCar() {
+    const v = workshopNow();
+    const d = this.district;
+    const img = this.add.image(CAR_BOX.x, CAR_BOX.base, dreamCarKey(d, carStage(v.w, d))).setOrigin(0.5, 1);
+    img.setScale(CAR_BOX.w / img.width);
+    img.setInteractive({ useHandCursor: true });
+    img.on('pointerup', () => !this.editMode && this.openCar());
+    this.map.add(img);
+    this.carImg = img;
+    if (!carReady(v.w, d)) return;
+    // Справа от машины, на въезде: оранжевый круг с ключом (машину не закрывает) и сама машина подсвечена.
+    const c = this.add.container(CAR_BADGE.x, CAR_BADGE.y);
+    const g = this.add.graphics();
+    g.fillStyle(C.primaryDark, 1);
+    g.fillCircle(0, 4, CAR_BADGE.r);
+    g.fillStyle(C.primary, 1);
+    g.fillCircle(0, 0, CAR_BADGE.r);
+    const icon = this.add.graphics();
+    drawIcon(icon, 'wrench', 30, 0x3a1d05);
+    const z = this.add.zone(0, 0, CAR_BADGE.r * 2 + 16, CAR_BADGE.r * 2 + 16).setInteractive({ useHandCursor: true });
+    z.on('pointerup', () => this.openCar());
+    c.add([g, icon, z]);
+    this.map.add(c);
+    img.setTint(0xfff1c4);
+    this.tweens.add({ targets: c, scale: 1.15, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+  }
+
+  private openCar() {
+    if (this.modal) return;
+    sfx.tap();
+    showCar(this);
+  }
+
+  private openGift() {
+    if (this.modal) return;
+    sfx.tap();
+    showTuningGift(this);
+  }
+
+  /** Новый этап машины: искры и «пружина»; последний — машина уезжает на трассу и возвращается на площадку. */
+  playCar(stage: number) {
+    const img = this.carImg;
+    if (!img) return;
+    const k = img.scale;
+    const cy = CAR_BOX.base - CAR_BOX.h / 2;
+    this.tweens.add({ targets: img, scaleX: { from: k * 1.15, to: k }, scaleY: { from: k * 0.85, to: k }, duration: 420, ease: 'Back.out' });
+    for (let i = 0; i < 10; i++) {
+      const st = this.add.graphics();
+      drawStar(st, 0, 0, 14, C.star);
+      st.setPosition(CAR_BOX.x + (i - 4.5) * 28, cy);
+      this.map.add(st);
+      this.tweens.add({ targets: st, y: cy - 120 - (i % 3) * 30, x: st.x + (i - 4.5) * 16, alpha: 0, angle: 180, duration: 900, ease: 'Quad.out', onComplete: () => st.destroy() });
+    }
+    const label = text(this, CAR_BOX.x, CAR_BOX.base - CAR_BOX.h - 10, `${carStageName(stage - 1)}!`, 54, '#ffe08a').setShadow(0, 4, '#000', 8, true, true).setAlpha(0);
+    this.map.add(label);
+    this.tweens.add({ targets: label, alpha: 1, y: label.y - 40, delay: 200, duration: 400, ease: 'Back.out', hold: 700, yoyo: true, onComplete: () => label.destroy() });
+    if (stage < CAR_STAGES.length) return;
+    // Выезд: разгон вправо за край двора, надпись, потом машина въезжает обратно на площадку.
+    this.time.delayedCall(900, () => sfx.win());
+    this.tweens.chain({
+      targets: img,
+      tweens: [
+        { x: MAP_W + CAR_BOX.w, duration: 900, delay: 1200, ease: 'Quad.in' },
+        { x: -CAR_BOX.w, duration: 0 },
+        { x: CAR_BOX.x, duration: 1000, delay: 1300, ease: 'Quad.out' },
+      ],
+    });
+    this.time.delayedCall(2000, () => {
+      if (!this.scene.isActive()) return;
+      const out = text(this, W / 2, this.mapY + cy * this.mapS - 80, t('car_out'), 52, '#ffd45a', true, { w: W - 120, lines: 2 }).setDepth(30).setShadow(0, 0, '#ff8a00', 16, true, true);
+      this.tweens.add({ targets: out, alpha: { from: 0, to: 1 }, scale: { from: 0.6, to: 1 }, duration: 400, ease: 'Back.out', hold: 1300, yoyo: true, onComplete: () => out.destroy() });
+    });
+  }
+
   private openBuilding(id: string) {
     if (this.modal) return;
     sfx.tap();
@@ -555,15 +649,29 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       showTour(this, 'ws_tour', [
         { x: this.goalRect.x, y: this.goalRect.y, text: t('tour_workshop') },
         { x: W / 2 + 60, y: this.topY, text: t('tour_workshop_bolts') },
+        ...this.carTourStep(),
       ], 200);
-    }
+    } else this.teachCar();
+  }
+
+  /** Шаг знакомства с машиной мечты (один раз, когда её первый этап можно собрать). */
+  private carTourStep() {
+    if (tipSeen('ws_car') || !carReady(workshopNow().w, this.district)) return [];
+    markTip('ws_car');
+    return [{ x: this.mapX + CAR_BOX.x * this.mapS, y: this.mapY + (CAR_BOX.base - CAR_BOX.h / 2) * this.mapS, text: t('ws_car_tip') }];
+  }
+
+  private teachCar() {
+    if (!this.districtShown() || !tipSeen('ws_tour') || tipSeen('ws_car') || !carReady(workshopNow().w, this.district)) return;
+    const p = { x: this.mapX + CAR_BOX.x * this.mapS, y: this.mapY + (CAR_BOX.base - CAR_BOX.h / 2) * this.mapS };
+    showTour(this, 'ws_car', [{ ...p, text: t('ws_car_tip') }], 300);
   }
 
   // -------------------------------------------------------------------------
   // Обучение: первое восстановление бесплатное, его показывает рука
 
   private startTeaching() {
-    if (this.district !== 'garage' || tipSeen('ws_first') || buildingStep(workshopNow().w, FREE_FIRST) > 0) return;
+    if (this.district !== 'garage' || tipSeen('ws_first') || buildingStep(workshopNow().w, FREE_FIRST) > 0) return this.teachCar();
     this.teachFirst = true;
     const i = districtBuildings('garage').findIndex((b) => b.id === FREE_FIRST);
     const sp = SPOTS[i];

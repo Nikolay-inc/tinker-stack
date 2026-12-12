@@ -74,6 +74,9 @@ export const SLOTS: readonly { x: number; base: number }[] = [
 export const artRect = (s: Spot): Rect => ({ x0: s.x - (ART_W * s.scale) / 2, x1: s.x + (ART_W * s.scale) / 2, y0: s.base - ART_H * s.scale, y1: s.base });
 export const badgeRect = (s: Spot): Rect => ({ x0: s.x - BADGE_W / 2, x1: s.x + BADGE_W / 2, y0: s.base + 6, y1: s.base + 6 + BADGE_H });
 export const slotRect = (p: { x: number; base: number }): Rect => ({ x0: p.x - DECOR_W / 2, x1: p.x + DECOR_W / 2, y0: p.base - DECOR_H, y1: p.base });
+/** Значок «можно собрать» машины — круг справа от неё, на въезде. */
+export const CAR_BADGE = { x: CAR_BOX.x + CAR_BOX.w / 2 + 35, y: CAR_BOX.base - 68, r: 26 };
+export const carBadgeRect = (): Rect => ({ x0: CAR_BADGE.x - CAR_BADGE.r, x1: CAR_BADGE.x + CAR_BADGE.r, y0: CAR_BADGE.y - CAR_BADGE.r, y1: CAR_BADGE.y + CAR_BADGE.r });
 export const carRect = (): Rect => ({ x0: CAR_BOX.x - CAR_BOX.w / 2, x1: CAR_BOX.x + CAR_BOX.w / 2, y0: CAR_BOX.base - CAR_BOX.h, y1: CAR_BOX.base });
 /** Табличка дороги в режиме «Украсить» (центр): на свободном месте дороги, между слотами. */
 export const ROAD_SIGNS: readonly { x: number; y: number }[] = [
@@ -91,7 +94,7 @@ export const ROAD_LAMPS: readonly (readonly { x: number; y: number }[])[] = [
   [{ x: 290, y: 337 }, { x: 790, y: 337 }],
   [{ x: 225, y: 677 }, { x: 855, y: 677 }],
   [{ x: 320, y: 1042 }],
-  [{ x: 760, y: 1042 }],
+  [{ x: 795, y: 1042 }],
 ];
 export const LAMP_W = 18;
 export const LAMP_H = 58;

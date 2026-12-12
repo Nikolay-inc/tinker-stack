@@ -3,10 +3,10 @@
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { buildingDef, buildingStep, decorOwned, decorPlaced, nextStep, nextToRestore, reputation, roadNextPrice, roadStep } from '../core/workshop';
-import { decorType, decorVariantPrice, decorVariants, REPUTATION_BOLTS, REPUTATION_STEP, type DistrictId } from '../core/workshopData';
+import { buildingDef, buildingStep, carDone, carNextNeed, carReady, carStage, decorOwned, decorPlaced, nextStep, nextToRestore, reputation, restoredCount, roadNextPrice, roadStep } from '../core/workshop';
+import { CAR_OF, CAR_STAGES, decorType, decorVariantPrice, decorVariants, REPUTATION_BOLTS, REPUTATION_STEP, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
-import { buyBuilding, buyRoadStep, removeDecor, setDecor, workshopNow } from '../workshopStore';
+import { buildCar, buyBuilding, buyRoadStep, claimTuning, removeDecor, setDecor, tuningGift, workshopNow } from '../workshopStore';
 import { richText } from './currency';
 import { Button, HAND_TIP } from './draw';
 import { Modal } from './Modal';
@@ -14,7 +14,7 @@ import { showNotEnough } from './notEnough';
 import { C } from './theme';
 import { TYPE } from './typo';
 import { uiText } from './UIText';
-import { ART_RES, buildingKey, decorTexKey, roadKey } from './workshopArt';
+import { ART_RES, buildingKey, createCarTextures, decorTexKey, dreamCarKey, roadKey } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
 
 export interface WorkshopHost extends Phaser.Scene {
@@ -25,6 +25,8 @@ export interface WorkshopHost extends Phaser.Scene {
   playRoad(i: number): void;
   /** Перерисовать карту и шапку после покупки. */
   refresh(): void;
+  /** Собран новый этап машины — анимация на площадке (последний — выезд на трассу). */
+  playCar(stage: number): void;
   /** Анимация новой ступени постройки на карте. */
   playStep(id: string, from: number, to: number): void;
   /** Окно, открытое сейчас (тапы по карте под ним не проходят). */
@@ -334,4 +336,154 @@ export function showRoad(host: WorkshopHost, i: number) {
   }
   m.open();
   return m;
+}
+
+// ---------------------------------------------------------------------------
+// Машина мечты
+
+export const carStageName = (i: number) => tk(`car_stage_${i}`);
+
+/** Полоска этапов: собранные — латунные кружки, следующий — с рамкой. */
+function carPips(scene: Phaser.Scene, done: number) {
+  const g = scene.add.graphics();
+  const n = CAR_STAGES.length;
+  const step = 54;
+  for (let i = 0; i < n; i++) {
+    const x = (i - (n - 1) / 2) * step;
+    g.fillStyle(0x000000, 0.4);
+    g.fillCircle(x, 2, 17);
+    g.fillStyle(i < done ? 0xffc23d : 0x5a4636, 1);
+    g.fillCircle(x, 0, 14);
+    if (i === done) {
+      g.lineStyle(3, 0xffe8b0, 1);
+      g.strokeCircle(x, 0, 18);
+    }
+  }
+  return g;
+}
+
+/** Окно машины мечты: рисунок, этапы, следующий этап — «Собрать» (бесплатно) или сколько построек нужно. */
+export function showCar(host: WorkshopHost) {
+  const scene = host;
+  const d = host.district;
+  const v = workshopNow();
+  const done = carStage(v.w, d);
+  createCarTextures(scene, d);
+  const m = track(host, new Modal(scene, { w: 900 }));
+  const title = uiText(scene, 0, 0, tk(`car.${CAR_OF[d]}`), { w: m.titleW, lines: 1, size: TYPE.title * 1.1 });
+  m.add(title, title.height);
+  const img = scene.add.image(0, 0, dreamCarKey(d, done));
+  img.setScale(Math.min(m.inner, 640) / img.width);
+  m.add(img, img.displayHeight + 10);
+  m.add(carPips(scene, done), 44);
+  const prog = uiText(scene, 0, 0, t('car_progress', { n: done, total: CAR_STAGES.length }), { w: m.inner, lines: 1, size: TYPE.caption, color: C.textDim, bold: false });
+  m.add(prog, prog.height);
+  if (carDone(v.w, d)) {
+    const txt = uiText(scene, 0, 0, t('car_done'), { w: m.inner, lines: 2, size: TYPE.body, color: '#ffd45a' });
+    m.add(txt, txt.height);
+    m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), primary: true, onClick: () => m.close() })]);
+    return m.open();
+  }
+  const stage = carStageName(done);
+  const next = uiText(scene, 0, 0, t('car_next', { stage }), { w: m.inner, lines: 2, size: TYPE.body, color: C.text });
+  m.add(next, next.height);
+  if (carReady(v.w, d)) {
+    const free = uiText(scene, 0, 0, t('car_free'), { w: m.inner, lines: 2, size: TYPE.caption, color: '#9be37a', bold: false });
+    m.add(free, free.height);
+    const btn = new Button(scene, 0, 0, {
+      w: 440,
+      h: 130,
+      label: t('car_build', { stage }),
+      primary: true,
+      onClick: () => {
+        const r = buildCar(d);
+        if (typeof r !== 'number') return;
+        sfx.merge(3);
+        m.close(true);
+        host.refresh();
+        host.playCar(r);
+      },
+    });
+    m.buttons([btn]);
+  } else {
+    const need = uiText(scene, 0, 0, t('car_need', { n: carNextNeed(v.w, d) ?? 0, have: restoredCount(v.w, d) }), { w: m.inner, lines: 2, size: TYPE.caption, color: C.textDim, bold: false });
+    m.add(need, need.height);
+    m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), onClick: () => m.close() })]);
+  }
+  return m.open();
+}
+
+// ---------------------------------------------------------------------------
+// Награда испытания (как showBloomGift Glowtrail)
+
+/** Окно после победы на испытании: что уже выдано (шаг дороги или монеты) и что ждёт в мастерской. */
+export function showChallengeReward(scene: Phaser.Scene, gift: { road: string | null; coins: number }, o: { onWorkshop: () => void; onLater: () => void }) {
+  const m = new Modal(scene, { w: 900, closable: false });
+  const title = uiText(scene, 0, 0, t('gift_title'), { w: m.titleW, lines: 2, size: TYPE.title * 1.1, color: '#ffd45a' });
+  m.add(title, title.height);
+  if (gift.road) {
+    const [, i] = gift.road.split(':');
+    const step = workshopNow().w.roads[gift.road] ?? 1;
+    m.add(roadSwatch(scene, step, 420, 110), 170);
+    const txt = uiText(scene, 0, 0, t('gift_road', { name: tk(`road_name_${i}`), step: tk(`road_step_${step}`) }), { w: m.inner, lines: 2, size: TYPE.body, color: C.text });
+    m.add(txt, txt.height);
+  } else {
+    const txt = uiText(scene, 0, 0, t('gift_coins'), { w: m.inner, lines: 3, size: TYPE.body, color: C.text });
+    m.add(txt, txt.height);
+    const sum = richText(scene, 0, 0, `+${gift.coins} {coin}`, TYPE.title, '#ffe8b0', true, m.inner);
+    m.add(sum, sum.height);
+  }
+  const tune = uiText(scene, 0, 0, t('gift_tuning'), { w: m.inner, lines: 3, size: TYPE.body, color: '#9be37a' });
+  m.add(tune, tune.height);
+  m.buttons([new Button(scene, 0, 0, { w: 460, h: 130, label: t('gift_to_ws'), primary: true, onClick: () => (m.close(true), o.onWorkshop()) })]);
+  m.buttons([new Button(scene, 0, 0, { w: 300, h: 100, label: t('gift_later'), onClick: () => (m.close(true), o.onLater()) })], 40);
+  return m.open();
+}
+
+/** Выбор постройки для бесплатного тюнинга: улучшенные постройки карточками; нет таких — «тюнинг ждёт». */
+export function showTuningGift(host: WorkshopHost) {
+  const scene = host;
+  const gift = tuningGift();
+  const m = track(host, new Modal(scene, { w: 940 }));
+  const title = uiText(scene, 0, 0, t('gift_title'), { w: m.titleW, lines: 2, size: TYPE.title, color: '#ffd45a' });
+  m.add(title, title.height);
+  if (!gift.candidates.length) {
+    const txt = uiText(scene, 0, 0, t('gift_wait'), { w: m.inner, lines: 4, size: TYPE.body, color: C.textDim });
+    m.add(txt, txt.height);
+    m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), primary: true, onClick: () => m.close() })]);
+    return m.open();
+  }
+  const pick = uiText(scene, 0, 0, gift.pending > 1 ? t('gift_pick_n', { n: gift.pending }) : t('gift_pick'), { w: m.inner, lines: 2, size: TYPE.caption, color: C.textDim, bold: false });
+  m.add(pick, pick.height);
+  const cols = 2;
+  const gap = 18;
+  const cw = (m.inner - gap) / cols;
+  const ch = 150;
+  for (let i = 0; i < gift.candidates.length; i += cols) {
+    const row = scene.add.container(0, 0);
+    for (let k = 0; k < cols && i + k < gift.candidates.length; k++) {
+      const id = gift.candidates[i + k];
+      const x = -m.inner / 2 + cw / 2 + k * (cw + gap);
+      const g = scene.add.graphics();
+      g.fillStyle(0x2a1c12, 1);
+      g.fillRoundedRect(x - cw / 2, -ch / 2, cw, ch, 22);
+      g.lineStyle(3, 0xffd45a, 0.7);
+      g.strokeRoundedRect(x - cw / 2, -ch / 2, cw, ch, 22);
+      const img = scene.add.image(x - cw / 2 + 80, 0, buildingKey(id, 3));
+      img.setScale(130 / img.height);
+      const name = uiText(scene, x - cw / 2 + 160, 0, buildingName(id), { w: cw - 175, lines: 1, size: TYPE.caption + 2, color: C.text, originX: 0, align: 'left' });
+      const z = scene.add.zone(x, 0, cw, ch).setInteractive({ useHandCursor: true });
+      z.on('pointerup', () => {
+        if (!claimTuning(id)) return sfx.invalid?.();
+        sfx.win();
+        m.close(true);
+        host.refresh();
+        host.playStep(id, 2, 3);
+      });
+      row.add([g, img, name, z]);
+    }
+    m.add(row, ch, 14);
+  }
+  m.buttons([new Button(scene, 0, 0, { w: 300, h: 100, label: t('gift_later'), onClick: () => m.close() })]);
+  return m.open();
 }

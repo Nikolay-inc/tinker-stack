@@ -5,7 +5,7 @@
 // Уровни экономика не блокирует никогда: проход уровня ни от чего не зависит, покупки только ускоряют и украшают.
 
 import { BOLTS_PER_STAR, COINS_PER_STAR, FIRST_WIN_COINS, REPLAY_COINS } from './economy';
-import { buildingBoltsAt, DECOR_SLOTS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
+import { buildingBoltsAt, CHALLENGE_ROAD_COINS, DECOR_SLOTS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
 
 const round5 = (x: number) => Math.round(x / 5) * 5;
 
@@ -156,6 +156,8 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   const buyTimes: number[] = [];
   let done = 0;
   const open = (d: DistrictId) => done >= DISTRICT_AFTER[d];
+  /** Бесплатные тюнинги испытаний, ещё не отданные постройке. */
+  let tuningsPending = 0;
 
   /** Доступна ли цель: район открыт, предыдущая ступень куплена. */
   const ready = (g: Goal): boolean => {
@@ -171,6 +173,15 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   const shop = () => {
     for (let changed = true; changed; ) {
       changed = false;
+      // Подарок испытания: тюнинг самой дорогой улучшенной постройки — бесплатно.
+      if (tuningsPending) {
+        const tg = goals.filter((g): g is Extract<Goal, { kind: 'building' }> => g.kind === 'building' && g.step === 3 && ready(g)).sort((x, y) => y.bolts - x.bolts)[0];
+        if (tg) {
+          bought.add(tg);
+          tuningsPending--;
+          changed = true;
+        }
+      }
       const bolts = boltsEarned() - boltsSpent;
       const b = goals.filter((g): g is Extract<Goal, { kind: 'building' }> => g.kind === 'building' && ready(g)).sort((x, y) => x.step - y.step || x.bolts - y.bolts)[0];
       if (b && b.bolts <= bolts) {
@@ -239,6 +250,13 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
       stars[done] = first[done];
       earnCoins(FIRST_WIN_COINS + COINS_PER_STAR * first[done]);
       done++;
+      // Испытание: шаг самой простой дороги сразу (все готовы — монеты) и ожидающий тюнинг (этап 6.4).
+      if (levels[done - 1].challenge) {
+        const r = goals.filter((g) => g.kind === 'road' && ready(g)).sort((x, y) => (x as { step: number }).step - (y as { step: number }).step)[0];
+        if (r) bought.add(r);
+        else earnCoins(CHALLENGE_ROAD_COINS);
+        tuningsPending++;
+      }
       shop();
       if (done % 30 === 0) {
         const d = DISTRICTS[done / 30 - 1];

@@ -970,3 +970,255 @@ export function createDecorTextures(scene: Phaser.Scene) {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Машина мечты: седан по этапам (0 — под брезентом, 1 кузов … 8 выезд). Координаты — как у drawCar: 920 × 350.
+
+export const DREAM_W = 920;
+export const DREAM_H = 350;
+export const dreamCarKey = (d: string, stage: number) => `ws_car_${d}_${stage}`;
+const DREAM_PAINT = '#c0392b';
+const PRIMER = '#8f969c';
+
+function cinderBlock(ctx: Ctx, x: number) {
+  ctx.fillStyle = '#9a958c';
+  ctx.fillRect(x - 46, 280, 92, 50);
+  ctx.fillStyle = '#7d786f';
+  ctx.fillRect(x - 30, 292, 22, 26);
+  ctx.fillRect(x + 8, 292, 22, 26);
+}
+
+function wheel(ctx: Ctx, wx: number, chrome: boolean) {
+  ctx.fillStyle = '#1a1614';
+  ctx.beginPath();
+  ctx.arc(wx, 266, 62, 0, Math.PI * 2);
+  ctx.fill();
+  const rim = ctx.createRadialGradient(wx - 10, 256, 4, wx, 266, 38);
+  if (chrome) {
+    rim.addColorStop(0, '#ffffff');
+    rim.addColorStop(0.6, '#c4c8cc');
+    rim.addColorStop(1, '#6e747a');
+  } else {
+    rim.addColorStop(0, '#6b7178');
+    rim.addColorStop(1, '#3a3f45');
+  }
+  ctx.fillStyle = rim;
+  ctx.beginPath();
+  ctx.arc(wx, 266, 36, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = chrome ? '#5a6066' : '#2b2f33';
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + 0.4;
+    ctx.beginPath();
+    ctx.arc(wx + Math.cos(a) * 20, 266 + Math.sin(a) * 20, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+export function drawDreamCar(ctx: Ctx, stage: number) {
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath();
+  ctx.ellipse(455, 330, 430, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (stage === 0) {
+    // Ржавый остов под брезентом: горб кузова, торчат голые ступицы.
+    for (const wx of [200, 712]) cinderBlock(ctx, wx);
+    ctx.fillStyle = '#5d6b4a';
+    ctx.beginPath();
+    ctx.moveTo(20, 290);
+    ctx.quadraticCurveTo(40, 160, 220, 150);
+    ctx.quadraticCurveTo(300, 70, 460, 66);
+    ctx.quadraticCurveTo(640, 70, 700, 150);
+    ctx.quadraticCurveTo(880, 160, 900, 290);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.lineWidth = 6;
+    for (const [x0, x1] of [[260, 240], [460, 470], [640, 690]] as const) {
+      ctx.beginPath();
+      ctx.moveTo(x0, 90);
+      ctx.quadraticCurveTo((x0 + x1) / 2 + 20, 190, x1, 288);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#4a5639';
+    ctx.fillRect(20, 278, 880, 12);
+    return;
+  }
+  const paint = stage >= 5 ? DREAM_PAINT : PRIMER;
+  const chrome = stage >= 6;
+  // Колёса (этап 4) или кирпичи-подставки.
+  if (stage < 4) for (const wx of [200, 712]) cinderBlock(ctx, wx);
+  // Крыша.
+  ctx.fillStyle = paint;
+  ctx.beginPath();
+  ctx.moveTo(228, 156);
+  ctx.lineTo(300, 72);
+  ctx.quadraticCurveTo(306, 64, 318, 64);
+  ctx.lineTo(600, 64);
+  ctx.quadraticCurveTo(612, 64, 618, 72);
+  ctx.lineTo(694, 156);
+  ctx.closePath();
+  ctx.fill();
+  // Стёкла — с фарами (этап 7); до этого пустые проёмы.
+  if (stage >= 7) {
+    const glass = ctx.createLinearGradient(0, 80, 0, 150);
+    glass.addColorStop(0, '#24323b');
+    glass.addColorStop(1, '#6c8794');
+    ctx.fillStyle = glass;
+  } else ctx.fillStyle = '#17191b';
+  ctx.beginPath();
+  ctx.moveTo(256, 150);
+  ctx.lineTo(316, 80);
+  ctx.lineTo(450, 80);
+  ctx.lineTo(450, 150);
+  ctx.closePath();
+  ctx.moveTo(470, 150);
+  ctx.lineTo(470, 80);
+  ctx.lineTo(598, 80);
+  ctx.lineTo(662, 150);
+  ctx.closePath();
+  ctx.fill();
+  if (stage >= 7) {
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(340, 80);
+    ctx.lineTo(372, 80);
+    ctx.lineTo(320, 150);
+    ctx.lineTo(288, 150);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Кузов.
+  const g = ctx.createLinearGradient(0, 150, 0, 268);
+  g.addColorStop(0, stage >= 5 ? '#ffd9cc' : '#c9cdd1');
+  g.addColorStop(0.12, paint);
+  g.addColorStop(1, shade(paint, -0.35));
+  ctx.fillStyle = g;
+  roundRect(ctx, 28, 150, 856, 116, 20);
+  ctx.fill();
+  ctx.strokeStyle = shade(paint, -0.5);
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  if (stage < 5) {
+    // Пятна шпаклёвки на грунте.
+    ctx.fillStyle = 'rgba(214,200,160,0.55)';
+    for (const [x, y, r] of [[120, 210, 22], [560, 230, 18], [790, 196, 26]] as const) {
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * 1.6, r, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Двери.
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+  ctx.lineWidth = 3;
+  for (const x of [292, 460, 626]) {
+    ctx.beginPath();
+    ctx.moveTo(x, 152);
+    ctx.lineTo(x, 258);
+    ctx.stroke();
+  }
+  // Хром: молдинг, ручки, бамперы.
+  if (chrome) {
+    ctx.fillStyle = '#ece8dc';
+    ctx.fillRect(40, 186, 832, 6);
+    ctx.fillStyle = '#d9d6cc';
+    ctx.fillRect(410, 200, 34, 8);
+    ctx.fillRect(578, 200, 34, 8);
+    ctx.fillStyle = steel(ctx, 206, 228);
+    roundRect(ctx, 866, 206, 34, 22, 8);
+    ctx.fill();
+    roundRect(ctx, 10, 206, 34, 22, 8);
+    ctx.fill();
+  }
+  // Рама снизу во всю длину: тёмный лонжерон с заклёпками (до покраски — с рыжими пятнами).
+  if (stage >= 2) {
+    ctx.fillStyle = '#2b2f33';
+    roundRect(ctx, 0, 262, 912, 22, 6);
+    ctx.fill();
+    ctx.fillStyle = '#8a9096';
+    for (let x = 24; x < 900; x += 56) {
+      ctx.beginPath();
+      ctx.arc(x, 273, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (stage < 5) {
+      ctx.fillStyle = 'rgba(176,96,40,0.6)';
+      for (const x of [90, 420, 830]) ctx.fillRect(x, 264, 46, 18);
+    }
+  }
+  // Колёсные арки и колёса.
+  for (const wx of [200, 712]) {
+    ctx.fillStyle = '#140e0b';
+    ctx.beginPath();
+    ctx.arc(wx, 266, 72, Math.PI, Math.PI * 2);
+    ctx.fill();
+    if (stage >= 4) wheel(ctx, wx, chrome);
+  }
+  // Двигатель (этап 3): капот поднят, мотор виден, пока машину не закрыли фарами.
+  if (stage >= 3 && stage < 7) {
+    ctx.fillStyle = '#3a3f45';
+    roundRect(ctx, 720, 118, 120, 36, 6);
+    ctx.fill();
+    ctx.fillStyle = steel(ctx, 104, 124);
+    for (let k = 0; k < 4; k++) ctx.fillRect(732 + k * 26, 104, 16, 18);
+    ctx.fillStyle = paint;
+    ctx.save();
+    ctx.translate(700, 152);
+    ctx.rotate(-0.75);
+    ctx.fillRect(0, -10, 190, 12);
+    ctx.restore();
+  }
+  // Фары и фонарь (этап 7); до этого — пустые гнёзда.
+  if (stage >= 7) {
+    glow(ctx, 878, 176, 60, '255,236,170', stage >= 8 ? 0.9 : 0.5);
+    const lamp = ctx.createRadialGradient(876, 176, 2, 876, 176, 18);
+    lamp.addColorStop(0, '#fffbe6');
+    lamp.addColorStop(1, '#f2c75a');
+    ctx.fillStyle = lamp;
+    ctx.beginPath();
+    ctx.arc(876, 176, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff3b2f';
+    roundRect(ctx, 30, 166, 14, 24, 4);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#17191b';
+    ctx.beginPath();
+    ctx.arc(876, 176, 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Выезд (этап 8): блик и гоночная полоса.
+  if (stage >= 8) {
+    ctx.fillStyle = '#f5f0e0';
+    ctx.fillRect(40, 228, 832, 10);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    for (const [x, y] of [[180, 160], [520, 70], [800, 166]] as const) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 16);
+      ctx.lineTo(x + 4, y - 4);
+      ctx.lineTo(x + 16, y);
+      ctx.lineTo(x + 4, y + 4);
+      ctx.lineTo(x, y + 16);
+      ctx.lineTo(x - 4, y + 4);
+      ctx.lineTo(x - 16, y);
+      ctx.lineTo(x - 4, y - 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+/** Текстуры машины района по этапам (0…8), ширина — CAR_BOX.w × ART_RES. */
+export function createCarTextures(scene: Phaser.Scene, d: string, width = 300) {
+  const k = (width * ART_RES) / DREAM_W;
+  for (let s = 0; s <= 8; s++) {
+    const key = dreamCarKey(d, s);
+    if (scene.textures.exists(key)) continue;
+    const t = scene.textures.createCanvas(key, Math.ceil(DREAM_W * k), Math.ceil(DREAM_H * k))!;
+    const ctx = t.getContext();
+    ctx.scale(k, k);
+    drawDreamCar(ctx, s);
+    t.refresh();
+  }
+}

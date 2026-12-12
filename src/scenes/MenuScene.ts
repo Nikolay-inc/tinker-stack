@@ -4,6 +4,11 @@
 // текущий уровень. Сверху — шапка (профиль, монеты и болты, «Войти») и название мира, снизу — вкладки.
 
 import Phaser from 'phaser';
+import { carDone } from '../core/workshop';
+import { SaveService } from '../save/SaveService';
+import { CAR_STAGES } from '../core/workshopData';
+import { CAR_W } from '../ui/garage';
+import { createCarTextures, dreamCarKey } from '../ui/workshopArt';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
 import { LEVELS, levelByNum, SLOTS, worldOfNum, WORLDS, type Slot } from '../levels/index';
@@ -227,7 +232,13 @@ export class MenuScene extends Phaser.Scene {
 
     // Машинка — маркер текущего уровня: стоит у кружка со стороны, где больше места.
     const spot = carSpot(this.layout, this.current, this.nodeR(this.current));
-    const car = this.add.image(spot.x, spot.y, 'car').setScale(0.17).setFlipX(spot.flip);
+    // Машина мечты «Гаража» собрана — по трассе едет она (этап 6.4), иначе — обычный седан.
+    const dream = carDone(SaveService.load().economy.workshop, 'garage');
+    if (dream) createCarTextures(this, 'garage');
+    const car = dream
+      ? this.add.image(spot.x, spot.y, dreamCarKey('garage', CAR_STAGES.length)).setFlipX(spot.flip)
+      : this.add.image(spot.x, spot.y, 'car').setFlipX(spot.flip);
+    car.setScale((CAR_W * 0.17) / car.width);
     this.tweens.add({ targets: car, y: car.y - 6, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.map.add(car);
   }

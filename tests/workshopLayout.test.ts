@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DECOR_SLOTS, ROADS_PER_DISTRICT } from '../src/core/workshopData';
-import { artRect, badgeRect, carRect, CAR_PAD, lampRect, MAP_H, MAP_W, overlap, ROAD_LAMPS, ROAD_SIGNS, ROADS, signRect, SLOTS, slotRect, SPOTS, type Rect } from '../src/ui/workshopLayout';
+import { artRect, badgeRect, carBadgeRect, carRect, CAR_PAD, lampRect, MAP_H, MAP_W, overlap, ROAD_LAMPS, ROAD_SIGNS, ROADS, signRect, SLOTS, slotRect, SPOTS, type Rect } from '../src/ui/workshopLayout';
 
 const inside = (r: Rect) => r.x0 >= 0 && r.x1 <= MAP_W && r.y0 >= 0 && r.y1 <= MAP_H;
 
@@ -48,5 +48,12 @@ describe('раскладка района мастерской', () => {
         for (const o of [...solid, ...slots]) expect(overlap(r, o), `фонарь ${i} ${p.x}`).toBe(false);
       }
     }
+  });
+
+  it('бирка «Собрать!» машины — во дворе, не на постройках, бирках, слотах, табличках и фонарях', () => {
+    const r = carBadgeRect();
+    expect(inside(r)).toBe(true);
+    const lamps = ROAD_LAMPS.flat().map(lampRect);
+    for (const o of [...solid, ...slots, ...ROAD_SIGNS.map(signRect), ...lamps]) expect(overlap(r, o)).toBe(false);
   });
 });
