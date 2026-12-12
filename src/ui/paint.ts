@@ -250,3 +250,40 @@ export function glow(ctx: Ctx, x: number, y: number, r: number, color = '255,214
   ctx.fillStyle = g;
   ctx.fillRect(x - r, y - r, r * 2, r * 2);
 }
+
+/** Шлакоблок-подставка под машину мечты (кадр 920 × 350, низ — 330). */
+export function cinderBlock(ctx: Ctx, x: number) {
+  ctx.fillStyle = '#9a958c';
+  ctx.fillRect(x - 46, 280, 92, 50);
+  ctx.fillStyle = '#7d786f';
+  ctx.fillRect(x - 30, 292, 22, 26);
+  ctx.fillRect(x + 8, 292, 22, 26);
+}
+
+/** Колесо машины мечты (кадр 920 × 350, ось — 266): шина, диск, болты; хром — блестящий диск. */
+export function carWheel(ctx: Ctx, wx: number, chrome: boolean) {
+  ctx.fillStyle = '#1a1614';
+  ctx.beginPath();
+  ctx.arc(wx, 266, 62, 0, Math.PI * 2);
+  ctx.fill();
+  const rim = ctx.createRadialGradient(wx - 10, 256, 4, wx, 266, 38);
+  if (chrome) {
+    rim.addColorStop(0, '#ffffff');
+    rim.addColorStop(0.6, '#c4c8cc');
+    rim.addColorStop(1, '#6e747a');
+  } else {
+    rim.addColorStop(0, '#6b7178');
+    rim.addColorStop(1, '#3a3f45');
+  }
+  ctx.fillStyle = rim;
+  ctx.beginPath();
+  ctx.arc(wx, 266, 36, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = chrome ? '#5a6066' : '#2b2f33';
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + 0.4;
+    ctx.beginPath();
+    ctx.arc(wx + Math.cos(a) * 20, 266 + Math.sin(a) * 20, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}

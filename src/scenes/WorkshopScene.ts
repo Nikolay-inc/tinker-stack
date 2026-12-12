@@ -28,7 +28,9 @@ import { showTools } from '../ui/toolsPanel';
 import { goTab } from './MenuScene';
 
 /** Районы, у которых уже нарисован двор (остальные — «скоро», даже если открыты). */
-const DRAWN: readonly DistrictId[] = ['garage'];
+const DRAWN: readonly DistrictId[] = ['garage', 'scrapyard'];
+/** Земля и задняя стена двора по районам: «Гараж» — бетон и кирпич, «Свалка» — земля и гофролист. */
+const YARD: Partial<Record<DistrictId, { ground: string; wall: string }>> = { scrapyard: { ground: 'ws_dirt', wall: 'ws_fence' } };
 const GOAL_H = 96;
 
 export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
@@ -188,6 +190,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       // Стрелка вправо — та же «назад», отражённая (только значок, не доска кнопки).
       if (dir > 0) (b.list[1] as Phaser.GameObjects.Graphics).setScale(-1, 1);
       if (!districtOpen(target, SaveService.load().progress)) b.setAlpha(0.6);
+      // «Свалка» открылась, а игрок там ещё не был — стрелка к ней пульсирует.
+      else if (target === 'scrapyard' && !tipSeen('ws_scrapyard')) b.pulse(true);
       hd.add(b);
     };
     if (idx > 0) arrow(-1);
@@ -354,8 +358,9 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private drawYard(ext: number) {
     const map = this.map;
     const v = workshopNow();
-    const ground = this.add.tileSprite(0, -ext, MAP_W, MAP_H + 2 * ext, 'ws_concrete').setOrigin(0);
-    const wall = this.add.tileSprite(0, -ext, MAP_W, 150 + ext, 'ws_wall').setOrigin(0).setTilePosition(0, (128 - (ext % 128)) % 128);
+    const yard = YARD[this.district] ?? { ground: 'ws_concrete', wall: 'ws_wall' };
+    const ground = this.add.tileSprite(0, -ext, MAP_W, MAP_H + 2 * ext, yard.ground).setOrigin(0);
+    const wall = this.add.tileSprite(0, -ext, MAP_W, 150 + ext, yard.wall).setOrigin(0).setTilePosition(0, (128 - (ext % 128)) % 128);
     const edge = this.add.graphics();
     edge.fillStyle(0x000000, 0.35);
     edge.fillRect(0, 150, MAP_W, 10);
@@ -691,6 +696,14 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   // Обучение: первое восстановление бесплатное, его показывает рука
 
   private startTeaching() {
+    // Первый вход в «Свалку» (этап 8.3): цель района и пикап мечты.
+    if (this.district === 'scrapyard' && this.districtShown() && !tipSeen('ws_scrapyard')) {
+      const car = { x: this.mapX + CAR_BOX.x * this.mapS, y: this.mapY + (CAR_BOX.base - CAR_BOX.h / 2) * this.mapS };
+      return showTour(this, 'ws_scrapyard', [
+        { x: this.goalRect.x, y: this.goalRect.y, text: t('ws_scrapyard_goal') },
+        { ...car, text: t('ws_scrapyard_car') },
+      ]);
+    }
     if (this.district !== 'garage' || tipSeen('ws_first') || buildingStep(workshopNow().w, FREE_FIRST) > 0) return this.teachCar();
     this.teachFirst = true;
     const i = districtBuildings('garage').findIndex((b) => b.id === FREE_FIRST);

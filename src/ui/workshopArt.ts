@@ -1,4 +1,4 @@
-// Рисунки мастерской (этап 6), всё на canvas: постройки района «Гараж» на четырёх ступенях — «Руины»,
+// Рисунки мастерской (этап 6), всё на canvas: постройки района «Гараж» (район «Свалка» — scrapyardArt.ts) на четырёх ступенях — «Руины»,
 // «Восстановлено», «Улучшено», «Тюнинг». Каждая постройка — рабочий бокс: кирпичная стенка с балкой, бетонный пол
 // и своё оборудование спереди. «Улучшено» добавляет рабочую лампу, табличку и больше оборудования, «Тюнинг» —
 // неон по балке, хром и полосы «осторожно». «Руины» — та же постройка, выцветшая, с доской наискосок,
@@ -6,7 +6,9 @@
 
 import Phaser from 'phaser';
 import { ART_H, ART_W } from './workshopLayout';
-import { bricks, glow, groundShadow, hazard, metalPanel, neon, rng, roundRect, shade, steel, tyre, tyreFlat, type Ctx } from './paint';
+import { CAR_OF, type DistrictId } from '../core/workshopData';
+import { drawDirtTile, drawFenceTile, drawPickup, SCRAPYARD_ART } from './scrapyardArt';
+import { bricks, carWheel, cinderBlock, glow, groundShadow, hazard, metalPanel, neon, rng, roundRect, shade, steel, tyre, tyreFlat, type Ctx } from './paint';
 
 /** Текстуры рисуются вдвое крупнее (окно постройки показывает их крупно). */
 export const ART_RES = 2;
@@ -508,6 +510,7 @@ export const BUILDING_ART: Record<string, Draw> = {
   'radio-room': radioRoom,
   storage,
   'neon-sign': neonSign,
+  ...SCRAPYARD_ART,
 };
 export const hasArt = (id: string) => id in BUILDING_ART;
 
@@ -655,6 +658,9 @@ export function createYardTextures(scene: Phaser.Scene) {
     ctx.ellipse(170, 150, 34, 16, 0.3, 0, Math.PI * 2);
     ctx.fill();
   });
+  // «Свалка» (этап 8.3): утоптанная земля и забор из гофролиста.
+  tile(scene, 'ws_dirt', 256, 256, (ctx) => drawDirtTile(ctx, (n, colors, rMin, rMax, seed) => speckle(ctx, 256, n, colors, rMin, rMax, seed)));
+  tile(scene, 'ws_fence', 256, 128, drawFenceTile);
   tile(scene, 'ws_wall', 256, 128, (ctx) => {
     bricks(ctx, 0, 0, 256, 128, 32, 16, ['#5e2f20', '#673424', '#56291c', '#6f3a28'], '#331a10', 21);
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
@@ -980,41 +986,6 @@ export const dreamCarKey = (d: string, stage: number) => `ws_car_${d}_${stage}`;
 const DREAM_PAINT = '#c0392b';
 const PRIMER = '#8f969c';
 
-function cinderBlock(ctx: Ctx, x: number) {
-  ctx.fillStyle = '#9a958c';
-  ctx.fillRect(x - 46, 280, 92, 50);
-  ctx.fillStyle = '#7d786f';
-  ctx.fillRect(x - 30, 292, 22, 26);
-  ctx.fillRect(x + 8, 292, 22, 26);
-}
-
-function wheel(ctx: Ctx, wx: number, chrome: boolean) {
-  ctx.fillStyle = '#1a1614';
-  ctx.beginPath();
-  ctx.arc(wx, 266, 62, 0, Math.PI * 2);
-  ctx.fill();
-  const rim = ctx.createRadialGradient(wx - 10, 256, 4, wx, 266, 38);
-  if (chrome) {
-    rim.addColorStop(0, '#ffffff');
-    rim.addColorStop(0.6, '#c4c8cc');
-    rim.addColorStop(1, '#6e747a');
-  } else {
-    rim.addColorStop(0, '#6b7178');
-    rim.addColorStop(1, '#3a3f45');
-  }
-  ctx.fillStyle = rim;
-  ctx.beginPath();
-  ctx.arc(wx, 266, 36, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = chrome ? '#5a6066' : '#2b2f33';
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2 + 0.4;
-    ctx.beginPath();
-    ctx.arc(wx + Math.cos(a) * 20, 266 + Math.sin(a) * 20, 4, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
 export function drawDreamCar(ctx: Ctx, stage: number) {
   ctx.lineJoin = 'round';
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
@@ -1153,7 +1124,7 @@ export function drawDreamCar(ctx: Ctx, stage: number) {
     ctx.beginPath();
     ctx.arc(wx, 266, 72, Math.PI, Math.PI * 2);
     ctx.fill();
-    if (stage >= 4) wheel(ctx, wx, chrome);
+    if (stage >= 4) carWheel(ctx, wx, chrome);
   }
   // Двигатель (этап 3): капот поднят, мотор виден, пока машину не закрыли фарами.
   if (stage >= 3 && stage < 7) {
@@ -1218,7 +1189,8 @@ export function createCarTextures(scene: Phaser.Scene, d: string, width = 300) {
     const t = scene.textures.createCanvas(key, Math.ceil(DREAM_W * k), Math.ceil(DREAM_H * k))!;
     const ctx = t.getContext();
     ctx.scale(k, k);
-    drawDreamCar(ctx, s);
+    if (CAR_OF[d as DistrictId] === 'pickup') drawPickup(ctx, s);
+    else drawDreamCar(ctx, s);
     t.refresh();
   }
 }
