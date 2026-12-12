@@ -7,8 +7,8 @@ import Phaser from 'phaser';
 import { H, W } from './theme';
 import type { BoardLayout } from './layout';
 import { POST } from './layout';
+import { rng, roundRect, shade, steel, type Ctx } from './paint';
 
-type Ctx = CanvasRenderingContext2D;
 type G = Phaser.GameObjects.Graphics;
 
 /** Фон рисуется выше и ниже поля 1080×1920 — чтобы на вытянутых телефонах не растягивать его. */
@@ -16,21 +16,6 @@ export const BG_EXTRA = 240;
 export const BG_H = H + BG_EXTRA * 2;
 /** Где висит лампа (точка подвеса над экраном и длина шнура до плафона). */
 export const LAMP = { x: 300, y: -110 };
-
-function rng(seed: number) {
-  let s = seed;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
-}
-
-function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
 
 // ---------------------------------------------------------------------------
 // Фон
@@ -91,14 +76,6 @@ export function drawGarage(ctx: Ctx) {
   ctx.fillRect(0, floorY + 6, W, H + BG_EXTRA - floorY);
   // Пятно света от лампы и виньетка — поверх в addBackground (стена повторяется по ширине без швов).
   ctx.restore();
-}
-
-function steel(ctx: Ctx, x0: number, x1: number) {
-  const g = ctx.createLinearGradient(x0, 0, x1, 0);
-  g.addColorStop(0, '#6f757b');
-  g.addColorStop(0.45, '#e2e5e8');
-  g.addColorStop(1, '#7d838a');
-  return g;
 }
 
 /** Отступ рисунка декора внутри его текстуры (тень справа-снизу, гвоздик календаря сверху). */
@@ -309,11 +286,11 @@ export function drawCar(ctx: Ctx, ox: number, oy: number, s: number, body = '#d8
   const g = ctx.createLinearGradient(0, 150, 0, 268);
   g.addColorStop(0, '#fff3d6');
   g.addColorStop(0.12, body);
-  g.addColorStop(1, shadeColor(body, -0.35));
+  g.addColorStop(1, shade(body, -0.35));
   ctx.fillStyle = g;
   roundRect(ctx, 28, 150, 856, 116, 20);
   ctx.fill();
-  ctx.strokeStyle = shadeColor(body, -0.5);
+  ctx.strokeStyle = shade(body, -0.5);
   ctx.lineWidth = 3;
   ctx.stroke();
   // Хромированный молдинг, двери, ручки.
@@ -373,13 +350,6 @@ export function drawCar(ctx: Ctx, ox: number, oy: number, s: number, body = '#d8
   roundRect(ctx, 30, 166, 14, 24, 4);
   ctx.fill();
   ctx.restore();
-}
-
-/** Темнее/светлее на долю amount (−1…1). */
-function shadeColor(hex: string, amount: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const f = (c: number) => Math.max(0, Math.min(255, Math.round(amount < 0 ? c * (1 + amount) : c + (255 - c) * amount)));
-  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
 }
 
 // ---------------------------------------------------------------------------

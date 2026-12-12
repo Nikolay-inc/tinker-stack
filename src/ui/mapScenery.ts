@@ -5,8 +5,8 @@
 
 import Phaser from 'phaser';
 import { PROP_SIZE, type PropKind, type Zone } from './mapLayout';
+import { bricks, groundShadow, rng, tyre, type Ctx } from './paint';
 
-type Ctx = CanvasRenderingContext2D;
 
 /** Плитка земли участка (256×256, бесшовная). */
 export const GROUND_TILE = 256;
@@ -48,15 +48,6 @@ function tex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (ctx:
   t.refresh();
 }
 
-/** Повторяемый «случайный» ряд — одна и та же картинка при каждом запуске. */
-function rng(seed: number) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
 /** Точка с переносом через край плитки — чтобы плитка была бесшовной. */
 function wrapDot(ctx: Ctx, x: number, y: number, r: number) {
   const T = GROUND_TILE;
@@ -68,28 +59,7 @@ function wrapDot(ctx: Ctx, x: number, y: number, r: number) {
 }
 
 function shadow(ctx: Ctx, w: number, h: number, rw = 0.46) {
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.beginPath();
-  ctx.ellipse(w / 2, h - 7, w * rw, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function bricks(ctx: Ctx, x: number, y: number, w: number, h: number, bw: number, bh: number, colors: string[], mortar: string, seed: number) {
-  const r = rng(seed);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  ctx.clip();
-  ctx.fillStyle = mortar;
-  ctx.fillRect(x, y, w, h);
-  for (let row = 0; row * bh < h; row++) {
-    const off = row % 2 ? -bw / 2 : 0;
-    for (let bx = off; bx < w; bx += bw) {
-      ctx.fillStyle = colors[Math.floor(r() * colors.length)];
-      ctx.fillRect(x + bx + 1.5, y + row * bh + 1.5, bw - 3, bh - 3);
-    }
-  }
-  ctx.restore();
+  groundShadow(ctx, w / 2, h - 7, w * rw);
 }
 
 // ---------------------------------------------------------------------------
@@ -222,30 +192,6 @@ function drawBrickWall(ctx: Ctx, w: number, h: number) {
 
 // ---------------------------------------------------------------------------
 // Свалка
-
-function tyre(ctx: Ctx, x: number, y: number, r: number) {
-  ctx.fillStyle = '#16130f';
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#2c2721';
-  ctx.lineWidth = 3;
-  for (let a = 0; a < 12; a++) {
-    const t = (a / 12) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(x + Math.cos(t) * r * 0.78, y + Math.sin(t) * r * 0.78);
-    ctx.lineTo(x + Math.cos(t) * r * 0.97, y + Math.sin(t) * r * 0.97);
-    ctx.stroke();
-  }
-  ctx.fillStyle = '#5d5952';
-  ctx.beginPath();
-  ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#26221d';
-  ctx.beginPath();
-  ctx.arc(x, y, r * 0.18, 0, Math.PI * 2);
-  ctx.fill();
-}
 
 function drawTyres(ctx: Ctx, w: number, h: number) {
   shadow(ctx, w, h, 0.48);
