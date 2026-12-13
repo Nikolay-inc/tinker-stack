@@ -46,6 +46,9 @@ import { allOrder } from '../core/level';
 import { isChallenge, LEVELS } from '../levels/index';
 import { grantChallenge } from '../workshopStore';
 import { showChallengeReward } from '../ui/workshopPanels';
+import { shouldAskName } from '../profile';
+import { showNameDialog } from '../ui/NameDialog';
+import { FACE_TEX, faceKey, myAvatar } from '../ui/raccoon';
 import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, type Reward } from '../storage';
 import { drawBolt, drawCoin } from '../ui/currency';
 import { addBackground, Button, drawIcon, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
@@ -189,6 +192,7 @@ export class GameScene extends Phaser.Scene {
   private guide: Phaser.GameObjects.GameObject[] = [];
   private guideTweens: Phaser.Tweens.Tween[] = [];
   private toast?: Phaser.GameObjects.Text;
+  private toastFace?: Phaser.GameObjects.Image;
   private overlay?: Modal;
   /** Границы раскладки по высоте (растянуты на высоком экране). */
   private bounds: LayoutBounds = { top: 0, bottom: H };
@@ -243,6 +247,7 @@ export class GameScene extends Phaser.Scene {
     this.hintPaidAt = null;
     this.overlay = undefined;
     this.toast = undefined;
+    this.toastFace = undefined;
     this.guide = [];
     this.guideTweens = [];
     this.attempt = startAttempt(this.level.id);
@@ -2052,7 +2057,7 @@ export class GameScene extends Phaser.Scene {
       this.time.delayedCall(1000, () => this.nextPlaque());
       return;
     }
-    const c = p.build ? p.build() : this.add.container(0, 0, [text(this, 0, 0, p.text ?? '', 38, C.ink, true, { w: 560, lines: 2 })]);
+    const c = p.build ? p.build() : this.raccoonSays(p.text ?? '');
     const inner = c.getBounds();
     const w = Math.max(160, inner.width + 60);
     const h = inner.height + 40;
@@ -2088,6 +2093,16 @@ export class GameScene extends Phaser.Scene {
       p.after?.();
       this.time.delayedCall(600, () => this.nextPlaque());
     });
+  }
+
+  /** Плашка с текстом — реплика енота-механика: его голова слева от текста (этап 9.1). */
+  private raccoonSays(str: string) {
+    const label = text(this, 0, 0, str, 38, C.ink, true, { w: 540, lines: 2 });
+    const F = 84;
+    const total = F + 18 + label.width;
+    const face = this.add.image(-total / 2 + F / 2, 2, faceKey(myAvatar().id)).setScale((F * 1.15) / FACE_TEX);
+    label.setX(-total / 2 + F + 18 + label.width / 2);
+    return this.add.container(0, 0, [face, label]);
   }
 
   /** Обучение: на уровне 1 подсказка показывает каждый ход, на уровне 6 — магнит. */
@@ -2399,14 +2414,20 @@ export class GameScene extends Phaser.Scene {
     this.clearToast();
     const t = text(this, W / 2, this.btnY - 150, msg, 42).setDepth(80).setAlpha(0);
     // Длинная подсказка переносится по ширине поля — не уходит за край экрана.
-    t.setBackgroundColor('rgba(40,22,10,0.85)').setPadding(28, 14, 28, 14).setWordWrapWidth(W - 220, true).setAlign('center');
+    // Слева в плашке — место под голову енота (подсказку говорит он).
+    t.setBackgroundColor('rgba(40,22,10,0.85)').setPadding(124, 14, 28, 14).setWordWrapWidth(W - 320, true).setAlign('center');
     this.tweens.add({ targets: t, alpha: 1, y: this.btnY - 165, duration: 200 });
     this.toast = t;
+    const face = this.add.image(W / 2 - t.width / 2 + 66, this.btnY - 150, faceKey(myAvatar().id)).setScale(110 / FACE_TEX).setDepth(81).setAlpha(0);
+    this.tweens.add({ targets: face, alpha: 1, y: this.btnY - 165, duration: 200 });
+    this.toastFace = face;
   }
 
   private clearToast() {
     this.toast?.destroy();
     this.toast = undefined;
+    this.toastFace?.destroy();
+    this.toastFace = undefined;
   }
 
   // -------------------------------------------------------------------------
@@ -2583,6 +2604,12 @@ export class GameScene extends Phaser.Scene {
       this.challengeGift = null;
       this.closeOverlay();
       showChallengeReward(this, gift, { onWorkshop: () => this.scene.start('Workshop', { gift: true }), onLater: () => this.leaveWin(go) });
+      return;
+    }
+    // Имя — один раз после победы на уровне 3 (можно пропустить), потом идём дальше тем же путём.
+    if (shouldAskName(this.level.id)) {
+      this.closeOverlay();
+      showNameDialog({ withAvatars: true, secondary: 'skip', onClose: () => this.scene.isActive() && this.leaveWin(go) });
       return;
     }
     if (!shouldAskForAccount(SaveService.load(), { signedIn: Account.user !== null, configured: Account.configured })) return go();

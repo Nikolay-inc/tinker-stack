@@ -7,7 +7,7 @@ import Phaser from 'phaser';
 import { carDone } from '../core/workshop';
 import { SaveService } from '../save/SaveService';
 import { CAR_STAGES } from '../core/workshopData';
-import { CAR_W } from '../ui/garage';
+import { FACE_TEX, faceKey, myAvatar, raccoonKey } from '../ui/raccoon';
 import { createCarTextures, dreamCarKey } from '../ui/workshopArt';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
@@ -237,17 +237,22 @@ export class MenuScene extends Phaser.Scene {
     this.layout.gates.forEach((gy, k) => this.drawGate(gy, k, p));
     SLOTS.forEach((slot) => this.drawNode(slot, nodeState(slot.num, !!slot.level, p), p));
 
-    // Машинка — маркер текущего уровня: стоит у кружка со стороны, где больше места.
+    // Енот-механик — маркер текущего уровня (этап 9.1): стоит у кружка со стороны, где больше места.
     const spot = carSpot(this.layout, this.current, this.nodeR(this.current));
-    // Машина мечты «Гаража» собрана — по трассе едет она (этап 6.4), иначе — обычный седан.
-    const dream = carDone(SaveService.load().economy.workshop, 'garage');
-    if (dream) createCarTextures(this, 'garage');
-    const car = dream
-      ? this.add.image(spot.x, spot.y, dreamCarKey('garage', CAR_STAGES.length)).setFlipX(spot.flip)
-      : this.add.image(spot.x, spot.y, 'car').setFlipX(spot.flip);
-    car.setScale((CAR_W * 0.17) / car.width);
-    this.tweens.add({ targets: car, y: car.y - 6, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    this.map.add(car);
+    const side = spot.flip ? -1 : 1;
+    // Машина мечты «Гаража» собрана (этап 6.4) — стоит за енотом, дальше от дороги.
+    if (carDone(SaveService.load().economy.workshop, 'garage')) {
+      createCarTextures(this, 'garage');
+      const car = this.add.image(spot.x + side * 30, spot.y + 10, dreamCarKey('garage', CAR_STAGES.length)).setFlipX(spot.flip);
+      car.setScale(150 / car.width);
+      this.map.add(car);
+    }
+    const raccoon = this.add.image(spot.x - side * 28, spot.y + 50, raccoonKey(myAvatar().id)).setOrigin(0.5, 0.97).setFlipX(spot.flip);
+    raccoon.setScale(185 / raccoon.height);
+    // Енот машет ключом: покачивается и подпрыгивает.
+    this.tweens.add({ targets: raccoon, angle: { from: -4, to: 4 }, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.tweens.add({ targets: raccoon, scaleY: raccoon.scaleY * 0.96, duration: 350, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.map.add(raccoon);
   }
 
   private addCulled(obj: Cullable['obj'], y0: number, y1: number) {
@@ -624,12 +629,15 @@ export class MenuScene extends Phaser.Scene {
     const c = this.add.container(0, 0).setDepth(80);
     const dim = this.add.rectangle(W / 2, barY, W * 4, 4000, 0x120a05, 0.45).setInteractive();
     // Облачко — над кнопкой «Играть» (не закрывает её); хвостик сбоку от кнопки, пунктиром к вкладкам.
-    const label = uiText(this, W / 2, 0, t('tip_tabs'), { w: W - 200, lines: 2, size: TYPE.body, color: '#3a1d05' });
-    const bw = Math.min(W - 80, label.width + 90);
-    const bh = label.height + 60;
+    const label = uiText(this, W / 2, 0, t('tip_tabs'), { w: W - 320, lines: 2, size: TYPE.body, color: '#3a1d05' });
+    const FACE = 104;
+    const bw = Math.min(W - 80, label.width + 90 + FACE + 20);
+    const bh = Math.max(label.height + 60, FACE + 24);
     const playTop = barY - 150 - 68;
     const bubbleY = playTop - 60 - bh / 2;
-    label.setY(bubbleY);
+    label.setPosition(W / 2 + (FACE + 20) / 2, bubbleY);
+    // Подсказку говорит енот-механик (этап 9.1).
+    const face = this.add.image(W / 2 - bw / 2 + 30 + FACE / 2, bubbleY + 4, faceKey(myAvatar().id)).setScale((FACE * 1.15) / FACE_TEX);
     const tailX = W / 2 + 300;
     const g = this.add.graphics();
     g.fillStyle(0x000000, 0.3);
@@ -640,7 +648,7 @@ export class MenuScene extends Phaser.Scene {
     g.fillStyle(C.paper, 0.9);
     for (let y = bubbleY + bh / 2 + 44; y < barY - TAB_BAR_HALF - 10; y += 26) g.fillCircle(tailX, y, 6);
     const hand = this.add.image(0, 0, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setScale(0.75);
-    c.add([dim, g, label, hand]);
+    c.add([dim, g, face, label, hand]);
     c.setAlpha(0);
     this.tweens.add({ targets: c, alpha: 1, duration: 250 });
     // Рука по очереди «нажимает» на «Мастерскую», «Магазин» и «Профиль».

@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -20,6 +20,10 @@ export interface Progress {
   /** Пропущенные уровни. */
   skipped: Record<number, boolean>;
   muted: boolean;
+  /** Музыка включена и громкость музыки / эффектов 0…1 (v7, настройки устройства; музыка — с этапа 10.4). */
+  musicOn: boolean;
+  musicVolume: number;
+  sfxVolume: number;
   /** Язык интерфейса (ru / en / uk); пусто — как в системе. */
   language: string;
 }
@@ -33,6 +37,15 @@ export interface Profile {
   accountAsked: boolean;
   /** Какие подсказки обучения уже показаны (каждая — один раз), src/tutorial.ts. */
   tipsSeen: string[];
+  /** Имя игрока (v7); null — «Механик» по языку. nameAsked — окно «Как тебя зовут?» уже показывали. */
+  name: string | null;
+  nameAsked: boolean;
+  /** Аватар — цвет комбинезона енота (src/core/avatars.ts). */
+  avatar: number;
+  /** Серия дней игры подряд, лучшая серия и последний день игры (YYYY-MM-DD по местному времени). */
+  dayStreak: number;
+  bestDayStreak: number;
+  lastPlayDay: string;
 }
 
 export type EventType =
@@ -147,7 +160,7 @@ export function memoryBackend(initial: Record<string, string> = {}): SaveBackend
   };
 }
 
-export const defaultProgress = (): Progress => ({ unlocked: 1, stars: {}, attempts: {}, lossStreak: {}, skipped: {}, muted: false, language: '' });
+export const defaultProgress = (): Progress => ({ unlocked: 1, stars: {}, attempts: {}, lossStreak: {}, skipped: {}, muted: false, musicOn: true, musicVolume: 0.6, sfxVolume: 1, language: '' });
 
 /** Случайный UUID v4 (crypto.randomUUID, если есть). */
 export function newPlayerId(): string {
@@ -160,7 +173,7 @@ export function newPlayerId(): string {
   return `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`;
 }
 
-export const defaultProfile = (): Profile => ({ playerId: newPlayerId(), createdAt: new Date().toISOString(), hintsUsed: 0, accountAsked: false, tipsSeen: [] });
+export const defaultProfile = (): Profile => ({ playerId: newPlayerId(), createdAt: new Date().toISOString(), hintsUsed: 0, accountAsked: false, tipsSeen: [], name: null, nameAsked: false, avatar: 0, dayStreak: 0, bestDayStreak: 0, lastPlayDay: '' });
 
 export const emptySave = (): SaveData => ({ version: SAVE_VERSION, profile: defaultProfile(), progress: defaultProgress(), economy: defaultEconomy(), log: [] });
 
@@ -183,6 +196,11 @@ function normalizeProgress(raw: unknown): Progress {
     if (isObj(raw[key])) (p as unknown as Record<string, unknown>)[key] = { ...(raw[key] as object) };
   }
   if (typeof raw.muted === 'boolean') p.muted = raw.muted;
+  if (typeof raw.musicOn === 'boolean') p.musicOn = raw.musicOn;
+  for (const key of ['musicVolume', 'sfxVolume'] as const) {
+    const v = raw[key];
+    if (typeof v === 'number' && Number.isFinite(v)) p[key] = Math.max(0, Math.min(1, v));
+  }
   if (typeof raw.language === 'string' && /^(ru|en|uk)?$/.test(raw.language)) p.language = raw.language;
   return p;
 }
@@ -195,6 +213,14 @@ function normalizeProfile(raw: unknown): Profile {
   if (typeof raw.hintsUsed === 'number' && raw.hintsUsed >= 0) p.hintsUsed = Math.floor(raw.hintsUsed);
   if (typeof raw.accountAsked === 'boolean') p.accountAsked = raw.accountAsked;
   if (Array.isArray(raw.tipsSeen)) p.tipsSeen = [...new Set(raw.tipsSeen.filter((x): x is string => typeof x === 'string'))];
+  if (typeof raw.name === 'string' && raw.name.trim()) p.name = raw.name.slice(0, 16);
+  if (typeof raw.nameAsked === 'boolean') p.nameAsked = raw.nameAsked;
+  if (typeof raw.avatar === 'number' && Number.isInteger(raw.avatar) && raw.avatar >= 0) p.avatar = raw.avatar;
+  for (const key of ['dayStreak', 'bestDayStreak'] as const) {
+    const v = raw[key];
+    if (typeof v === 'number' && v >= 0) p[key] = Math.floor(v);
+  }
+  if (typeof raw.lastPlayDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.lastPlayDay)) p.lastPlayDay = raw.lastPlayDay;
   return p;
 }
 
@@ -216,6 +242,8 @@ function normalizeLog(raw: unknown): LogEvent[] {
  *      normalizeEconomy.
  * v6 — economy.hints: подсказки (запас и бесплатные за день); у старого игрока — запас 3, как у нового. Заполняет
  *      normalizeEconomy.
+ * v7 — профиль: имя (nameAsked), аватар, серия дней; прогресс: музыка и громкость музыки и эффектов. У старого
+ *      игрока — значения по умолчанию (normalizeProfile / normalizeProgress).
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();

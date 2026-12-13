@@ -1,5 +1,6 @@
 // Вся графика рисуется в коде: детали, фон мастерской, полки, иконки, кнопки, рука-подсказка.
 
+import { createRaccoonTextures } from './raccoon';
 import Phaser from 'phaser';
 import { COLORS, MAX_RANK } from '../core/types';
 import { code, isHidden } from '../core/pieces';
@@ -21,6 +22,7 @@ export const pieceKey = (p: string) => (isHidden(p) ? 'piece-box' : `piece-${p}`
 
 /** Создаёт все текстуры один раз при загрузке. */
 export function createTextures(scene: Phaser.Scene) {
+  createRaccoonTextures(scene);
   canvasTex(scene, 'glow', 128, 128, (ctx) => {
     const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
     g.addColorStop(0, 'rgba(255,255,255,1)');
@@ -156,7 +158,11 @@ export type IconName =
   | 'user'
   | 'close'
   | 'wrench'
-  | 'spare';
+  | 'spare'
+  | 'pencil'
+  | 'mail'
+  | 'shield'
+  | 'note';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -310,6 +316,50 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
     case 'user':
       g.fillCircle(0, -s * 0.12, s * 0.17);
       g.fillRoundedRect(-s * 0.3, s * 0.1, s * 0.6, s * 0.26, { tl: s * 0.2, tr: s * 0.2, bl: s * 0.04, br: s * 0.04 });
+      break;
+    case 'pencil': {
+      // Карандаш наискосок: корпус, грифель снизу слева.
+      const k = Math.SQRT1_2;
+      const L = s * 0.3;
+      const wdt = s * 0.1;
+      const pt = (u: number, v: number) => ({ x: (u - v) * k, y: (-u - v) * k });
+      const a = pt(-L * 0.5, -wdt);
+      const b = pt(L, -wdt);
+      const c = pt(L, wdt);
+      const d = pt(-L * 0.5, wdt);
+      g.fillPoints([a, b, c, d], true);
+      const tip = pt(-L * 1.05, 0);
+      g.fillTriangle(a.x, a.y, d.x, d.y, tip.x, tip.y);
+      break;
+    }
+    case 'mail':
+      g.lineStyle(s * 0.09, color, 1);
+      g.strokeRoundedRect(-s * 0.32, -s * 0.22, s * 0.64, s * 0.44, s * 0.06);
+      g.beginPath();
+      g.moveTo(-s * 0.3, -s * 0.18);
+      g.lineTo(0, s * 0.06);
+      g.lineTo(s * 0.3, -s * 0.18);
+      g.strokePath();
+      break;
+    case 'shield':
+      g.fillPoints(
+        [
+          { x: 0, y: -s * 0.34 },
+          { x: s * 0.28, y: -s * 0.22 },
+          { x: s * 0.24, y: s * 0.08 },
+          { x: 0, y: s * 0.34 },
+          { x: -s * 0.24, y: s * 0.08 },
+          { x: -s * 0.28, y: -s * 0.22 },
+        ],
+        true,
+      );
+      break;
+    case 'note':
+      g.fillEllipse(-s * 0.12, s * 0.2, s * 0.24, s * 0.18);
+      g.fillEllipse(s * 0.2, s * 0.12, s * 0.24, s * 0.18);
+      g.fillRect(-s * 0.02, -s * 0.28, s * 0.07, s * 0.48);
+      g.fillRect(s * 0.3, -s * 0.36, s * 0.07, s * 0.48);
+      g.fillPoints([{ x: -s * 0.02, y: -s * 0.28 }, { x: s * 0.37, y: -s * 0.36 }, { x: s * 0.37, y: -s * 0.24 }, { x: -s * 0.02, y: -s * 0.16 }], true);
       break;
     case 'close':
       g.lineStyle(s * 0.14, color, 1);

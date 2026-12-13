@@ -15,6 +15,7 @@ import { loadProgress, logEvent } from './storage';
 import { createTextures } from './ui/draw';
 import { C, H, W } from './ui/theme';
 import { refreshScaleOnRotate } from './ui/viewport';
+import { recordPlayDay } from './profile';
 import { LANGS, setLocale, systemLang, type Locale } from './i18n';
 
 /** Готовит текстуры и решает, куда идти: новичок сразу попадает в уровень 1. */
@@ -26,6 +27,7 @@ class BootScene extends Phaser.Scene {
   create() {
     createTextures(this);
     logEvent({ ev: 'session' });
+    recordPlayDay();
     const p = loadProgress();
     const firstTime = Object.keys(p.attempts).length === 0;
     // ?editor=1 — редактор уровней (только при разработке, в сборку не попадает).

@@ -42,6 +42,9 @@ export function mergeSaves(local: SaveData, cloud: CloudPayload | null): SaveDat
     lossStreak: { ...lp.lossStreak }, // серия поражений — про текущую игру на этом устройстве
     skipped,
     muted: lp.muted, // звук — настройка устройства
+    musicOn: lp.musicOn,
+    musicVolume: lp.musicVolume,
+    sfxVolume: lp.sfxVolume,
     language: lp.language, // язык — тоже
   };
   const l = local.profile;
@@ -52,6 +55,13 @@ export function mergeSaves(local: SaveData, cloud: CloudPayload | null): SaveDat
     hintsUsed: Math.max(l.hintsUsed, c.hintsUsed),
     accountAsked: l.accountAsked || c.accountAsked,
     tipsSeen: [...new Set([...l.tipsSeen, ...(c.tipsSeen ?? [])])],
+    // Имя и аватар — с устройства, если игрок их выбрал здесь, иначе из облака.
+    name: l.name ?? c.name ?? null,
+    nameAsked: l.nameAsked || !!c.nameAsked,
+    avatar: l.nameAsked || c.avatar === undefined ? l.avatar : c.avatar,
+    // Серия дней — по более позднему дню игры.
+    ...((c.lastPlayDay ?? '') > l.lastPlayDay ? { dayStreak: c.dayStreak ?? 0, lastPlayDay: c.lastPlayDay ?? '' } : { dayStreak: l.dayStreak, lastPlayDay: l.lastPlayDay }),
+    bestDayStreak: Math.max(l.bestDayStreak, c.bestDayStreak ?? 0),
   };
   // Валюты: счётчики «заработано / потрачено» — максимум; облако v1 без раздела — экономика с устройства.
   const economy = mergeEconomy(normalizeEconomy(local.economy), cloud.economy ? normalizeEconomy(cloud.economy) : null);

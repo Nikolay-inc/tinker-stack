@@ -42,6 +42,13 @@ const CSS = `
 .ts-auth__close { position: absolute; right: 10px; top: 8px; border: 0; background: transparent; color: #d1b48c;
   font-size: 28px; line-height: 1; padding: 6px 10px; cursor: pointer; }
 .ts-auth__hint { font-size: 13px; color: #b8956b; margin-top: 6px; }
+.ts-auth__avatars { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.ts-auth__avatars button { width: 72px; height: 72px; border-radius: 50%; border: 3px solid #8a6a40; background: #f3e3c3; padding: 0;
+  cursor: pointer; overflow: hidden; }
+.ts-auth__avatars button[aria-pressed="true"] { border-color: #ff9f43; box-shadow: 0 0 0 3px rgba(255,159,67,.45); }
+.ts-auth__avatars img { width: 100%; height: 100%; display: block; }
+.ts-auth__row { display: flex; gap: 10px; }
+.ts-auth__row .ts-auth__btn { flex: 1; }
 /* Низкий экран (375×667 и ниже): окно помещается без прокрутки — меньше отступов и шрифтов. */
 @media (max-height: 700px) {
   .ts-auth { padding-top: max(10px, env(safe-area-inset-top)); }
@@ -59,7 +66,8 @@ const CSS = `
 }
 `;
 
-function ensureStyle() {
+/** Стили окон поверх игры (аккаунт, имя) — общие. */
+export function ensureStyle() {
   if (document.getElementById(STYLE_ID)) return;
   const s = document.createElement('style');
   s.id = STYLE_ID;
@@ -67,7 +75,7 @@ function ensureStyle() {
   document.head.appendChild(s);
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & Record<string, unknown> = {}, ...children: (Node | string)[]) {
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & Record<string, unknown> = {}, ...children: (Node | string)[]) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (k === 'class') e.className = String(v);
@@ -100,6 +108,10 @@ let gameInput: { pause: () => void; resume: () => void } | null = null;
 export function setGameInputHooks(hooks: { pause: () => void; resume: () => void }) {
   gameInput = hooks;
 }
+
+/** Выключить / включить ввод игры на время своего HTML-окна (окно имени). */
+export const pauseGameInput = () => gameInput?.pause();
+export const resumeGameInput = () => gameInput?.resume();
 
 
 /**

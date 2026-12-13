@@ -2,6 +2,7 @@
 // счётчики валют (значки и richText — src/ui/currency.ts), шапка (профиль, кошелёк, «Войти»), нижняя панель вкладок
 // «Трасса / Мастерская / Магазин / Профиль» и заглушка пустой вкладки.
 
+import { FACE_TEX, faceKey, myAvatar } from './raccoon';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
@@ -227,7 +228,9 @@ export function tabCenter(key: Tab, y: number) {
  * справа — «Войти» (гость) или облачко (вошёл; открывает управление аккаунтом).
  */
 export function addHeader(scene: Phaser.Scene, y: number, go: (key: Tab) => void) {
-  new Button(scene, 82, y, { w: 112, h: 112, icon: 'user', onClick: () => go('Profile') }).setDepth(21);
+  // Кнопка профиля — голова енота-аватара (этап 9.1).
+  const prof = new Button(scene, 82, y, { w: 112, h: 112, onClick: () => go('Profile') }).setDepth(21);
+  prof.add(scene.add.image(0, 2, faceKey(myAvatar().id)).setScale(118 / FACE_TEX));
   const w = addWallet(scene, W / 2 - 20, y);
   const user = Account.user;
   const login = new Button(scene, 0, y, {

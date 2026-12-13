@@ -3,6 +3,7 @@
 // ближайшая цель района; тап по постройке — окно с описанием и покупкой, новая ступень — анимация на карте.
 // Первое восстановление бесплатное: рука ведёт к верстаку и к кнопке в окне.
 
+import { FACE_TEX, faceKey, myAvatar } from '../ui/raccoon';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { buildingStep, carReady, carStage, decorPlaced, districtBuildings, districtOpen, nextStep, nextToRestore, reputation, roadNextPrice, roadStep } from '../core/workshop';
@@ -712,8 +713,9 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const y = this.mapY + (sp.base - (ART_H * sp.scale) / 2) * this.mapS;
     const c = this.add.container(0, 0).setDepth(40);
     const label = uiText(this, 0, 0, t('ws_first'), { w: 560, lines: 2, size: TYPE.body, color: '#3a1d05' });
-    const bw = label.width + 70;
-    const bh = label.height + 44;
+    const FACE = 96;
+    const bw = label.width + 70 + FACE + 16;
+    const bh = Math.max(label.height + 44, FACE + 20);
     const bx = Phaser.Math.Clamp(x + 120, bw / 2 + 30, W - bw / 2 - 30);
     const by = y - (ART_H * sp.scale * this.mapS) / 2 - bh / 2 - 40;
     const g = this.add.graphics();
@@ -722,9 +724,11 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     g.fillStyle(C.paper, 1);
     g.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 26);
     g.fillTriangle(x - 22, by + bh / 2 - 2, x + 22, by + bh / 2 - 2, x, by + bh / 2 + 26);
-    label.setPosition(bx, by);
+    label.setPosition(bx + (FACE + 16) / 2, by);
+    // Говорит енот-механик (этап 9.1).
+    const face = this.add.image(bx - bw / 2 + 26 + FACE / 2, by + 4, faceKey(myAvatar().id)).setScale((FACE * 1.15) / FACE_TEX);
     const hand = this.add.image(x + 20, y + 10, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setScale(0.75);
-    c.add([g, label, hand]);
+    c.add([g, face, label, hand]);
     this.tweens.add({ targets: hand, scale: 0.64, duration: 160, yoyo: true, hold: 120, repeat: -1, repeatDelay: 500 });
     this.hand = c;
     // Под окном рука на карте не нужна.

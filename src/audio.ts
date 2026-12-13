@@ -1,11 +1,24 @@
 // Синтезированные звуки мастерской через WebAudio — без файлов.
 // Деревянный стук (короткий фильтрованный шум), металлический звон слияния, колокольчик заказа.
 
+import { SaveService } from './save/SaveService';
 import { loadProgress, setMutedSaved } from './storage';
 
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
+let master: GainNode | null = null;
 let muted = loadProgress().muted;
+let sfxVolume = loadProgress().sfxVolume;
+
+/** Общая громкость эффектов (окно «Звук и музыка», этап 9.1). */
+function out(a: AudioContext): AudioNode {
+  if (!master) {
+    master = a.createGain();
+    master.connect(a.destination);
+  }
+  master.gain.value = sfxVolume;
+  return master;
+}
 
 function ac(): AudioContext | null {
   if (muted) return null;
@@ -34,7 +47,7 @@ function tone(freq: number, dur = 0.15, type: OscillatorType = 'sine', vol = 0.1
   gain.gain.setValueAtTime(0.0001, t);
   gain.gain.exponentialRampToValueAtTime(vol, t + 0.008);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  osc.connect(gain).connect(a.destination);
+  osc.connect(gain).connect(out(a));
   osc.start(t);
   osc.stop(t + dur + 0.05);
 }
@@ -58,7 +71,7 @@ function knock(freq: number, dur = 0.07, vol = 0.35, delay = 0, q = 4) {
   const g = a.createGain();
   g.gain.setValueAtTime(vol, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(f).connect(g).connect(a.destination);
+  src.connect(f).connect(g).connect(out(a));
   src.start(t);
   src.stop(t + dur + 0.02);
 }
@@ -171,4 +184,22 @@ export function isMuted() {
 export function setMuted(v: boolean) {
   muted = v;
   setMutedSaved(v);
+}
+
+export const getSfxVolume = () => sfxVolume;
+
+export function setSfxVolume(v: number) {
+  sfxVolume = Math.max(0, Math.min(1, v));
+  if (master) master.gain.value = sfxVolume;
+  SaveService.update((d) => void (d.progress.sfxVolume = sfxVolume));
+}
+
+// Музыка «гаражное радио» появится на этапе 10.4; пока окно звука хранит её выключатель и громкость.
+export const isMusicOn = () => SaveService.load().progress.musicOn;
+export const getMusicVolume = () => SaveService.load().progress.musicVolume;
+export function setMusicOn(v: boolean) {
+  SaveService.update((d) => void (d.progress.musicOn = v));
+}
+export function setMusicVolume(v: number) {
+  SaveService.update((d) => void (d.progress.musicVolume = Math.max(0, Math.min(1, v))));
 }

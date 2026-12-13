@@ -135,13 +135,13 @@ function roadSpan(layout: MapLayout, y0: number, y1: number) {
   return { lo, hi };
 }
 
-/** Машинка у текущего уровня: сбоку от кружка, где больше места; смотрит на дорогу. */
+/** Енот-механик (этап 9.1; рядом — машина мечты, если собрана) у текущего уровня: сбоку от кружка, где больше места. */
 export function carSpot(layout: MapLayout, num: number, r = NODE_R): { x: number; y: number; flip: boolean; box: Box } {
   const p = layout.pos[num - 1];
   const side = p.x > W / 2 ? -1 : 1;
   const x = p.x + side * (r + 120);
   const y = p.y + 10;
-  return { x, y, flip: side < 0, box: { x0: x - 95, x1: x + 95, y0: y - 50, y1: y + 45 } };
+  return { x, y, flip: side < 0, box: { x0: x - 95, x1: x + 95, y0: y - 135, y1: y + 50 } };
 }
 
 const overlaps = (a: Box, b: Box, pad = 12) => a.x0 < b.x1 + pad && b.x0 < a.x1 + pad && a.y0 < b.y1 + pad && b.y0 < a.y1 + pad;

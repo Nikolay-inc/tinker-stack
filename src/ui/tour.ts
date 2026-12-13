@@ -1,11 +1,12 @@
 // Знакомство с экраном меты при первом входе (раздел «Обучение новичка» плана): рука по очереди показывает 2–3
 // элемента экрана, рядом облачко с короткой фразой; тап — следующий шаг, после последнего — закрыть.
-// До этапа 9 ведёт рука, потом — енот. Показывается один раз (tipSeen/markTip).
+// Ведёт енот-механик (этап 9.1): его голова — в облачке, рука показывает элемент. Показывается один раз (tipSeen/markTip).
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { markTip, tipSeen, type TipId } from '../tutorial';
 import { HAND_TIP } from './draw';
+import { FACE_TEX, faceKey, myAvatar } from './raccoon';
 import { C, W } from './theme';
 import { uiText } from './UIText';
 import { TYPE } from './typo';
@@ -36,9 +37,10 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
       }
       const s = steps[i];
       bubble.removeAll(true);
-      const label = uiText(scene, 0, 0, s.text, { w: W - 220, lines: 2, size: TYPE.body, color: '#3a1d05' });
-      const bw = Math.min(W - 80, label.width + 90);
-      const bh = label.height + 60;
+      const label = uiText(scene, 0, 0, s.text, { w: W - 340, lines: 2, size: TYPE.body, color: '#3a1d05' });
+      const FACE = 104;
+      const bw = Math.min(W - 80, label.width + 90 + FACE + 20);
+      const bh = Math.max(label.height + 60, FACE + 24);
       // Облачко над элементом (если сверху мало места — под ним).
       const above = s.y - bh - 150 > 120;
       const by = above ? s.y - 110 - bh / 2 : s.y + 170 + bh / 2;
@@ -51,8 +53,9 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
       const tx = Phaser.Math.Clamp(s.x, bx - bw / 2 + 40, bx + bw / 2 - 40);
       if (above) g.fillTriangle(tx - 24, by + bh / 2 - 2, tx + 24, by + bh / 2 - 2, tx, by + bh / 2 + 28);
       else g.fillTriangle(tx - 24, by - bh / 2 + 2, tx + 24, by - bh / 2 + 2, tx, by - bh / 2 - 28);
-      label.setPosition(bx, by);
-      bubble.add([g, label]);
+      label.setPosition(bx + (FACE + 20) / 2, by);
+      const face = scene.add.image(bx - bw / 2 + 30 + FACE / 2, by + 4, faceKey(myAvatar().id)).setScale((FACE * 1.15) / FACE_TEX);
+      bubble.add([g, face, label]);
       // Рука «нажимает» на элемент.
       scene.tweens.killTweensOf(hand);
       hand.setPosition(s.x + 16, s.y + 16).setScale(0.75);
