@@ -3,9 +3,9 @@
 import { createRaccoonTextures } from './raccoon';
 import Phaser from 'phaser';
 import { COLORS, MAX_RANK } from '../core/types';
-import { code, isHidden } from '../core/pieces';
+import { code, grease, isHidden } from '../core/pieces';
 import { C, FONT, FONT_BODY, H, W } from './theme';
-import { drawBox, drawPiece, drawRust, PIECE_TEX } from './parts';
+import { drawBox, drawGrease, drawPiece, drawRust, PIECE_TEX } from './parts';
 import { setFitted } from './UIText';
 import { keepFitted, type ViewRect } from './viewport';
 import { BG_H, CAR_H, CAR_W, CONE_TEX, DECOR_PAD, decorTextures, drawCar, drawCone, drawGarage, drawLamp, drawVignette, LAMP, LAMP_TEX } from './garage';
@@ -61,6 +61,7 @@ export function createTextures(scene: Phaser.Scene) {
   canvasTex(scene, 'hand', 150, 190, drawHand);
   canvasTex(scene, 'piece-box', PIECE_TEX, PIECE_TEX, drawBox);
   canvasTex(scene, 'lock-pad', LOCK_TEX.w, LOCK_TEX.h, drawPadlock);
+  for (const r of [1, 2] as const) canvasTex(scene, pieceKey(grease(r)), PIECE_TEX, PIECE_TEX, (ctx) => drawGrease(ctx, r));
   for (const c of COLORS) for (let r = 1; r <= MAX_RANK; r++) {
     const p = code(c, r as 1 | 2 | 3);
     canvasTex(scene, pieceKey(p), PIECE_TEX, PIECE_TEX, (ctx) => drawPiece(ctx, c, r));

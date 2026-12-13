@@ -4,7 +4,7 @@
 //
 //   npm run gen -- --slot 14 --count 40 --seed 1         — параметры из плана (src/levels/curve.ts) для места 14
 //   npm run gen -- --count 50 --seed 2 --shelves 6-8 --colors 5 --positions 3 --wheels 0-1 --empty 1 --free 4-8 \
-//                  --reserve 3-4 --min 10-16 --safe 2 --first 4 [--rust 1-3] [--box 2-4] [--lock 1 --lock-wheels 1-2] [--forms 2-3] [--no-magnet] [--tries N]
+//                  --reserve 3-4 --min 10-16 --safe 2 --first 4 [--rust 1-3] [--box 2-4] [--lock 1 --lock-wheels 1-2] [--forms 2-3] [--grease 1-2] [--no-magnet] [--tries N]
 //   Режим дизайнера (свой набор деталей): --pieces r1x4,b1x4 --order r2:1 --shelves 4 --empty 1 --min 2-3
 // Диапазон — «a-b» или одно число. Найденное сохраняется по ходу: длинную генерацию можно прервать.
 
@@ -13,7 +13,7 @@ import { fmtPaths } from '../src/core/difficulty';
 import { GEN_MAX_STATES, generateOne, layoutKey, mulberry32, orderText, type Candidate, type GenParams, type Range, type Reject } from '../src/core/generator';
 import { parsePiece } from '../src/core/pieces';
 import { CURVE, MIN_FIRST_MOVES, TARGET_TOLERANCE } from '../src/levels/curve';
-import { boxRange, formsRange, lockRange } from '../src/levels/pickRules';
+import { boxRange, formsRange, greaseRange, lockRange } from '../src/levels/pickRules';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -53,6 +53,8 @@ const base: GenParams = slot
       lock: slot.needs.includes('lock') || (slot.allows.includes('lock') && (slot.role === 'harder' || slot.role === 'challenge')) ? [1, 1] : [0, 0],
       lockWheels: lockRange(slot),
       forms: formsRange(slot),
+      grease: greaseRange(slot),
+      greaseTop: slot.intro.includes('grease'),
     }
   : { shelves: [6, 7], colors: [4, 5], positions: [2, 3], wheels: [0, 1], empty: [1, 1], free: [4, 8], reserve: [3, 4], minMoves: [8, 16], safe: 1, first: MIN_FIRST_MOVES, magnet: true };
 const params: GenParams = {
@@ -72,6 +74,8 @@ const params: GenParams = {
   lock: range(arg('lock'), base.lock ?? [0, 0]),
   lockWheels: range(arg('lock-wheels'), base.lockWheels ?? [1, 1]),
   forms: range(arg('forms'), base.forms ?? [1, 1]),
+  grease: range(arg('grease'), base.grease ?? [0, 0]),
+  greaseTop: process.argv.includes('--grease-top') || !!base.greaseTop,
 };
 if (arg('pieces')) {
   params.pieces = arg('pieces')!.split(',').flatMap((part) => {

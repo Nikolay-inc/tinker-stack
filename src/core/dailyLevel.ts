@@ -3,7 +3,7 @@
 // цветов, а решатель и так сортирует полки. Ржавчина и ящики сохраняются. Облегчение и обучение у заказа дня не
 // берутся (раскладка другая). Чистая функция, зерно — номер дня.
 
-import { code, hide, isHidden, isRusty, colorOf, rankOf } from './pieces';
+import { code, hide, isGrease, isHidden, isRusty, colorOf, rankOf } from './pieces';
 import { COLORS, type Color, type Level, type OrderItem } from './types';
 
 function rng(seed: number) {
@@ -25,6 +25,7 @@ function shuffle<T>(xs: T[], r: () => number): T[] {
 
 /** Перекрасить деталь по таблице цветов (ржавчина и ящик сохраняются). */
 export function recolor(p: string, map: Record<Color, Color>): string {
+  if (isGrease(p)) return p; // смазка без цвета
   const c = code(map[colorOf(p)], rankOf(p), isRusty(p));
   return isHidden(p) ? hide(c) : c;
 }

@@ -84,6 +84,11 @@ export class MenuScene extends Phaser.Scene {
       this.scene.start('ScrapyardIntro');
       return;
     }
+    // Так же — «Завод» (после уровня 60).
+    if (!tipSeen('world_factory') && districtOpen('factory', prog) && LEVELS.some((l) => l.id > 60 && l.id <= 90)) {
+      this.scene.start('FactoryIntro');
+      return;
+    }
     this.velocity = 0;
     this.drag = null;
     this.culled = [];

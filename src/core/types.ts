@@ -108,7 +108,7 @@ export interface Effects {
   /** Перемещённые детали: откуда (полка, позиция) → куда. */
   moved: { from: number; fromIndex: number; to: number; toIndex: number; piece: string }[];
   /** Слияние на полке: какие детали и во что. */
-  merge: { shelf: number; piece: string; result: string } | null;
+  merge: { shelf: number; piece: string; result: string; grease?: boolean } | null;
   /** Деталь после слияния улетела в заказ (номер позиции заказа). */
   delivered: { shelf: number; piece: string; orderIndex: number } | null;
   /** После слияния с деталей полки облетела ржавчина: номера деталей (снизу), которые стали чистыми. */

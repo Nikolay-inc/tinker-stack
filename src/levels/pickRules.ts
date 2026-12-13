@@ -5,7 +5,7 @@ import { parsePiece, rankOf } from '../core/pieces';
 import { MAX_STEP, MIN_FIRST_MOVES, type Mechanic, type Slot } from './curve';
 
 /** Механики, которые уже есть в игре (остальные из плана появятся на этапах 5–10). */
-export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue'];
+export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue', 'grease'];
 
 /** Чего не хватает механик места — уровень под него пока не подобрать. */
 export function missingMechanics(slot: Slot): Mechanic[] {
@@ -13,6 +13,12 @@ export function missingMechanics(slot: Slot): Mechanic[] {
 }
 
 const inRange = (v: number, r: [number, number]) => v >= r[0] && v <= r[1];
+
+/**
+ * Перебор решателя у подбираемого уровня (кратчайшее решение без магнита) — не больше, чем у уровней «Свалки»
+ * (до ~94 тыс.): со смазкой (этап 10.1) бывают раскладки в разы тяжелее, подсказка на телефоне думала бы секунды.
+ */
+export const PICK_MAX_STATES = 100_000;
 
 /** Сколько бланков в очереди на месте плана (этап 8.3): знакомство, лёгкие и передышка — 2, средние — 2–3, сложный и испытание — 3. */
 export function formsRange(slot: Slot): [number, number] {
@@ -42,6 +48,13 @@ export function lockRange(slot: Slot): [number, number] {
   return slot.role === 'harder' || slot.role === 'challenge' ? [2, 2] : [1, 2];
 }
 
+/** Сколько смазок на месте плана (этап 10.1): знакомство, лёгкие и передышка — 1, остальные — 1–2; в смешивании — 1. */
+export function greaseRange(slot: Slot): [number, number] {
+  if (!slot.needs.includes('grease') && !slot.allows.includes('grease')) return [0, 0];
+  if (!slot.needs.includes('grease') || slot.intro.length || slot.role === 'easy' || slot.role === 'breather') return [1, 1];
+  return [1, 2];
+}
+
 /** Сколько деталей в ящиках на месте плана (этап 8.1): знакомство — 2, лёгкие и передышка — 2–3, остальные — 3–5. */
 export function boxRange(slot: Slot): [number, number] {
   if (!slot.needs.includes('box') && !slot.allows.includes('box')) return [0, 0];
@@ -57,7 +70,7 @@ export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string
   const lv = c.level;
   const m = c.metrics;
   const shelves = lv.shelves.length;
-  const colors = new Set(lv.shelves.flat().map((p) => p[0])).size;
+  const colors = new Set(lv.shelves.flat().map((p) => p[0]).filter((c) => c !== 'o')).size;
   // С очередью (этап 8.3) — позиции всех бланков: генератор делит на бланки общий набор.
   const codes = [lv.order, ...(lv.queue ?? [])].flatMap((o) => Object.keys(o));
   const positions = codes.length;
@@ -83,7 +96,12 @@ export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string
   if (slot.needs.includes('queue') && forms < 2) return 'нет очереди';
   if (forms > 1 && !slot.needs.includes('queue') && !slot.allows.includes('queue')) return 'очередь раньше времени';
   if (slot.needs.includes('queue') && !inRange(forms, formsRange(slot))) return 'число бланков';
-  const used: Mechanic[] = [...(rusty ? ['rust' as const] : []), ...(boxed ? ['box' as const] : []), ...(locked.length ? ['lock' as const] : []), ...(forms > 1 ? ['queue' as const] : [])];
+  const greases = lv.shelves.flat().filter((p) => p[0] === 'o').length;
+  if (slot.needs.includes('grease') && !greases) return 'нет смазки';
+  if (greases && !slot.needs.includes('grease') && !slot.allows.includes('grease')) return 'смазка раньше времени';
+  if (slot.needs.includes('grease') && !inRange(greases, greaseRange(slot))) return 'число смазок';
+  if (slot.intro.includes('grease') && !lv.shelves.some((s) => s.length && s[s.length - 1][0] === 'o')) return 'капля не сверху (знакомство)';
+  const used: Mechanic[] = [...(greases ? ['grease' as const] : []), ...(rusty ? ['rust' as const] : []), ...(boxed ? ['box' as const] : []), ...(locked.length ? ['lock' as const] : []), ...(forms > 1 ? ['queue' as const] : [])];
   if (mixMisfit(slot, used)) return 'смешивание';
   if ((lv.moves === null) !== (slot.reserve === null)) return 'лимит';
   if (lv.moves !== null && slot.reserve && !inRange(lv.moves - m.minMoves, slot.reserve)) return 'запас';
@@ -91,6 +109,7 @@ export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string
   if (slot.intro.includes('color') && colors !== slot.colors[1]) return 'цвета (знакомство)';
   if (slot.intro.includes('positions') && positions !== slot.positions[1]) return 'позиции (знакомство)';
   if (slot.intro.includes('chain') && !wheel) return 'колесо (знакомство)';
+  if (m.states > PICK_MAX_STATES) return 'тяжёлый перебор';
   if (m.safeMoves < slot.safe) return 'безопасное начало';
   if (m.firstMoves < MIN_FIRST_MOVES) return 'ходов на старте';
   if (prevMin !== null && slot.role !== 'challenge' && m.minMoves > prevMin + MAX_STEP) return 'скачок сложности';

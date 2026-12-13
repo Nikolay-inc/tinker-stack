@@ -368,3 +368,50 @@ export function drawBox(ctx: Ctx) {
   ctx.fillText('?', S / 2, S / 2 + S * 0.02);
   ctx.restore();
 }
+
+/**
+ * Смазка (этап 10.1): некрашеная стальная гайка или шестерёнка, по ней стекает янтарная капля масла с бликом —
+ * джокер: заменит в слиянии деталь любого цвета того же уровня.
+ */
+export function drawGrease(ctx: Ctx, rank: number) {
+  drawPiece(ctx, 'o', rank);
+  const S = PIECE_TEX;
+  const cx = S / 2;
+  const cy = S * 0.52;
+  const h = S * 0.5;
+  const w = S * 0.34;
+  const drop = () => {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - h * 0.62);
+    ctx.bezierCurveTo(cx + w * 0.12, cy - h * 0.3, cx + w * 0.62, cy - h * 0.02, cx + w * 0.5, cy + h * 0.2);
+    ctx.arc(cx, cy + h * 0.16, w * 0.5, 0.1, Math.PI - 0.1);
+    ctx.bezierCurveTo(cx - w * 0.62, cy - h * 0.02, cx - w * 0.12, cy - h * 0.3, cx, cy - h * 0.62);
+    ctx.closePath();
+  };
+  // Тень капли и подтёк масла по металлу.
+  ctx.save();
+  ctx.translate(S * 0.012, S * 0.03);
+  drop();
+  ctx.fillStyle = 'rgba(30,16,0,0.45)';
+  ctx.fill();
+  ctx.restore();
+  drop();
+  const g = ctx.createRadialGradient(cx - w * 0.18, cy - h * 0.05, w * 0.05, cx, cy + h * 0.1, w * 0.75);
+  g.addColorStop(0, '#ffe08a');
+  g.addColorStop(0.45, '#e2a21c');
+  g.addColorStop(1, '#7a4a05');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.lineWidth = S * 0.018;
+  ctx.strokeStyle = '#5c3502';
+  ctx.stroke();
+  // Блики: длинный сверху и точка снизу.
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.beginPath();
+  ctx.ellipse(cx - w * 0.17, cy - h * 0.05, w * 0.07, h * 0.15, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.beginPath();
+  ctx.arc(cx + w * 0.2, cy + h * 0.28, w * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+}

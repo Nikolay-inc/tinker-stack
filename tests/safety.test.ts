@@ -30,13 +30,10 @@ describe('безопасность начала уровня', () => {
     expect(r.trap?.deadEnd).toBe(false);
   });
 
-  it('безопасное начало по плану (1–5: 3 хода, 6–10 и лёгкие: 2, остальные: 1); на старте не меньше 4 ходов', () => {
-    for (const level of LEVELS) {
-      const need = slotOf(level.id)!.safe;
-      const r = safetyReport(level, need);
-      expect(r.safeMoves, `уровень ${level.id}`).toBe(need);
-      expect(r.firstMoves, `уровень ${level.id}`).toBeGreaterThanOrEqual(4);
-    }
-    // Перебор по всем уровням: с каждым миром дольше (то же проверяет verify).
-  }, 240_000);
+  it.each(LEVELS.map((l) => [l.id, l] as const))('безопасное начало уровня %i по плану (1–5: 3 хода, 6–10 и лёгкие: 2, остальные: 1); на старте не меньше 4 ходов', (_id, level) => {
+    const need = slotOf(level.id)!.safe;
+    const r = safetyReport(level, need);
+    expect(r.safeMoves).toBe(need);
+    expect(r.firstMoves).toBeGreaterThanOrEqual(4);
+  }, 60_000);
 });

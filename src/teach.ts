@@ -2,7 +2,7 @@
 // впервые по данным. Без Phaser — его проверяют npm run verify и тесты: у каждой новинки уровня (поле intro) должно
 // быть обучение, а новинка не должна встречаться раньше своего уровня знакомства.
 
-import { colorOf, isHidden, isRusty, rankOf } from './core/pieces';
+import { colorsOf, isGrease, isHidden, isRusty, rankOf } from './core/pieces';
 import type { Level } from './core/types';
 
 /**
@@ -25,6 +25,7 @@ export const TEACHING: Record<string, string> = {
   box: 'карточка правил «Ящик с сюрпризом», ящики пульсируют, плашка, рука показывает ход, который открывает ящик',
   lock: 'карточка правил «Замок на полке», замок пульсирует, плашка, рука показывает первый ход',
   queue: 'карточка правил «Очередь заказов», следующий бланк пульсирует, плашка, рука показывает первый ход',
+  grease: 'карточка правил «Смазка», капля масла пульсирует, плашка, рука показывает ход со смазкой',
 };
 
 /** Новинки, которые по данным не вычислить (объявляются в плане). */
@@ -38,10 +39,10 @@ export function noveltyOf(level: Level, prev: Level[]): string[] {
   if (!prev.length) return [];
   const out: string[] = [];
   const max = (f: (l: Level) => number) => Math.max(...prev.map(f));
-  const colors = new Set(level.shelves.flat().map(colorOf));
-  const oldColors = new Set(prev.flatMap((l) => l.shelves.flat().map(colorOf)));
+  const colors = colorsOf(level.shelves.flat());
+  const oldColors = colorsOf(prev.flatMap((l) => l.shelves.flat()));
   if (level.order.length > max((l) => l.order.length)) out.push('positions');
-  if ([...colors].some((c) => !oldColors.has(c)) && colors.size > max((l) => new Set(l.shelves.flat().map(colorOf)).size)) out.push('color');
+  if ([...colors].some((c) => !oldColors.has(c)) && colors.size > max((l) => colorsOf(l.shelves.flat()).size)) out.push('color');
   if (level.shelves.length > max((l) => l.shelves.length)) out.push('shelf');
   const wheel = (l: Level) => l.order.some((o) => rankOf(o.piece) === 3);
   if (wheel(level) && !prev.some(wheel)) out.push('chain');
@@ -55,11 +56,13 @@ export function noveltyOf(level: Level, prev: Level[]): string[] {
   if (lock(level) && !prev.some(lock)) out.push('lock');
   const queue = (l: Level) => !!l.queue?.length;
   if (queue(level) && !prev.some(queue)) out.push('queue');
+  const oil = (l: Level) => l.shelves.flat().some(isGrease);
+  if (oil(level) && !prev.some(oil)) out.push('grease');
   return out;
 }
 
 /** Цвета уровня, которых не было ни на одном предыдущем (их детали пульсируют на старте). */
 export function newColors(level: Level, prev: Level[]): string[] {
-  const old = new Set(prev.flatMap((l) => l.shelves.flat().map(colorOf)));
-  return [...new Set(level.shelves.flat().map(colorOf))].filter((c) => !old.has(c));
+  const old = colorsOf(prev.flatMap((l) => l.shelves.flat()));
+  return [...colorsOf(level.shelves.flat())].filter((c) => !old.has(c));
 }

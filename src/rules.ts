@@ -8,7 +8,7 @@ import { parseLevel } from './core/level';
 import type { Action, State } from './core/types';
 import { SaveService } from './save/SaveService';
 
-export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust' | 'box' | 'lock' | 'queue';
+export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust' | 'box' | 'lock' | 'queue' | 'grease';
 
 /** Шаг демонстрации: перенос (палец тянет группу), неудачный перенос (полка трясётся), магнит. */
 export type DemoStep = { move: [number, number] } | { fail: [number, number] } | { magnet: number };
@@ -73,13 +73,18 @@ export const RULE_CARDS: Record<RuleId, RuleCard> = {
     id: 'queue',
     phases: [{ shelves: [['r1', 'r1', 'r1'], ['b1', 'b1', 'b1'], ['r1'], ['b1']], order: { b2: 1 }, queue: [{ r2: 1 }], steps: [{ move: [2, 0] }, { move: [3, 1] }] }],
   },
+  // Капля смазки ложится на красные гайки; синюю сверху не положить, красную — можно, и четвёрка сливается (этап 10.1).
+  grease: {
+    id: 'grease',
+    phases: [{ shelves: [['r1', 'r1'], ['o1'], ['b1', 'r1'], ['b1', 'b1', 'b1']], order: { r2: 1 }, steps: [{ move: [1, 0] }, { fail: [3, 0] }, { move: [2, 0] }] }],
+  },
 };
 
 /** На каком уровне карточка показывается впервые. merge — только в «Как играть»: на уровне 1 учит рука, без текста. */
-export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21, box: 31, lock: 41, queue: 51 };
+export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21, box: 31, lock: 41, queue: 51, grease: 61 };
 
 /** Порядок карточек в «Как играть». */
-export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust', 'box', 'lock', 'queue'];
+export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust', 'box', 'lock', 'queue', 'grease'];
 
 const tipId = (id: RuleId) => `rule_${id}`;
 

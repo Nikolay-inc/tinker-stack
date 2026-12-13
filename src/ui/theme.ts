@@ -49,6 +49,8 @@ export const PIECE_COLORS: Record<string, { base: string; light: string; dark: s
   y: { base: '#f7c531', light: '#fff0a6', dark: '#a8780a', hex: 0xf7c531 },
   g: { base: '#46bf63', light: '#a8f0b4', dark: '#1d6e32', hex: 0x46bf63 },
   p: { base: '#a066e3', light: '#dcc0ff', dark: '#57289a', hex: 0xa066e3 },
+  /** Смазка (этап 10.1): стальная деталь без краски, на ней — капля масла. */
+  o: { base: '#9aa1a8', light: '#eef1f4', dark: '#40464c', hex: 0xd9a21b },
 };
 
 export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;

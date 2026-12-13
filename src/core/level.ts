@@ -1,6 +1,7 @@
 // Разбор уровня из JSON и проверка, что количества деталей «сходятся».
 
-import { clean, colorOf, isHidden, parsePiece, rankOf } from './pieces';
+import { mergeOf } from './game';
+import { clean, code, colorOf, isGrease, isHidden, parsePiece, rankOf } from './pieces';
 import { CAPACITY, COLORS, MERGE_COUNT, type Color, type Level, type OrderItem, type Tutorial } from './types';
 
 export interface LevelJson {
@@ -54,15 +55,25 @@ export interface ColorBalance {
   order: [number, number];
 }
 
-export function colorBalance(level: Level): ColorBalance[] {
+/** Детали уровня: смазка (этап 10.1) не имеет цвета — в балансе её заменяют детали extra (см. greaseAssignments). */
+export function colorBalance(level: Level, extra: string[] = []): ColorBalance[] {
   const out: ColorBalance[] = [];
+  const all = [...level.shelves.flat().filter((p) => !isGrease(p)), ...extra];
   for (const color of COLORS) {
     const start: [number, number, number] = [0, 0, 0];
-    for (const s of level.shelves) for (const p of s) if (colorOf(p) === color) start[rankOf(p) - 1]++;
+    for (const p of all) if (colorOf(p) === color) start[rankOf(p) - 1]++;
     const order: [number, number] = [0, 0];
     for (const o of allOrder(level)) if (colorOf(o.piece) === color && rankOf(o.piece) >= 2) order[rankOf(o.piece) - 2] += o.count;
     if (start.some((n) => n > 0) || order.some((n) => n > 0)) out.push({ color, start, order });
   }
+  return out;
+}
+
+/** Все способы считать каждую смазку деталью какого-то цвета её уровня (смазок на уровне — единицы). */
+export function greaseAssignments(level: Level): string[][] {
+  const gs = level.shelves.flat().filter(isGrease);
+  let out: string[][] = [[]];
+  for (const g of gs) out = out.flatMap((a) => COLORS.map((c) => [...a, code(c, rankOf(g))]));
   return out;
 }
 
@@ -79,7 +90,8 @@ export function validateLevel(level: Level): string[] {
   if (level.shelves.length < 3 || level.shelves.length > 8) err.push(`полок ${level.shelves.length}, можно 3–8`);
   level.shelves.forEach((s, i) => {
     if (s.length > CAPACITY) err.push(`на полке ${i + 1} больше ${CAPACITY} деталей`);
-    if (s.length >= MERGE_COUNT && s.every((p) => clean(p) === clean(s[0])) && rankOf(s[0]) < 3) err.push(`полка ${i + 1} сливается сразу на старте`);
+    if (s.length >= MERGE_COUNT && mergeOf(s.join(''))) err.push(`полка ${i + 1} сливается сразу на старте`);
+    if (s.some((p, k) => k > 0 && isGrease(p) && isGrease(s[k - 1]))) err.push(`полка ${i + 1}: две смазки подряд`);
     if (s.length && isHidden(s[s.length - 1])) err.push(`полка ${i + 1}: сверху деталь в ящике (верхняя должна быть открыта)`);
   });
   if (!level.shelves.some((s) => s.length < CAPACITY)) err.push('нет свободного места');
@@ -96,7 +108,36 @@ export function validateLevel(level: Level): string[] {
     if (o.count < 1) err.push('количество в заказе должно быть ≥ 1');
   }
   if (codes.size !== allOrder(level).length) err.push('позиции заказа повторяются');
-  for (const b of colorBalance(level)) {
+  // Смазка заменяет одну деталь своего уровня: баланс сходится, если её можно считать деталью какого-то цвета.
+  let best: string[] = [];
+  let bestErr: string[] | null = null;
+  for (const extra of greaseAssignments(level)) {
+    const e = balanceErrors(colorBalance(level, extra));
+    if (!bestErr || e.length < bestErr.length) {
+      bestErr = e;
+      best = extra;
+    }
+    if (!e.length) break;
+  }
+  err.push(...(bestErr ?? []));
+  // Замки: по одному числу на полку; колёс, которые можно собрать, должно хватить на каждый замок.
+  if (level.locks) {
+    if (level.locks.length > level.shelves.length) err.push(`замков ${level.locks.length}, а полок ${level.shelves.length}`);
+    if (level.locks.some((n) => !Number.isInteger(n) || n < 0)) err.push('замок — целое число колёс ≥ 0');
+    const wheels = colorBalance(level, best).reduce((a, b) => a + Math.floor((b.start[1] + Math.floor(b.start[0] / MERGE_COUNT)) / MERGE_COUNT), 0);
+    const most = Math.max(0, ...level.locks);
+    if (most > wheels) err.push(`замок на ${most} кол., а собрать можно ${wheels}`);
+    if (level.locks.every((n) => n > 0)) err.push('все полки на замке');
+  }
+  if (level.moves !== null) {
+    if (!level.stars) err.push('у уровня с лимитом нет порогов звёзд');
+  } else if (level.stars) err.push('у уровня без лимита не должно быть порогов звёзд');
+  return err;
+}
+
+function balanceErrors(balance: ColorBalance[]): string[] {
+  const err: string[] = [];
+  for (const b of balance) {
     const [n1, n2, n3] = b.start;
     const [o2, o3] = b.order;
     const tag = `цвет ${b.color}`;
@@ -110,18 +151,6 @@ export function validateLevel(level: Level): string[] {
       err.push(`${tag}: квадратов ${m2} (старт ${n2} + из кругов ${made2}), нужно ${o2} в заказ + ${MERGE_COUNT * o3} на звёзды`);
     }
   }
-  // Замки: по одному числу на полку; колёс, которые можно собрать, должно хватить на каждый замок.
-  if (level.locks) {
-    if (level.locks.length > level.shelves.length) err.push(`замков ${level.locks.length}, а полок ${level.shelves.length}`);
-    if (level.locks.some((n) => !Number.isInteger(n) || n < 0)) err.push('замок — целое число колёс ≥ 0');
-    const wheels = colorBalance(level).reduce((a, b) => a + Math.floor((b.start[1] + Math.floor(b.start[0] / MERGE_COUNT)) / MERGE_COUNT), 0);
-    const most = Math.max(0, ...level.locks);
-    if (most > wheels) err.push(`замок на ${most} кол., а собрать можно ${wheels}`);
-    if (level.locks.every((n) => n > 0)) err.push('все полки на замке');
-  }
-  if (level.moves !== null) {
-    if (!level.stars) err.push('у уровня с лимитом нет порогов звёзд');
-  } else if (level.stars) err.push('у уровня без лимита не должно быть порогов звёзд');
   return err;
 }
 

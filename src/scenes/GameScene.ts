@@ -43,7 +43,7 @@ import { pendingRules, rulesOfLevel } from '../rules';
 import { newColors } from '../teach';
 import { markTip, tipSeen } from '../tutorial';
 import { RULES_CLOSED } from './RulesScene';
-import { colorOf, isHidden, isObstacle, isRusty, rankOf } from '../core/pieces';
+import { colorOf, isGrease, isHidden, isObstacle, isRusty, rankOf } from '../core/pieces';
 import { hint, solvableFrom, solve, TOOL_STATES } from '../core/solver';
 import type { Action, Effects, Level, OrderItem, State } from '../core/types';
 import { allOrder } from '../core/level';
@@ -99,7 +99,7 @@ interface Plaque {
 }
 
 /** Порядок новинок на уровне: сначала главная по смыслу (механика, лимит ходов), потом остальные. */
-const INTRO_ORDER = ['queue', 'lock', 'box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
+const INTRO_ORDER = ['grease', 'queue', 'lock', 'box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
 /** Притушить ржавую деталь, которую нельзя взять (светлее, чем обычную закрытую). */
 const RUSTY_TINT = 0xd6c8ba;
 
@@ -960,6 +960,9 @@ export class GameScene extends Phaser.Scene {
     } else {
       sfx.invalid();
       this.shakeShelf(i, true);
+      // На смазку сверху — только такую же деталь, как под ней: короткое напоминание правила (этап 10.1).
+      const dst = this.state.shelves[i];
+      if (dst && isGrease(dst[dst.length - 1])) this.showToast(t('grease_stuck'));
       this.deselect(false);
     }
     this.tutorialStep();
@@ -1967,6 +1970,29 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
+   * Знакомство со смазкой (уровень 61): рука показывает ход с каплей — её перенос или деталь на неё — после которого
+   * уровень ещё выигрывается (лучше — ход подсказки); такого нет — обычная подсказка.
+   */
+  private greaseHint() {
+    if (this.ended || this.busy || this.overlay) return;
+    const rem = this.remaining();
+    const oily = (a: Action) => {
+      if (a.kind !== 'move') return false;
+      const src = this.state.shelves[a.from];
+      const dst = this.state.shelves[a.to];
+      if (!isGrease(src[src.length - 1]) && !(dst && isGrease(dst[dst.length - 1]))) return false;
+      const r = apply(this.state, a);
+      return !!r && solvableFrom(r.state, rem === null ? null : rem - 1);
+    };
+    const h = hint(this.state, rem);
+    const pick = h.kind === 'action' && oily(h.action) ? h.action : meaningfulMoves(this.state).find(oily);
+    if (!pick) return this.autoHint();
+    this.lastActive = this.time.now;
+    logEvent({ ev: 'auto_hint', level: this.logId, attempt: this.attempt, moves: this.state.moves });
+    this.showGuide(pick, 2);
+  }
+
+  /**
    * Новинки уровня (поле intro, src/teach.ts) — по очереди, начиная с главной по смыслу уровня (INTRO_ORDER:
    * механика, лимит ходов, перетаскивание, ещё полка, позиции бланка, новый цвет): у каждой своя подсветка, у главных —
    * плашка; следующая — после касания (плашка исчезает) или через секунду, если плашки нет.
@@ -2015,6 +2041,19 @@ export class GameScene extends Phaser.Scene {
         }),
       );
       if (spots.length) steps.box = { text: t('intro_box'), at: spots[0], before: () => pulse(boxes, 1.15), after: () => this.boxHint() };
+    }
+    if (intro.includes('grease')) {
+      // Капли смазки пульсируют, плашка у первой, потом рука показывает ход с ней.
+      const drops: Phaser.GameObjects.Image[] = [];
+      const spots: { x: number; y: number }[] = [];
+      this.state.shelves.forEach((sh, i) =>
+        [...sh].forEach((p, k) => {
+          if (!isGrease(p)) return;
+          drops.push(this.pieces[i][k]);
+          spots.push(this.slot(i, k));
+        }),
+      );
+      if (spots.length) steps.grease = { text: t('intro_grease'), at: spots[0], before: () => pulse(drops, 1.15), after: () => this.greaseHint() };
     }
     if (intro.includes('rust')) {
       const rusty: Phaser.GameObjects.Image[] = [];

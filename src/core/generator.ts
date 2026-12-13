@@ -6,7 +6,7 @@ import { analyzeLevel, type Metrics } from './difficulty';
 import { boxFair } from './box';
 import { apply, initialState, starThresholds } from './game';
 import { validateLevel } from './level';
-import { clean, code, colorOf, hide, isRusty, pieceName, rankOf } from './pieces';
+import { clean, code, colorOf, grease, hide, isGrease, isRusty, pieceName, rankOf } from './pieces';
 import { countShortest, solve } from './solver';
 import { CAPACITY, COLORS, MERGE_COUNT, type Level, type OrderItem } from './types';
 
@@ -50,6 +50,13 @@ export interface GenParams {
    * Кандидат берётся, только если очередь мешает — с одним бланком решение короче или кратчайших решений больше.
    */
   forms?: Range;
+  /**
+   * Смазка (этап 10.1): сколько деталей заменить каплей масла того же уровня (джокер). Кандидат берётся, только если
+   * кратчайшее решение сливает смазку.
+   */
+  grease?: Range;
+  /** Капля сверху полки (уровень знакомства: рука сразу показывает ход со смазкой). */
+  greaseTop?: boolean;
   /** Режим дизайнера: готовый набор деталей и заказ (тогда colors/positions/wheels не используются). */
   pieces?: string[];
   order?: OrderItem[];
@@ -72,7 +79,7 @@ export interface Candidate {
   metrics: Metrics;
 }
 
-export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box' | 'lock' | 'queue';
+export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box' | 'lock' | 'queue' | 'grease';
 
 /** Перебор решателя в генераторе — чтобы подсказка на телефоне потом тоже справлялась. */
 export const GEN_MAX_STATES = 600_000;
@@ -178,8 +185,31 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     set = makePieces(r, colors, positions, Math.min(pick(r, p.wheels), positions), room);
   }
   if (!set) return 'pieces';
+  // Смазка: заменяет деталь своего уровня (гайку, реже шестерёнку) — разных цветов, баланс сходится с джокером.
+  const greaseN = p.grease ? pick(r, p.grease) : 0;
+  if (greaseN > 0) {
+    const pieces = set.pieces.slice();
+    const used = new Set<string>();
+    for (let k = 0; k < greaseN; k++) {
+      const pool = pieces.map((q, i) => (!isGrease(q) && rankOf(q) <= 2 && !used.has(colorOf(q)) ? i : -1)).filter((i) => i >= 0);
+      const gears = pool.filter((i) => rankOf(pieces[i]) === 2);
+      const from = gears.length && r() < 0.3 ? gears : pool.filter((i) => rankOf(pieces[i]) === 1);
+      if (!from.length) return 'grease';
+      const i = from[Math.floor(r() * from.length)];
+      used.add(colorOf(pieces[i]));
+      pieces[i] = grease(rankOf(pieces[i]));
+    }
+    set = { ...set, pieces };
+  }
   const layout = deal(r, set.pieces, shelves, empty);
   if (!layout) return 'pieces';
+  if (greaseN > 0 && p.greaseTop) {
+    // Первая капля — наверх своей полки.
+    const i = layout.findIndex((s) => s.some(isGrease));
+    const sh = layout[i];
+    const k = sh.findIndex(isGrease);
+    [sh[k], sh[sh.length - 1]] = [sh[sh.length - 1], sh[k]];
+  }
   // Ржавчина: детали на дне полок (прикипели к доске — к ним надо собрать ещё три такие же), гайки и шестерёнки.
   const rustN = p.rust ? pick(r, p.rust) : 0;
   if (rustN > 0) {
@@ -268,6 +298,17 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   if (!metrics) return 'unsolvable';
   if (metrics.safeMoves < p.safe) return 'safe';
   if (metrics.firstMoves < p.first) return 'first';
+  if (greaseN > 0) {
+    // Смазка должна работать: кратчайшее решение сливает каплю масла.
+    let s = initialState(lv);
+    let used = false;
+    for (const a of plain.path) {
+      const res = apply(s, a)!;
+      if (res.fx.merge?.grease) used = true;
+      s = res.state;
+    }
+    if (!used) return 'grease';
+  }
   if (boxN > 0) {
     // Ящик должен открываться по ходу решения, а само решение — не требовать угадывания.
     let s = initialState(lv);

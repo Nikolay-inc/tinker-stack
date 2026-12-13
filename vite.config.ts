@@ -26,5 +26,8 @@ export default defineConfig(({ command, isPreview }) => ({
     include: ['tests/**/*.test.ts'],
     // Тесты по всем уровням (решатель, безопасное начало, облегчение) с ростом числа уровней идут дольше 5 с.
     testTimeout: 60_000,
+    // Между тестами — пауза в цикле событий: иначе длинные синхронные тесты одного файла
+    // не дают воркеру ответить vitest (Timeout calling "onTaskUpdate").
+    setupFiles: ['tests/setup.ts'],
   },
 }));

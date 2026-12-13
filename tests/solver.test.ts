@@ -65,8 +65,9 @@ describe('подсказка', () => {
     expect(solvableFrom(initialState(LEVELS[4]), LEVELS[4].moves)).toBe(true);
   });
 
-  it('по подсказкам проходится каждый уровень в лимит', () => {
-    for (const level of LEVELS) {
+  // По тесту на уровень: один длинный синхронный тест не даёт воркеру vitest ответить (таймаут RPC).
+  it.each(LEVELS.map((l) => [l.id, l] as const))('по подсказкам проходится уровень %i в лимит', (_id, level) => {
+    {
       let s = initialState(level);
       for (let guard = 0; guard < 60 && !isWon(s); guard++) {
         const h = hint(s, level.moves === null ? null : level.moves - s.moves);
@@ -77,6 +78,5 @@ describe('подсказка', () => {
       expect(isWon(s), `уровень ${level.id}`).toBe(true);
       if (level.moves !== null) expect(s.moves).toBeLessThanOrEqual(level.moves);
     }
-    // Каждый шаг — полный перебор решателя; уровней всё больше (50 — около 40 с без нагрузки).
-  }, 240_000);
+  }, 60_000);
 });

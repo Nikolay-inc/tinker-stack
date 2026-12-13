@@ -12,9 +12,9 @@ import { analyzeLevel, fmtPaths } from '../core/difficulty';
 import { easeSteps } from '../core/ease';
 import { initialState, starThresholds } from '../core/game';
 import { colorBalance, formatLevelJson, parseLevel, validateLevel, type LevelJson } from '../core/level';
-import { code, pieceName } from '../core/pieces';
+import { parsePiece, pieceName } from '../core/pieces';
 import { solve } from '../core/solver';
-import { COLORS, CAPACITY, type Action, type Level, type Rank, type Tutorial } from '../core/types';
+import { COLORS, CAPACITY, type Action, type Level, type Tutorial } from '../core/types';
 import { CURVE, slotOf } from '../levels/curve';
 import { LEVELS } from '../levels/index';
 import { misfit } from '../levels/pickRules';
@@ -124,7 +124,7 @@ export function startEditor(game: Phaser.Game) {
   };
   const icons = new Map<string, string>();
   const icon = (p: string) => {
-    if (!icons.has(p)) icons.set(p, game.textures.getBase64(pieceKey(code(p[0] as (typeof COLORS)[number], Number(p[1]) as Rank))));
+    if (!icons.has(p)) icons.set(p, game.textures.getBase64(pieceKey(parsePiece(p))));
     return icons.get(p)!;
   };
   const el = <T extends HTMLElement = HTMLElement>(tag: string, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): T => {
@@ -304,6 +304,12 @@ export function startEditor(game: Phaser.Game) {
         b.append(el('img', { src: icon(p), alt: p }));
         pal.append(b);
       }
+    // Смазка (этап 10.1): джокер-гайка и джокер-шестерёнка.
+    for (const p of ['o1', 'o2']) {
+      const b = el('button', { className: `tool${tool === p ? ' on' : ''}`, title: `смазка (${RANK_RU[Number(p[1])]})`, onclick: () => ((tool = p), render()) });
+      b.append(el('img', { src: icon(p), alt: p }));
+      pal.append(b);
+    }
     pal.append(el('button', { className: `tool${tool === ERASE ? ' on' : ''}`, textContent: '🧽', title: 'Ластик', onclick: () => ((tool = ERASE), render()) }));
     root.append(pal);
 

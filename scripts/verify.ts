@@ -8,26 +8,27 @@
 import { LEVELS, WORLDS } from '../src/levels/index';
 import { initialState, magnetTargets, starThresholds, apply, magnetCount } from '../src/core/game';
 import { allOrder, validateLevel } from '../src/core/level';
-import { colorOf, isHidden, isRusty, rankOf } from '../src/core/pieces';
+import { colorOf, colorsOf, isGrease, isHidden, isRusty, rankOf } from '../src/core/pieces';
 import { boxFair, hasBoxes } from '../src/core/box';
 import { solve } from '../src/core/solver';
 import { analyzeLevel, fmtPaths } from '../src/core/difficulty';
 import { checkEase } from '../src/core/ease';
 import { DECLARED, noveltyOf, TEACHING } from '../src/teach';
 import type { Level } from '../src/core/types';
-import { boxRange, formsRange, lockRange, mixMisfit } from '../src/levels/pickRules';
+import { boxRange, formsRange, greaseRange, lockRange, mixMisfit } from '../src/levels/pickRules';
 import { computedIntro, CURVE, DECLARED_INTRO, MAX_STEP, MIN_FIRST_MOVES, TARGET_TOLERANCE, type Mechanic, type Role, type Slot } from '../src/levels/curve';
 
 const onlyWorld = process.argv.includes('--world') ? process.argv[process.argv.indexOf('--world') + 1] : null;
 
 /** Механики, которые уже есть в игре. Остальные из плана появятся на этапах 5–10. */
-const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue'];
+const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue', 'grease'];
 const mechanicsOf = (level: Level): Mechanic[] => [
   ...(level.magnet ? (['magnet'] as const) : []),
   ...(level.shelves.flat().some(isRusty) ? (['rust'] as const) : []),
   ...(level.shelves.flat().some(isHidden) ? (['box'] as const) : []),
   ...(level.locks?.some((n) => n > 0) ? (['lock'] as const) : []),
   ...(level.queue?.length ? (['queue'] as const) : []),
+  ...(level.shelves.flat().some(isGrease) ? (['grease'] as const) : []),
 ];
 
 const ROLE_RU: Record<Role, string> = { tutorial: 'обучение', easy: 'лёгкий', medium: 'средний', breather: 'передышка', harder: 'сложнее', challenge: 'испытание' };
@@ -77,7 +78,7 @@ for (const level of LEVELS) {
   }
   const ms = Math.round(performance.now() - t0);
 
-  const colors = new Set(level.shelves.flat().map(colorOf)).size;
+  const colors = colorsOf(level.shelves.flat()).size;
   const pieces = level.shelves.flat().length;
   const slots = level.shelves.length * 4;
   const reserve = level.moves !== null && m ? level.moves - m.minMoves : null;
@@ -130,6 +131,10 @@ for (const level of LEVELS) {
     const fr = formsRange(slot);
     const forms = 1 + (level.queue?.length ?? 0);
     if (slot.needs.includes('queue') && !inRange(forms, fr)) err.push(`бланков ${forms}, по плану ${range(fr)}`);
+    const gr = greaseRange(slot);
+    const greases = level.shelves.flat().filter(isGrease).length;
+    if (slot.needs.includes('grease') && !inRange(greases, gr)) err.push(`смазок ${greases}, по плану ${range(gr)}`);
+    if (slot.intro.includes('grease') && !level.shelves.some((sh) => sh.length && isGrease(sh[sh.length - 1]))) err.push('на уровне знакомства капля должна лежать сверху полки');
     const lr = lockRange(slot);
     const lockMax = Math.max(0, ...(level.locks ?? []));
     if (slot.needs.includes('lock') && !inRange(lockMax, lr)) err.push(`замок на ${lockMax} кол., по плану ${range(lr)}`);

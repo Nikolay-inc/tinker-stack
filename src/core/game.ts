@@ -2,7 +2,7 @@
 // Ящик (этап 8.1): скрытые детали лежат под открытыми; верхняя открывается, как только оказывается сверху полки
 // (openTop после каждого действия, которое что-то с полки забрало).
 
-import { clean, isHidden, isObstacle, isRusty, nextRank, rankOf, reveal } from './pieces';
+import { clean, fits, isGrease, isHidden, isObstacle, isRusty, nextRank, rankOf, reveal } from './pieces';
 import { CAPACITY, MAGNET_PULL, MAX_RANK, MERGE_COUNT, type Action, type Effects, type Level, type State } from './types';
 
 export interface StartOptions {
@@ -124,8 +124,8 @@ export function unstashCount(s: State, slot: number, to: number): number {
   if (!g || dst === undefined || isLocked(s, to)) return 0;
   const space = CAPACITY - dst.length;
   if (space <= 0) return 0;
-  if (dst && clean(dst[dst.length - 1]) !== g[0]) return 0;
-  return Math.min(g.length, space);
+  if (dst && !fits(dst, g[0])) return 0;
+  return Math.min(isGrease(g[0]) ? 1 : g.length, space);
 }
 
 /** Все действия с запасной полкой из положения (для решателя и «ходов нет»). */
@@ -167,9 +167,9 @@ export function moveCount(s: State, from: number, to: number): number {
   if (!g) return 0;
   const space = CAPACITY - dst.length;
   if (space <= 0) return 0;
-  // Положить можно на такую же деталь (ржавая снизу не мешает).
-  if (dst && clean(dst[dst.length - 1]) !== g.piece) return 0;
-  return Math.min(g.count, space);
+  // Положить можно на такую же деталь (ржавая снизу не мешает); смазку — на деталь её уровня и наоборот (этап 10.1).
+  if (dst && !fits(dst, g.piece)) return 0;
+  return Math.min(isGrease(g.piece) ? 1 : g.count, space);
 }
 
 /** Можно ли взять верхнюю группу с полки (есть ли куда её положить). */
@@ -206,6 +206,8 @@ export function magnetCount(s: State, shelf: number): number {
   const dst = s.shelves[shelf];
   if (!dst) return 0;
   const piece = clean(dst[dst.length - 1]);
+  // Смазку магнит не тянет и к смазке ничего не притягивает.
+  if (isGrease(piece)) return 0;
   let quota = Math.min(MAGNET_PULL, CAPACITY - dst.length);
   let pulled = 0;
   for (let i = 0; i < s.shelves.length && quota > 0; i++) {
@@ -223,23 +225,46 @@ export function magnetTargets(s: State): number[] {
   return s.shelves.map((_, i) => i).filter((i) => magnetCount(s, i) > 0);
 }
 
+/**
+ * Что получится слиянием верхних четырёх деталей полки: деталь, из которой собрано, и результат; null — не сливаются.
+ * Ржавая деталь сливается наравне с чистыми; одна смазка того же уровня заменяет любую деталь (этап 10.1).
+ */
+export function mergeOf(sh: string): { piece: string; result: string; grease: boolean } | null {
+  if (sh.length < MERGE_COUNT) return null;
+  let piece = '';
+  let greased = 0;
+  for (let i = sh.length - MERGE_COUNT; i < sh.length; i++) {
+    const c = clean(sh[i]);
+    if (isHidden(c)) return null;
+    if (isGrease(c)) {
+      greased++;
+      continue;
+    }
+    if (piece && c !== piece) return null;
+    piece = c;
+  }
+  if (!piece || greased > 1) return null;
+  if (greased) {
+    const g = sh.slice(-MERGE_COUNT).split('').find((c) => isGrease(c))!;
+    if (rankOf(g) !== rankOf(piece)) return null;
+  }
+  const result = nextRank(piece);
+  return result ? { piece, result, grease: greased > 0 } : null; // колёса не сливаются
+}
+
 /** Слияние и доставка в заказ после того, как на полку что-то положили. */
 function settle(shelves: string[], need: number[], orderPieces: string[], shelf: number, fx: Effects, locks: number[]): number[] {
   const sh = shelves[shelf];
-  if (sh.length < MERGE_COUNT) return locks;
-  const top = sh.slice(-MERGE_COUNT);
-  const piece = clean(top[0]);
-  // Ржавая деталь сливается наравне с чистыми.
-  if (!top.split('').every((c) => clean(c) === piece)) return locks;
-  const result = nextRank(piece);
-  if (!result) return locks; // колёса не сливаются
+  const m = mergeOf(sh);
+  if (!m) return locks;
+  const { piece, result } = m;
   const rest = sh.slice(0, -MERGE_COUNT);
   // Слияние сбивает ржавчину со всех деталей этой полки (при вместимости 4 сливается вся полка — на будущее,
   // если появятся полки длиннее).
   const rusty = [...rest].map((c, i) => (isRusty(c) ? i : -1)).filter((i) => i >= 0);
   if (rusty.length) fx.rustOff = { shelf, indices: rusty };
   shelves[shelf] = clean(rest) + result;
-  fx.merge = { shelf, piece, result };
+  fx.merge = { shelf, piece, result, ...(m.grease ? { grease: true } : {}) };
   // Собрано колесо: каждый замок стал на одно колесо ближе к открытию (этап 8.2).
   if (rankOf(result) === MAX_RANK && locks.some((n) => n > 0)) {
     const down = locks.map((n, i) => (n > 0 ? i : -1)).filter((i) => i >= 0);

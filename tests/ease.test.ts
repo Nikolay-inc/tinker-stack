@@ -33,9 +33,9 @@ describe('облегчение при серии поражений (ease)', () 
     expect([0, 1, 2, 3, 4, 7].map(easeStepFor)).toEqual([null, null, 0, 0, 1, 1]);
   });
 
-  it('у всех уровней облегчение посчитано и верно (как в verify)', () => {
-    for (const l of LEVELS) expect(checkEase(l, minMovesOf({ ...l, ease: undefined })!), `${l.id}`).toEqual([]);
-  }, 240_000);
+  it.each(LEVELS.map((l) => [l.id, l] as const))('у уровня %i облегчение посчитано и верно (как в verify)', (_id, l) => {
+    expect(checkEase(l, minMovesOf({ ...l, ease: undefined })!)).toEqual([]);
+  }, 60_000);
 
   it('обучающий уровень: раскладка прежняя, без лимита +полка, с лимитом +ходы', () => {
     const one = LEVELS[0];
@@ -63,7 +63,8 @@ describe('подбор под план (pickRules)', () => {
     expect(missingMechanics(slotOf(31)!)).toEqual([]);
     expect(missingMechanics(slotOf(41)!)).toEqual([]);
     expect(missingMechanics(slotOf(51)!)).toEqual([]);
-    expect(missingMechanics(slotOf(61)!)).toEqual(['grease']);
+    expect(missingMechanics(slotOf(61)!)).toEqual([]);
+    expect(missingMechanics(slotOf(71)!)).toEqual(['paint']);
     expect(missingMechanics(slotOf(15)!)).toEqual([]);
   });
 
