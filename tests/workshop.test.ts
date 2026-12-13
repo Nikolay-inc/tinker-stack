@@ -167,7 +167,7 @@ describe('мастерская: траты считаются из состоя�
     w = restoreN(w, 'garage', 0);
     const r = placeDecor(w, 'garage', 0, 0, { coins: 99, bolts: 0 }, ALL);
     if (typeof r === 'string') throw new Error(r);
-    expect(reputation(r.workshop)).toEqual({ level: 1, into: 0, step: 5, bolts: 6 });
+    expect(reputation(r.workshop)).toMatchObject({ points: 5, level: 1, into: 0, step: 5, bolts: 6, tier: 0 });
     const e = { ...defaultEconomy(), coinsEarned: 99, workshop: r.workshop };
     expect(balance(e, 'bolts', { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 })).toBe(30 + 6 - workshopBolts(r.workshop));
   });

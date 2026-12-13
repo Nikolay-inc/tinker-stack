@@ -1,5 +1,7 @@
 // Экран уровня: полки, заказ, ходы, анимации, подсказка, магнит, экраны «Готово!» и «Почти!».
 
+import { orderEvent, orderWin } from '../orders';
+import type { Order } from '../core/orders';
 import { shiftPick, shiftWin, type ShiftPick, type ShiftReward } from '../shift';
 import { milestoneLabel } from '../ui/shiftPanel';
 import Phaser from 'phaser';
@@ -198,6 +200,9 @@ export class GameScene extends Phaser.Scene {
   /** Заказ дня (этап 9.3): уровень-перестановка вместо LEVELS[levelIndex]; null — обычный уровень. */
   private daily: ShiftPick | null = null;
   private shiftReward: ShiftReward | null = null;
+  /** Подсказка в этой попытке (заказ «без подсказок») и заказы клиентов, выполненные победой. */
+  private hintUsed = false;
+  private ordersDone: Order[] = [];
   /** Номер уровня в логе: у заказа дня — 0 (статистика уровней его не считает). */
   private get logId() {
     return this.daily ? 0 : this.level.id;
@@ -226,6 +231,8 @@ export class GameScene extends Phaser.Scene {
 
   create() {
     this.level = this.daily ? this.daily.level : LEVELS[this.levelIndex];
+    this.hintUsed = false;
+    this.ordersDone = [];
     // У заказа дня нет серии поражений и облегчения (раскладка своя).
     const streak = this.daily ? 0 : lossStreak(this.level.id);
     // Незаметное облегчение при серии поражений: шаги заранее посчитаны (npm run ease, поле ease в JSON);
@@ -1152,7 +1159,10 @@ export class GameScene extends Phaser.Scene {
     this.hintBtn.pulse(false);
     this.undoBtn.pulse(false);
     this.undoBtn.setBadge(null);
+    // Заказы клиентов (этап 9.4): собранные шестерёнки и колёса, магнит.
+    if (r.fx.merge) orderEvent({ type: 'merge', rank: rankOf(r.fx.merge.result) });
     if (a.kind === 'magnet') {
+      orderEvent({ type: 'magnet' });
       sfx.magnet();
       logEvent({ ev: 'magnet_used', level: this.logId, attempt: this.attempt, moves: this.state.moves });
       this.magnetBtn && this.tweens.add({ targets: this.magnetBtn, angle: { from: -18, to: 0 }, duration: 420, ease: 'Elastic.easeOut' });
@@ -1753,6 +1763,7 @@ export class GameScene extends Phaser.Scene {
   private payHint() {
     const from = hintsFree(this.level.id) ? 'tutorial' : (spendHint() ?? 'free');
     this.hintPaidAt = this.state;
+    this.hintUsed = true;
     logEvent({ ev: 'hint_used', level: this.logId, attempt: this.attempt, moves: this.state.moves, hint: from });
     this.refreshHud();
   }
@@ -2463,6 +2474,9 @@ export class GameScene extends Phaser.Scene {
       ? { coins: this.shiftReward?.coins ?? 0, bolts: this.shiftReward?.bolts ?? 0, kind: this.shiftReward ? 'first' : 'replay' }
       : recordWin(this.level.id, stars, LEVELS.length);
     this.reward = reward;
+    // Заказы клиентов: победа (с механиками уровня) и заказ дня.
+    this.ordersDone = orderWin(this.level, stars, reward.kind === 'better', this.hintUsed);
+    if (this.shiftReward) this.ordersDone.push(...orderEvent({ type: 'shift' }));
     // Испытание (10, 20, 30 мира) — один раз шаг дороги в мастерской и бесплатный тюнинг на выбор.
     this.challengeGift = !this.daily && isChallenge(this.level.id) ? grantChallenge(String(this.level.id)) : null;
     logEvent({
@@ -2594,6 +2608,7 @@ export class GameScene extends Phaser.Scene {
       m.text(t('shift_win_count', { n: sr.count }), TYPE.body, '#ffd36b', 2, true);
       for (const ms of sr.milestones) m.add(richText(this, 0, 0, t('shift_win_milestone', { n: ms, reward: milestoneLabel(ms) }), TYPE.caption + 4, C.text, true, m.inner, 2), TYPE.caption * 2 + 12);
     } else if (this.daily) m.text(t('shift_win_again'), TYPE.caption, C.textDim, 2);
+    if (this.ordersDone.length) m.text(t('orders_win_done', { n: this.ordersDone.length }), TYPE.caption + 2, '#9dff5c', 2, true);
     // Уровень знакомства со звёздами: один раз — за что они даются.
     if (this.level.intro.includes('stars') && !tipSeen('stars')) {
       markTip('stars');

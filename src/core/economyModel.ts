@@ -4,10 +4,11 @@
 // репутацию. Расходы — мастерская (постройки за болты, дороги и украшения за монеты), прокачка, скины.
 // Уровни экономика не блокирует никогда: проход уровня ни от чего не зависит, покупки только ускоряют и украшают.
 
+import { DAILY_POINTS, DAILY_REWARDS as DAILY_ORDER_REWARDS, WEEKLY_COINS, WEEKLY_POINTS } from './orders';
 import { MILESTONE_REWARD, SHIFT_COINS, type Milestone } from './shift';
 import { DAILY } from './calendar';
 import { BOLTS_PER_STAR, COINS_PER_STAR, FIRST_WIN_COINS, REPLAY_COINS } from './economy';
-import { buildingBoltsAt, CHALLENGE_ROAD_COINS, DECOR_SLOTS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
+import { buildingBoltsAt, CHALLENGE_ROAD_COINS, DECOR_SLOTS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, REP_TIERS, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
 
 const round5 = (x: number) => Math.round(x / 5) * 5;
 
@@ -203,12 +204,36 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
         if (firstBuyAt === null) firstBuyAt = minute;
         buyTimes.push(minute);
         // Репутация: каждые REPUTATION_STEP ступеней построек и украшений — болты.
-        const steps = [...bought].filter((g) => g.kind === 'building' || g.kind === 'decor').length;
-        for (; repGiven < Math.floor(steps / pr.repStep); repGiven++) boltsBonus += pr.repBolts;
+        giveRep();
       }
     }
   };
 
+  // Заказы клиентов (этап 9.4): после обучения игрок выполняет лёгкий и средний заказ дня (по очку репутации;
+  // трудный не считаем) и большой заказ недели (монеты, 3 очка); ступени репутации — болты.
+  let orderPoints = 0;
+  let tierGiven = 0;
+  let orderDay = 0;
+  function giveRep() {
+    const steps = [...bought].filter((g) => g.kind === 'building' || g.kind === 'decor').length + orderPoints;
+    const level = Math.floor(steps / pr.repStep);
+    for (; repGiven < level; repGiven++) boltsBonus += pr.repBolts;
+    for (; tierGiven + 1 < REP_TIERS.length && level >= REP_TIERS[tierGiven + 1].level; tierGiven++) boltsBonus += REP_TIERS[tierGiven + 1].bolts;
+  }
+  const claimOrders = () => {
+    if (done < 10) return;
+    for (const r of DAILY_ORDER_REWARDS.slice(0, 2)) {
+      if ('coins' in r) earnCoins(r.coins);
+      else boltsBonus += r.bolts;
+    }
+    orderPoints += 2 * DAILY_POINTS;
+    if (orderDay % 7 === 6) {
+      earnCoins(WEEKLY_COINS);
+      orderPoints += WEEKLY_POINTS;
+    }
+    orderDay++;
+    giveRep();
+  };
   const earnCoins = (c: number) => {
     coins += c;
     coinsTotal += c;
@@ -268,6 +293,8 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
 
   while (done < n) {
     claimCalendar();
+    // Заказы вчерашнего дня забираются при следующем заходе в мастерскую.
+    claimOrders();
     let left = NEW_LEVEL_MINUTES;
     while (left > 0 && done < n) {
       const t = levelMinutes(levels[done], p);
@@ -316,6 +343,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
     for (let k = 1; k <= TAIL_MAX_DAYS && Object.values(milestones).some((v) => v === null); k++) {
       claimCalendar();
       claimShift();
+      claimOrders();
       shop();
       playExtra();
       mark(k);

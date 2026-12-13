@@ -1,14 +1,15 @@
 // Окна мастерской (по образцу src/ui/villagePanels.ts Glowtrail): постройка — описание, ступени, «было → станет»,
 // цена и покупка; репутация. Покупки — через src/workshopStore.ts, анимацию на карте играет сцена (host).
 
+import { repNow } from '../orders';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { buildingDef, buildingStep, carDone, carNextNeed, carReady, carStage, decorOwned, decorPlaced, nextStep, nextToRestore, reputation, restoredCount, roadNextPrice, roadStep } from '../core/workshop';
-import { CAR_OF, CAR_STAGES, decorType, decorVariantPrice, decorVariants, REPUTATION_BOLTS, REPUTATION_STEP, type DistrictId } from '../core/workshopData';
+import { buildingDef, buildingStep, carDone, carNextNeed, carReady, carStage, decorOwned, decorPlaced, nextStep, nextToRestore, restoredCount, roadNextPrice, roadStep } from '../core/workshop';
+import { CAR_OF, CAR_STAGES, decorType, decorVariantPrice, decorVariants, REP_TIERS, REPUTATION_BOLTS, REPUTATION_STEP, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { buildCar, buyBuilding, buyRoadStep, claimTuning, removeDecor, setDecor, tuningGift, workshopNow } from '../workshopStore';
 import { richText } from './currency';
-import { Button, HAND_TIP } from './draw';
+import { Button, drawIcon, HAND_TIP } from './draw';
 import { Modal } from './Modal';
 import { showNotEnough } from './notEnough';
 import { C } from './theme';
@@ -147,15 +148,32 @@ export function showBuilding(host: WorkshopHost, id: string) {
   return m;
 }
 
-/** Окно «Репутация мастерской»: за что растёт и сколько болтов уже дала. */
+/** Окно «Репутация мастерской»: за что растёт (постройки, украшения, заказы), болты за уровни и ступени с наградами. */
 export function showReputation(host: WorkshopHost) {
   sfx.tap();
-  const rep = reputation(workshopNow().w);
-  const m = track(host, new Modal(host, { w: 880 }));
+  const rep = repNow();
+  const m = track(host, new Modal(host, { w: 900 }));
   const title = uiText(host, 0, 0, t('ws_rep_title'), { w: m.titleW, lines: 1, size: TYPE.title });
   m.add(title, title.height);
-  const body = richText(host, 0, 0, t('ws_rep_text', { step: REPUTATION_STEP, bolts: REPUTATION_BOLTS, got: rep.bolts }), TYPE.body, C.textDim, false, m.inner, 4);
+  m.text(t('orders_rep', { n: rep.level, tier: tk(`rep_tier_${rep.tier}`) }), TYPE.body, '#ffd36b', 2, true);
+  const body = richText(host, 0, 0, t('ws_rep_text', { step: REPUTATION_STEP, bolts: REPUTATION_BOLTS, got: rep.bolts }), TYPE.caption, C.textDim, false, m.inner, 7);
   m.add(body, body.height);
+  // Ступени: уровень, название, награда; достигнутые — с галочкой.
+  REP_TIERS.forEach((tier, i) => {
+    if (i === 0) return;
+    const got = rep.tier >= i;
+    const row = host.add.container(0, 0);
+    const g = host.add.graphics();
+    g.fillStyle(got ? 0x2a3a1a : 0x000000, got ? 0.8 : 0.28);
+    g.fillRoundedRect(-m.inner / 2, -44, m.inner, 88, 20);
+    const ck = host.add.graphics().setPosition(-m.inner / 2 + 44, 0);
+    if (got) drawIcon(ck, 'check', 40, C.good);
+    else drawIcon(ck, 'lock', 36, 0x8a6a40);
+    const name = uiText(host, -m.inner / 2 + 84, 0, t('rep_tier_row', { n: tier.level, tier: tk(`rep_tier_${i}`) }), { w: m.inner - 300, lines: 2, size: TYPE.caption, color: got ? '#ffe8b0' : C.textDim, originX: 0, align: 'left' });
+    const coins = richText(host, m.inner / 2 - 100, 0, `+${tier.bolts} {bolt}`, TYPE.caption + 2, '#ffd45a', true, 180);
+    row.add([g, ck, name, coins]);
+    m.add(row, 96);
+  });
   m.buttons([new Button(host, 0, 0, { w: 300, h: 120, label: t('ok'), onClick: () => m.close() })]);
   m.open();
   return m;

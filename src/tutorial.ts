@@ -9,7 +9,7 @@ import { SaveService } from './save/SaveService';
  * с экраном меты при первом входе (рука по 2–3 шагам, src/ui/tour.ts); ws_first — первое (бесплатное)
  * восстановление в мастерской: рука ведёт к верстаку и к кнопке «Восстановить»; ws_tour — после него: цель района и болты.
  */
-export type TipId = 'tabs' | 'currency' | 'stars' | 'tour_profile' | 'tour_shop' | 'ws_first' | 'ws_tour' | 'ws_decor' | 'ws_car' | 'ws_tools' | 'boost_magnet' | 'boost_key' | 'boost_shelf' | 'hints_limit' | 'world_scrapyard' | 'ws_scrapyard' | 'shift';
+export type TipId = 'tabs' | 'currency' | 'stars' | 'tour_profile' | 'tour_shop' | 'ws_first' | 'ws_tour' | 'ws_decor' | 'ws_car' | 'ws_tools' | 'boost_magnet' | 'boost_key' | 'boost_shelf' | 'hints_limit' | 'world_scrapyard' | 'ws_scrapyard' | 'shift' | 'orders';
 
 /** Последний уровень обучения. */
 export const TUTORIAL_LAST = 10;

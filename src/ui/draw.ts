@@ -164,7 +164,8 @@ export type IconName =
   | 'shield'
   | 'note'
   | 'gift'
-  | 'clipboard';
+  | 'clipboard'
+  | 'tag';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -355,6 +356,30 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
         ],
         true,
       );
+      break;
+    case 'tag':
+      // Бирка заказа: скошенный ярлык с дыркой и шнурком, строки.
+      g.fillPoints(
+        [
+          { x: -s * 0.34, y: -s * 0.1 },
+          { x: -s * 0.12, y: -s * 0.32 },
+          { x: s * 0.36, y: -s * 0.32 },
+          { x: s * 0.36, y: s * 0.32 },
+          { x: -s * 0.12, y: s * 0.32 },
+          { x: -s * 0.34, y: s * 0.1 },
+        ],
+        true,
+      );
+      g.fillStyle(0x000000, 0.45);
+      g.fillCircle(-s * 0.17, 0, s * 0.06);
+      g.fillRect(s * 0.0, -s * 0.13, s * 0.26, s * 0.05);
+      g.fillRect(s * 0.0, -s * 0.02, s * 0.26, s * 0.05);
+      g.fillRect(s * 0.0, s * 0.09, s * 0.18, s * 0.05);
+      g.lineStyle(lw * 0.6, color, 1);
+      g.beginPath();
+      g.moveTo(-s * 0.17, 0);
+      g.lineTo(-s * 0.42, -s * 0.3);
+      g.strokePath();
       break;
     case 'clipboard':
       // Планшет с заказом: доска, зажим, строки.

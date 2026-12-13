@@ -19,6 +19,7 @@
 // считается из её состояния, а репутация добавляет болты.
 
 import { defaultDaily, type DailyState } from './calendar';
+import { defaultOrders, mergeOrders, normalizeOrders, type OrdersState } from './orders';
 import { defaultShift, mergeShift, normalizeShift, type ShiftState } from './shift';
 import { defaultWorkshop, mergeWorkshop, normalizeWorkshop, reputationBolts, workshopBolts, workshopCoins, type Workshop } from './workshop';
 import { UPGRADE_PRICES, UPGRADE_VALUES, UPGRADES, type UpgradeId } from './workshopData';
@@ -47,6 +48,8 @@ export interface Economy {
   skins: number[];
   /** «Смена из 14 заказов» (v9, src/core/shift.ts): закрытые дни, награды смен, заказ дня. */
   shift: ShiftState;
+  /** Заказы клиентов (v10, src/core/orders.ts): заказы дня и недели, очки репутации за заказы. */
+  orders: OrdersState;
 }
 
 /** Подсказки: запас у нового игрока, бесплатных в день, цена одной в монетах. */
@@ -66,7 +69,7 @@ export const REPLAY_COINS: readonly number[] = [6, 3, 1, 0];
 export const BOLTS_PER_STAR = 2;
 
 export function defaultEconomy(): Economy {
-  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades(), hints: { bank: START_HINTS, freeDay: '', freeUsed: 0 }, daily: defaultDaily(), skins: [], shift: defaultShift() };
+  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades(), hints: { bank: START_HINTS, freeDay: '', freeUsed: 0 }, daily: defaultDaily(), skins: [], shift: defaultShift(), orders: defaultOrders() };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -110,6 +113,7 @@ export function normalizeEconomy(raw: unknown): Economy {
   if (isObj(raw.daily) && typeof raw.daily.lastDay === 'string' && /^(\d{4}-\d{2}-\d{2})?$/.test(raw.daily.lastDay))
     e.daily = { lastDay: raw.daily.lastDay, streak: Math.min(7, num(raw.daily.streak)) };
   e.shift = normalizeShift(raw.shift);
+  e.orders = normalizeOrders(raw.orders);
   if (Array.isArray(raw.skins)) e.skins = [...new Set(raw.skins.filter((x): x is number => Number.isInteger(x) && x >= 0))];
   return e;
 }
@@ -140,6 +144,7 @@ export function mergeEconomy(local: Economy, cloud: Economy | null): Economy {
     daily: { ...(local.daily.lastDay >= cloud.daily.lastDay ? local.daily : cloud.daily) },
     skins: [...new Set([...local.skins, ...cloud.skins])],
     shift: mergeShift(local.shift, cloud.shift),
+    orders: mergeOrders(local.orders, cloud.orders),
   };
 }
 
@@ -153,8 +158,9 @@ function mergeHints(a: Economy['hints'], b: Economy['hints']): Economy['hints'] 
 /** Сколько валюты сейчас на руках. Для болтов нужны лучшие звёзды уровней (progress.stars). */
 export function balance(e: Economy, c: Currency, stars: Record<string | number, number> = {}): number {
   // Не меньше нуля — на случай несогласованных данных после слияния устройств.
+  // Репутация (болты за уровни и ступени) считается из мастерской и очков заказов — не хранится.
   if (c === 'coins') return Math.max(0, e.coinsEarned - e.coinsSpent - workshopCoins(e.workshop) - upgradesCoins(e.upgrades));
-  return Math.max(0, boltsOfStars(stars) + e.boltsBonus + reputationBolts(e.workshop) - e.boltsSpent - workshopBolts(e.workshop));
+  return Math.max(0, boltsOfStars(stars) + e.boltsBonus + reputationBolts(e.workshop, e.orders.points) - e.boltsSpent - workshopBolts(e.workshop));
 }
 
 /** Начислить валюту (неположительное количество ничего не меняет). Болты — в бонус. */

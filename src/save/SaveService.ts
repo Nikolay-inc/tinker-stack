@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -72,7 +72,8 @@ export type EventType =
   | 'spare_used'
   | 'hint_bought'
   | 'daily_reward'
-  | 'shift_win';
+  | 'shift_win'
+  | 'order_claim';
 
 export interface LogEvent {
   /** Время события, ISO. */
@@ -250,6 +251,7 @@ function normalizeLog(raw: unknown): LogEvent[] {
  *      игрока — значения по умолчанию (normalizeProfile / normalizeProgress).
  * v8 — economy.daily (календарь на 7 дней) и economy.skins (редкие еноты); у старого игрока — пусто
  *      (normalizeEconomy).
+ * v10 — economy.orders: заказы клиентов и очки репутации за них; у старого игрока — пусто.
  * v9 — economy.shift: «Смена из 14 заказов» (закрытые дни, награды, заказ дня); у старого игрока — пусто.
  */
 export function migrate(raw: unknown): SaveData {

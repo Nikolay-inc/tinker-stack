@@ -3,10 +3,12 @@
 // ближайшая цель района; тап по постройке — окно с описанием и покупкой, новая ступень — анимация на карте.
 // Первое восстановление бесплатное: рука ведёт к верстаку и к кнопке в окне.
 
+import { ordersReadyCount, ordersUnlocked, repNow, takeNewTier } from '../orders';
+import { showOrders, showRepTier } from '../ui/ordersPanel';
 import { FACE_TEX, faceKey, myAvatar } from '../ui/raccoon';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { buildingStep, carReady, carStage, decorPlaced, districtBuildings, districtOpen, nextStep, nextToRestore, reputation, roadNextPrice, roadStep } from '../core/workshop';
+import { buildingStep, carReady, carStage, decorPlaced, districtBuildings, districtOpen, nextStep, nextToRestore, roadNextPrice, roadStep } from '../core/workshop';
 import { CAR_STAGES, decorType, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
@@ -95,6 +97,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     if (this.openGiftOnStart && tuningGift().pending) {
       this.time.delayedCall(350, () => this.openGift());
     } else this.startTeaching();
+    // Новая ступень репутации (например, после заказов клиентов) — окно, когда нет других окон.
+    this.time.delayedCall(1200, () => this.scene.isActive() && this.checkTier());
   }
 
   // -------------------------------------------------------------------------
@@ -105,6 +109,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.drawHeader();
     this.drawMap();
     this.drawBottom();
+    this.time.delayedCall(700, () => this.scene.isActive() && this.checkTier());
   }
 
   playDecor(slot: number) {
@@ -147,8 +152,29 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       // До первого открытия кнопка зовёт — после первого восстановления, как «Украсить».
       if (!tipSeen('ws_tools') && tipSeen('ws_first')) tools.pulse(true);
       this.bottom.push(tools);
+      // «Заказы клиентов» (этап 9.4) — после обучения; число выполненных незабранных — на значке, до первого открытия зовёт.
+      if (ordersUnlocked()) {
+        const ready = ordersReadyCount();
+        const ob = new Button(this, W / 2, this.rowY - 118, { w: 110, h: 110, icon: 'tag', primary: ready > 0, onClick: () => this.openOrders() }).setDepth(21);
+        ob.setBadge(ready > 0 ? String(ready) : null);
+        ob.pulse(ready > 0 || !tipSeen('orders'));
+        this.bottom.push(ob);
+      }
     }
     layoutRow(this.bottom, W / 2, 30);
+  }
+
+  private openOrders() {
+    if (this.modal) return;
+    sfx.tap();
+    showOrders(this, () => this.drawBottom());
+  }
+
+  /** Репутация доросла до новой ступени (покупки, заказы) — окно один раз. */
+  private checkTier() {
+    if (this.modal) return;
+    const tier = takeNewTier();
+    if (tier !== null) showRepTier(this, tier, () => this.refresh());
   }
 
   private openTools() {
@@ -204,7 +230,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
 
   /** Полоса репутации: «Репутация N» и сколько покупок до следующих болтов. */
   private drawRep(y: number) {
-    const rep = reputation(workshopNow().w);
+    const rep = repNow();
     const w = 620;
     const h = 56;
     const x0 = W / 2 - w / 2;

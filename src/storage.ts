@@ -179,6 +179,7 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   hint_bought: 'покупка подсказки',
   daily_reward: 'награда дня',
   shift_win: 'заказ дня',
+  order_claim: 'заказ клиента',
 };
 
 export function eventLine(e: LogEvent): string {

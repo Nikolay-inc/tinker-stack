@@ -17,6 +17,7 @@ import {
   FREE_FIRST,
   REPUTATION_BOLTS,
   REPUTATION_STEP,
+  REP_TIERS,
   ROADS_PER_DISTRICT,
   buildingBolts,
   decorVariantPrice,
@@ -196,12 +197,29 @@ export function reputationSteps(w: Workshop): number {
   for (const b of ALL_BUILDINGS) n += buildingStep(w, b.id);
   return n + w.decor.owned.length;
 }
-export function reputation(w: Workshop): { level: number; into: number; step: number; bolts: number } {
-  const steps = reputationSteps(w);
-  const level = Math.floor(steps / REPUTATION_STEP);
-  return { level, into: steps - level * REPUTATION_STEP, step: REPUTATION_STEP, bolts: level * REPUTATION_BOLTS };
+export interface Reputation {
+  /** Очки: ступени построек, украшения, заказы клиентов. */
+  points: number;
+  level: number;
+  into: number;
+  step: number;
+  /** Болты за уровни репутации и за достигнутые ступени. */
+  bolts: number;
+  /** Ступень (индекс REP_TIERS) и следующая ступень (или null). */
+  tier: number;
+  next: { level: number; bolts: number } | null;
 }
-export const reputationBolts = (w: Workshop) => reputation(w).bolts;
+/** Репутация мастерской; orderPoints — очки забранных заказов клиентов (economy.orders.points). */
+export function reputation(w: Workshop, orderPoints = 0): Reputation {
+  const points = reputationSteps(w) + orderPoints;
+  const level = Math.floor(points / REPUTATION_STEP);
+  const tier = repTierOf(level);
+  const tierBolts = REP_TIERS.slice(0, tier + 1).reduce((s, x) => s + x.bolts, 0);
+  return { points, level, into: points - level * REPUTATION_STEP, step: REPUTATION_STEP, bolts: level * REPUTATION_BOLTS + tierBolts, tier, next: REP_TIERS[tier + 1] ?? null };
+}
+/** Ступень репутации по уровню. */
+export const repTierOf = (level: number) => REP_TIERS.reduce((t, x, i) => (level >= x.level ? i : t), 0);
+export const reputationBolts = (w: Workshop, orderPoints = 0) => reputation(w, orderPoints).bolts;
 
 // ---------------------------------------------------------------------------
 // Награды испытаний (10, 20, 30 мира): шаг дороги — сразу, тюнинг постройки — на выбор игрока

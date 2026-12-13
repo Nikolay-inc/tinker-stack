@@ -37,6 +37,18 @@ export function buildingBolts(d: DistrictId, index: number, step: 1 | 2 | 3): nu
  */
 export const REPUTATION_STEP = 5;
 export const REPUTATION_BOLTS = 6;
+/**
+ * Ступени репутации (этап 9.4): с какого уровня репутации (уровень = очки / REPUTATION_STEP; очки — купленные ступени
+ * построек, украшения и заказы клиентов) и сколько болтов дают один раз (болты, а не монеты: монеты держат «хвост»
+ * экономики, npm run sim-economy). Не хранятся — их добавляет balance вместе с болтами за уровни.
+ */
+export const REP_TIERS: readonly { level: number; bolts: number }[] = [
+  { level: 0, bolts: 0 },
+  { level: 6, bolts: 10 },
+  { level: 12, bolts: 15 },
+  { level: 20, bolts: 20 },
+  { level: 30, bolts: 30 },
+];
 
 /** Подъездные дороги: 4 на район, ступени грунт → щебень → асфальт → разметка с фонарями, за монеты. */
 export const ROADS_PER_DISTRICT = 4;
@@ -93,9 +105,9 @@ export const UPGRADE_VALUES: Record<UpgradeId, readonly number[]> = {
   key: [0, 1, 2],
 };
 export const UPGRADE_PRICES: Record<UpgradeId, readonly number[]> = {
-  magnet: [150, 300],
-  shelf: [120, 280],
-  key: [130, 300],
+  magnet: [150, 380],
+  shelf: [120, 350],
+  key: [130, 380],
 };
 /** С какого уровня бустер можно применить: магнит — где он есть на уровне (с 6-го), запасная полка — после обучения, ключ — где есть помеха (ржавчина с 21-го). */
 export const SPARE_FROM_LEVEL = 11;

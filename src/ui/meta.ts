@@ -2,6 +2,7 @@
 // счётчики валют (значки и richText — src/ui/currency.ts), шапка (профиль, кошелёк, «Войти»), нижняя панель вкладок
 // «Трасса / Мастерская / Магазин / Профиль» и заглушка пустой вкладки.
 
+import { ordersReadyCount } from '../orders';
 import { FACE_TEX, faceKey, myAvatar } from './raccoon';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
@@ -213,6 +214,18 @@ export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key:
     });
     zone.setData('tab', tab.key);
     bar.add([g, ig, label, zone]);
+    // Выполненные незабранные заказы клиентов (этап 9.4) — красный кружок с числом на «Мастерской».
+    const ready = tab.key === 'Workshop' ? ordersReadyCount() : 0;
+    if (ready > 0) {
+      const bx = x + 40;
+      const by = y - 52;
+      const dot = scene.add.graphics();
+      dot.fillStyle(0xd63a2f, 1);
+      dot.fillCircle(bx, by, 24);
+      dot.lineStyle(4, 0xfff4dc, 1);
+      dot.strokeCircle(bx, by, 24);
+      bar.add([dot, text(scene, bx, by, String(ready), 30, '#ffffff', true)]);
+    }
   });
   return bar;
 }
