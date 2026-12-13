@@ -163,7 +163,8 @@ export type IconName =
   | 'mail'
   | 'shield'
   | 'note'
-  | 'gift';
+  | 'gift'
+  | 'clipboard';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -354,6 +355,16 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
         ],
         true,
       );
+      break;
+    case 'clipboard':
+      // Планшет с заказом: доска, зажим, строки.
+      g.fillRoundedRect(-s * 0.26, -s * 0.3, s * 0.52, s * 0.64, s * 0.06);
+      g.fillStyle(0x000000, 0.4);
+      g.fillRect(-s * 0.16, -s * 0.12, s * 0.32, s * 0.05);
+      g.fillRect(-s * 0.16, 0, s * 0.32, s * 0.05);
+      g.fillRect(-s * 0.16, s * 0.12, s * 0.2, s * 0.05);
+      g.fillStyle(color, 1);
+      g.fillRoundedRect(-s * 0.12, -s * 0.38, s * 0.24, s * 0.12, s * 0.04);
       break;
     case 'gift': {
       // Коробка с лентой и бантом.

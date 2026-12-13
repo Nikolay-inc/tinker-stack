@@ -4,6 +4,9 @@
 // текущий уровень. Сверху — шапка (профиль, монеты и болты, «Войти») и название мира, снизу — вкладки.
 
 import { dailyAvailable } from '../daily';
+import { shiftAvailable, shiftPick, shiftUnlocked } from '../shift';
+import { showShiftPanel } from '../ui/shiftPanel';
+import { showTour } from '../ui/tour';
 import { showDaily } from '../ui/dailyPanel';
 import Phaser from 'phaser';
 import { carDone } from '../core/workshop';
@@ -149,6 +152,22 @@ export class MenuScene extends Phaser.Scene {
       this.play(this.current);
     };
     new Button(this, W / 2, rowY - 110, { w: 420, h: 136, icon: 'play', label: t('map_play'), primary: true, fontSize: 54, onClick: playNext }).setDepth(21);
+    // «Смена из 14 заказов» (этап 9.3): после обучения — кнопка-планшет справа от «Играть»; заказ дня не закрыт — пульсирует.
+    const shiftX = W / 2 + 330;
+    if (shiftUnlocked()) {
+      const open = shiftAvailable();
+      const sb = new Button(this, shiftX, rowY - 110, {
+        w: 136,
+        h: 136,
+        icon: 'clipboard',
+        primary: open,
+        onClick: () => {
+          sfx.tap();
+          showShiftPanel(this, { onGo: () => shiftPick() && this.scene.start('Game', { daily: true }) });
+        },
+      }).setDepth(21);
+      sb.pulse(open);
+    }
     const barY = rowY + 40;
     addTabBar(this, 'Menu', barY, go);
 
@@ -189,6 +208,8 @@ export class MenuScene extends Phaser.Scene {
     this.events.once('shutdown', off);
 
     if (!tipSeen('tabs')) this.time.delayedCall(700, () => this.showTabsTip(barY));
+    // Смена открылась — один раз енот показывает кнопку (не вместе с другими окнами: знакомство с валютами — раньше).
+    else if (shiftUnlocked() && tipSeen('currency') && !tipSeen('shift')) showTour(this, 'shift', [{ x: shiftX, y: rowY - 110, text: t('tour_shift') }], 700);
     // Обучение пройдено — один раз знакомим с валютами (дальше они только значками). Не вместе с подсказкой вкладок.
     else if (tutorialDone() && !tipSeen('currency')) {
       this.time.delayedCall(600, () => {

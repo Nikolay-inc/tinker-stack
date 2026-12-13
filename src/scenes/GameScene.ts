@@ -1,5 +1,7 @@
 // Экран уровня: полки, заказ, ходы, анимации, подсказка, магнит, экраны «Готово!» и «Почти!».
 
+import { shiftPick, shiftWin, type ShiftPick, type ShiftReward } from '../shift';
+import { milestoneLabel } from '../ui/shiftPanel';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
@@ -193,6 +195,13 @@ export class GameScene extends Phaser.Scene {
   private guideTweens: Phaser.Tweens.Tween[] = [];
   private toast?: Phaser.GameObjects.Text;
   private toastFace?: Phaser.GameObjects.Image;
+  /** Заказ дня (этап 9.3): уровень-перестановка вместо LEVELS[levelIndex]; null — обычный уровень. */
+  private daily: ShiftPick | null = null;
+  private shiftReward: ShiftReward | null = null;
+  /** Номер уровня в логе: у заказа дня — 0 (статистика уровней его не считает). */
+  private get logId() {
+    return this.daily ? 0 : this.level.id;
+  }
   private overlay?: Modal;
   /** Границы раскладки по высоте (растянуты на высоком экране). */
   private bounds: LayoutBounds = { top: 0, bottom: H };
@@ -207,14 +216,18 @@ export class GameScene extends Phaser.Scene {
     super('Game');
   }
 
-  init(data: { levelIndex?: number; retry?: boolean }) {
+  init(data: { levelIndex?: number; retry?: boolean; daily?: boolean }) {
     this.levelIndex = Phaser.Math.Clamp(data.levelIndex ?? 0, 0, LEVELS.length - 1);
     this.retry = !!data.retry;
+    // Заказ дня (этап 9.3): «Заново» (retry) остаётся в заказе дня, новый запуск без флага — обычный уровень.
+    if (data.daily) this.daily = shiftPick();
+    else if (!data.retry) this.daily = null;
   }
 
   create() {
-    this.level = LEVELS[this.levelIndex];
-    const streak = lossStreak(this.level.id);
+    this.level = this.daily ? this.daily.level : LEVELS[this.levelIndex];
+    // У заказа дня нет серии поражений и облегчения (раскладка своя).
+    const streak = this.daily ? 0 : lossStreak(this.level.id);
     // Незаметное облегчение при серии поражений: шаги заранее посчитаны (npm run ease, поле ease в JSON);
     // у уровня без них (например, из редактора) — по-старому: +1 пустая полка или +3 хода.
     const step = easeStepFor(streak);
@@ -250,11 +263,11 @@ export class GameScene extends Phaser.Scene {
     this.toastFace = undefined;
     this.guide = [];
     this.guideTweens = [];
-    this.attempt = startAttempt(this.level.id);
+    this.attempt = this.daily ? 1 : startAttempt(this.level.id);
     this.startTime = Date.now();
     if (this.ease) {
       const added = this.ease === 'moves' ? EASE_MOVES : this.ease === 'shelf' ? 1 : (this.limit ?? 0) - (this.level.moves ?? 0);
-      logEvent({ ev: 'auto_ease', level: this.level.id, attempt: this.attempt, ease: this.ease, added, streak });
+      logEvent({ ev: 'auto_ease', level: this.logId, attempt: this.attempt, ease: this.ease, added, streak });
     }
 
     // Высокий экран: шапка — к верху безопасной зоны, кнопки — к низу; поле остаётся по центру.
@@ -309,7 +322,7 @@ export class GameScene extends Phaser.Scene {
       this.input.off('pointermove', this.onPointerMove, this);
       this.input.off('pointerup', this.onRelease, this);
       this.input.off('pointerupoutside', this.onRelease, this);
-      if (!this.ended) logEvent({ ev: 'abandon', level: this.level.id, attempt: this.attempt, ms: Date.now() - this.startTime, moves: this.state.moves, undos: this.undos });
+      if (!this.ended) logEvent({ ev: 'abandon', level: this.logId, attempt: this.attempt, ms: Date.now() - this.startTime, moves: this.state.moves, undos: this.undos });
       this.tweens.killAll();
     });
 
@@ -331,8 +344,13 @@ export class GameScene extends Phaser.Scene {
     const top = this.L.hudY;
     new Button(this, 90, top, { w: 120, h: 120, icon: 'menu', onClick: () => this.goMenu() });
     new Button(this, W - 90, top, { w: 120, h: 120, icon: 'restart', onClick: () => this.restartLevel() });
-    text(this, W / 2, top - 22, t('level_title', { n: this.level.id }), 58, C.text, true, { w: W - 360 });
-    text(this, W / 2, top + 36, tk(`level.${this.level.id}`), 34, C.textDim, false, { w: W - 360 });
+    if (this.daily) {
+      text(this, W / 2, top - 22, t('shift_level_title'), 58, C.text, true, { w: W - 360 });
+      text(this, W / 2, top + 36, tk(`world.${this.daily.world}`), 34, C.textDim, false, { w: W - 360 });
+    } else {
+      text(this, W / 2, top - 22, t('level_title', { n: this.level.id }), 58, C.text, true, { w: W - 360 });
+      text(this, W / 2, top + 36, tk(`level.${this.level.id}`), 34, C.textDim, false, { w: W - 360 });
+    }
 
     // Счётчик ходов — манометр: стрелка показывает, сколько ходов осталось, цифра — точно.
     const c = this.add.container(this.L.gauge.x, this.L.gauge.y).setScale(this.L.gauge.scale);
@@ -1136,18 +1154,18 @@ export class GameScene extends Phaser.Scene {
     this.undoBtn.setBadge(null);
     if (a.kind === 'magnet') {
       sfx.magnet();
-      logEvent({ ev: 'magnet_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
+      logEvent({ ev: 'magnet_used', level: this.logId, attempt: this.attempt, moves: this.state.moves });
       this.magnetBtn && this.tweens.add({ targets: this.magnetBtn, angle: { from: -18, to: 0 }, duration: 420, ease: 'Elastic.easeOut' });
     } else if (a.kind === 'key') {
       sfx.key();
-      logEvent({ ev: 'key_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
+      logEvent({ ev: 'key_used', level: this.logId, attempt: this.attempt, moves: this.state.moves });
       this.keyBtn && this.tweens.add({ targets: this.keyBtn, angle: { from: 24, to: 0 }, duration: 420, ease: 'Elastic.easeOut' });
     } else if (a.kind === 'stash' || a.kind === 'unstash') {
       this.bumpMoves();
-      logEvent({ ev: 'spare_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves, method: this.moveMethod });
+      logEvent({ ev: 'spare_used', level: this.logId, attempt: this.attempt, moves: this.state.moves, method: this.moveMethod });
     } else {
       this.bumpMoves();
-      logEvent({ ev: 'move', level: this.level.id, attempt: this.attempt, moves: this.state.moves, method: this.moveMethod });
+      logEvent({ ev: 'move', level: this.logId, attempt: this.attempt, moves: this.state.moves, method: this.moveMethod });
     }
     this.moveMethod = 'tap';
     this.refreshHud();
@@ -1735,7 +1753,7 @@ export class GameScene extends Phaser.Scene {
   private payHint() {
     const from = hintsFree(this.level.id) ? 'tutorial' : (spendHint() ?? 'free');
     this.hintPaidAt = this.state;
-    logEvent({ ev: 'hint_used', level: this.level.id, attempt: this.attempt, moves: this.state.moves, hint: from });
+    logEvent({ ev: 'hint_used', level: this.logId, attempt: this.attempt, moves: this.state.moves, hint: from });
     this.refreshHud();
   }
 
@@ -1773,8 +1791,8 @@ export class GameScene extends Phaser.Scene {
   private beginLevel() {
     if (this.ended) return;
     // Карточка правил — один раз; на уровне знакомства — ещё раз после первого поражения.
-    let rules = pendingRules(this.level.id);
-    if (!rules.length && lossStreak(this.level.id) === 1) rules = rulesOfLevel(this.level.id);
+    let rules = this.daily ? [] : pendingRules(this.level.id);
+    if (!this.daily && !rules.length && lossStreak(this.level.id) === 1) rules = rulesOfLevel(this.level.id);
     if (rules.length) {
       this.game.events.once(RULES_CLOSED, () => this.showGoalCard());
       this.scene.launch('Rules', { cards: rules, from: 'Game' });
@@ -1850,7 +1868,7 @@ export class GameScene extends Phaser.Scene {
     this.tutorialStep();
     const intro = this.level.intro.length > 0 && this.level.tutorial !== 'moves';
     if (!intro) return;
-    if (lossStreak(this.level.id) >= 2) this.time.delayedCall(600, () => this.autoHint());
+    if (!this.daily && lossStreak(this.level.id) >= 2) this.time.delayedCall(600, () => this.autoHint());
     this.time.addEvent({
       delay: 1000,
       loop: true,
@@ -1914,7 +1932,7 @@ export class GameScene extends Phaser.Scene {
     this.lastActive = this.time.now;
     const h = hint(this.state, this.remaining());
     if (h.kind !== 'action') return;
-    logEvent({ ev: 'auto_hint', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
+    logEvent({ ev: 'auto_hint', level: this.logId, attempt: this.attempt, moves: this.state.moves });
     this.showGuide(h.action, 2);
   }
 
@@ -1933,7 +1951,7 @@ export class GameScene extends Phaser.Scene {
     const pick = h.kind === 'action' && h.action.kind === 'move' && opens(h.action) ? h.action : meaningfulMoves(this.state).find(opens);
     if (!pick) return this.autoHint();
     this.lastActive = this.time.now;
-    logEvent({ ev: 'auto_hint', level: this.level.id, attempt: this.attempt, moves: this.state.moves });
+    logEvent({ ev: 'auto_hint', level: this.logId, attempt: this.attempt, moves: this.state.moves });
     this.showGuide(pick, 2);
   }
 
@@ -2439,13 +2457,17 @@ export class GameScene extends Phaser.Scene {
     this.normalSpeed();
     this.hideHand();
     const stars = starsFor(this.level, { moves: this.state.moves, limit: this.starLimit, undos: this.undos });
-    const reward = recordWin(this.level.id, stars, LEVELS.length);
+    // Заказ дня — награда смены (только за первое прохождение дня), прогресс уровня не трогаем.
+    this.shiftReward = this.daily ? shiftWin(this.daily.world) : null;
+    const reward: Reward = this.daily
+      ? { coins: this.shiftReward?.coins ?? 0, bolts: this.shiftReward?.bolts ?? 0, kind: this.shiftReward ? 'first' : 'replay' }
+      : recordWin(this.level.id, stars, LEVELS.length);
     this.reward = reward;
     // Испытание (10, 20, 30 мира) — один раз шаг дороги в мастерской и бесплатный тюнинг на выбор.
-    this.challengeGift = isChallenge(this.level.id) ? grantChallenge(String(this.level.id)) : null;
+    this.challengeGift = !this.daily && isChallenge(this.level.id) ? grantChallenge(String(this.level.id)) : null;
     logEvent({
       ev: 'win',
-      level: this.level.id,
+      level: this.logId,
       attempt: this.attempt,
       ms: Date.now() - this.startTime,
       moves: this.state.moves,
@@ -2566,6 +2588,12 @@ export class GameScene extends Phaser.Scene {
     }
     m.add(row, 200, SPACE.gap * 2);
     this.addRewardRow(m, 250 + stars * 260 + 200);
+    // Заказ дня: сколько дней смены закрыто и награды порогов.
+    const sr = this.shiftReward;
+    if (sr) {
+      m.text(t('shift_win_count', { n: sr.count }), TYPE.body, '#ffd36b', 2, true);
+      for (const ms of sr.milestones) m.add(richText(this, 0, 0, t('shift_win_milestone', { n: ms, reward: milestoneLabel(ms) }), TYPE.caption + 4, C.text, true, m.inner, 2), TYPE.caption * 2 + 12);
+    } else if (this.daily) m.text(t('shift_win_again'), TYPE.caption, C.textDim, 2);
     // Уровень знакомства со звёздами: один раз — за что они даются.
     if (this.level.intro.includes('stars') && !tipSeen('stars')) {
       markTip('stars');
@@ -2576,7 +2604,7 @@ export class GameScene extends Phaser.Scene {
         ? t('win_info_free', { moves: this.state.moves, undos: this.undos })
         : t('win_info_limit', { moves: this.state.moves, left: Math.max(0, (this.limit ?? 0) - this.state.moves) });
     m.text(info, TYPE.body, C.textDim, 2);
-    const last = this.levelIndex >= LEVELS.length - 1;
+    const last = this.daily !== null || this.levelIndex >= LEVELS.length - 1;
     m.buttons([
       new Button(this, 0, 0, {
         w: 560,
@@ -2626,7 +2654,7 @@ export class GameScene extends Phaser.Scene {
     sfx.lose();
     const streakIfLost = lossStreak(this.level.id) + 1;
     const canExtra = reason === 'moves' && !this.extraUsed;
-    const canSkip = streakIfLost >= SKIP_AFTER && this.levelIndex < LEVELS.length - 1;
+    const canSkip = !this.daily && streakIfLost >= SKIP_AFTER && this.levelIndex < LEVELS.length - 1;
     const m = this.modal(t('almost_title'));
     m.text(reason === 'moves' ? t('almost_moves') : t('almost_stuck'), TYPE.body, C.textDim, 2);
 
@@ -2667,7 +2695,7 @@ export class GameScene extends Phaser.Scene {
           onClick: () => {
             this.extraUsed = true;
             this.limit = (this.limit ?? 0) + EXTRA_MOVES;
-            logEvent({ ev: 'extra_moves', level: this.level.id, attempt: this.attempt, moves: this.state.moves, added: EXTRA_MOVES });
+            logEvent({ ev: 'extra_moves', level: this.logId, attempt: this.attempt, moves: this.state.moves, added: EXTRA_MOVES });
             sfx.merge(2);
             this.closeOverlay();
             this.refreshHud();
@@ -2693,7 +2721,7 @@ export class GameScene extends Phaser.Scene {
           onClick: () =>
             this.endAsLoss(reason, () => {
               recordSkip(this.level.id, LEVELS.length);
-              logEvent({ ev: 'level_skipped', level: this.level.id, attempt: this.attempt });
+              logEvent({ ev: 'level_skipped', level: this.logId, attempt: this.attempt });
               this.scene.restart({ levelIndex: this.levelIndex + 1 });
             }),
         }),
@@ -2706,10 +2734,10 @@ export class GameScene extends Phaser.Scene {
   private endAsLoss(reason: 'moves' | 'stuck', next: () => void) {
     if (this.ended) return;
     this.ended = true;
-    const streak = recordLoss(this.level.id);
+    const streak = this.daily ? 0 : recordLoss(this.level.id);
     logEvent({
       ev: 'lose',
-      level: this.level.id,
+      level: this.logId,
       attempt: this.attempt,
       ms: Date.now() - this.startTime,
       moves: this.state.moves,

@@ -4,6 +4,7 @@
 // репутацию. Расходы — мастерская (постройки за болты, дороги и украшения за монеты), прокачка, скины.
 // Уровни экономика не блокирует никогда: проход уровня ни от чего не зависит, покупки только ускоряют и украшают.
 
+import { MILESTONE_REWARD, SHIFT_COINS, type Milestone } from './shift';
 import { DAILY } from './calendar';
 import { BOLTS_PER_STAR, COINS_PER_STAR, FIRST_WIN_COINS, REPLAY_COINS } from './economy';
 import { buildingBoltsAt, CHALLENGE_ROAD_COINS, DECOR_SLOTS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
@@ -223,6 +224,20 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
     else if ('skin' in r && calendarDay >= 7) earnCoins(r.orCoins);
     calendarDay++;
   };
+  // «Смена из 14 заказов» (этап 9.3): после обучения игрок закрывает заказ дня каждый день — монеты мира
+  // и награды смены за 6 и 14 дней (подсказки за 3 не считаем); болты за 14 дней — в бонус.
+  let shiftDay = 0;
+  const claimShift = () => {
+    if (done < 10) return;
+    const world = done >= 60 ? 'factory' : done >= 30 ? 'scrapyard' : 'garage';
+    earnCoins(SHIFT_COINS[world]);
+    shiftDay = (shiftDay % 14) + 1;
+    const m = MILESTONE_REWARD[shiftDay as Milestone];
+    if (m) {
+      earnCoins(m.coins ?? 0);
+      boltsBonus += m.bolts ?? 0;
+    }
+  };
   const chapterShare = (d: DistrictId) => [...bought].filter((g) => g.kind === 'building' && g.district === d && g.step <= 2).length / 20;
 
   const playExtra = () => {
@@ -274,6 +289,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
         chapters.push({ chapter: done / 30, day, share: chapterShare(d), coinsLeft: coins, boltsLeft: boltsEarned() - boltsSpent });
       }
     }
+    claimShift();
     if (extra > 0) playExtra();
     day++;
   }
@@ -299,6 +315,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   if (extra > 0) {
     for (let k = 1; k <= TAIL_MAX_DAYS && Object.values(milestones).some((v) => v === null); k++) {
       claimCalendar();
+      claimShift();
       shop();
       playExtra();
       mark(k);

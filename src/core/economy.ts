@@ -19,6 +19,7 @@
 // считается из её состояния, а репутация добавляет болты.
 
 import { defaultDaily, type DailyState } from './calendar';
+import { defaultShift, mergeShift, normalizeShift, type ShiftState } from './shift';
 import { defaultWorkshop, mergeWorkshop, normalizeWorkshop, reputationBolts, workshopBolts, workshopCoins, type Workshop } from './workshop';
 import { UPGRADE_PRICES, UPGRADE_VALUES, UPGRADES, type UpgradeId } from './workshopData';
 
@@ -44,6 +45,8 @@ export interface Economy {
   daily: DailyState;
   /** Редкие еноты, полученные не за звёзды (календарь; v8). */
   skins: number[];
+  /** «Смена из 14 заказов» (v9, src/core/shift.ts): закрытые дни, награды смен, заказ дня. */
+  shift: ShiftState;
 }
 
 /** Подсказки: запас у нового игрока, бесплатных в день, цена одной в монетах. */
@@ -63,7 +66,7 @@ export const REPLAY_COINS: readonly number[] = [6, 3, 1, 0];
 export const BOLTS_PER_STAR = 2;
 
 export function defaultEconomy(): Economy {
-  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades(), hints: { bank: START_HINTS, freeDay: '', freeUsed: 0 }, daily: defaultDaily(), skins: [] };
+  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades(), hints: { bank: START_HINTS, freeDay: '', freeUsed: 0 }, daily: defaultDaily(), skins: [], shift: defaultShift() };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -106,6 +109,7 @@ export function normalizeEconomy(raw: unknown): Economy {
     };
   if (isObj(raw.daily) && typeof raw.daily.lastDay === 'string' && /^(\d{4}-\d{2}-\d{2})?$/.test(raw.daily.lastDay))
     e.daily = { lastDay: raw.daily.lastDay, streak: Math.min(7, num(raw.daily.streak)) };
+  e.shift = normalizeShift(raw.shift);
   if (Array.isArray(raw.skins)) e.skins = [...new Set(raw.skins.filter((x): x is number => Number.isInteger(x) && x >= 0))];
   return e;
 }
@@ -135,6 +139,7 @@ export function mergeEconomy(local: Economy, cloud: Economy | null): Economy {
     // Календарь — по более позднему дню награды, редкие еноты — объединение.
     daily: { ...(local.daily.lastDay >= cloud.daily.lastDay ? local.daily : cloud.daily) },
     skins: [...new Set([...local.skins, ...cloud.skins])],
+    shift: mergeShift(local.shift, cloud.shift),
   };
 }
 
