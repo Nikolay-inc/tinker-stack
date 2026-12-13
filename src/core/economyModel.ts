@@ -4,6 +4,7 @@
 // репутацию. Расходы — мастерская (постройки за болты, дороги и украшения за монеты), прокачка, скины.
 // Уровни экономика не блокирует никогда: проход уровня ни от чего не зависит, покупки только ускоряют и украшают.
 
+import { DAILY } from './calendar';
 import { BOLTS_PER_STAR, COINS_PER_STAR, FIRST_WIN_COINS, REPLAY_COINS } from './economy';
 import { buildingBoltsAt, CHALLENGE_ROAD_COINS, DECOR_SLOTS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
 
@@ -213,6 +214,15 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   };
   const replays: Record<number, number> = {};
   const chapters: ChapterSummary[] = [];
+  // Награда дня (этап 9.2): игрок заходит каждый день — календарь идёт по кругу; редкий енот 7-го дня
+  // в первую неделю, дальше вместо него монеты. Подсказки календаря в модели не считаем (не валюта).
+  let calendarDay = 0;
+  const claimCalendar = () => {
+    const r = DAILY[calendarDay % 7];
+    if ('coins' in r) earnCoins(r.coins);
+    else if ('skin' in r && calendarDay >= 7) earnCoins(r.orCoins);
+    calendarDay++;
+  };
   const chapterShare = (d: DistrictId) => [...bought].filter((g) => g.kind === 'building' && g.district === d && g.step <= 2).length / 20;
 
   const playExtra = () => {
@@ -242,6 +252,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   };
 
   while (done < n) {
+    claimCalendar();
     let left = NEW_LEVEL_MINUTES;
     while (left > 0 && done < n) {
       const t = levelMinutes(levels[done], p);
@@ -287,6 +298,8 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   // Добираем, пока не наступят все вехи (скины — тоже, хотя в «хвост» не входят).
   if (extra > 0) {
     for (let k = 1; k <= TAIL_MAX_DAYS && Object.values(milestones).some((v) => v === null); k++) {
+      claimCalendar();
+      shop();
       playExtra();
       mark(k);
       if (tailDays === null && tailDone()) tailDays = k;

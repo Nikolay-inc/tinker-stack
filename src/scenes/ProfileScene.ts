@@ -8,7 +8,7 @@ import { Account } from '../cloud/account';
 import { AVATARS, isAvatarUnlocked } from '../core/avatars';
 import { sendFeedback } from '../feedback';
 import { LANGS, setLocale, systemLang, t, type Lang } from '../i18n';
-import { displayName, getProfile, levelsPassed, setAvatar, totalStars } from '../profile';
+import { displayName, getProfile, levelsPassed, ownedSkins, setAvatar, totalStars } from '../profile';
 import { openedRules } from '../rules';
 import { SaveService } from '../save/SaveService';
 import { openAuthDialog } from '../ui/AuthDialog';
@@ -167,13 +167,13 @@ export class ProfileScene extends Phaser.Scene {
     const stars = totalStars();
     const current = getProfile().avatar;
     const parts = AVATARS.map((a) => {
-      const open = isAvatarUnlocked(a.id, stars);
+      const open = isAvatarUnlocked(a.id, stars, ownedSkins());
       const c = addRaccoonBadge(this, 0, 0, 62, a.id, { selected: a.id === current, locked: !open });
       if (!open) {
         const g = this.add.graphics();
         drawIcon(g, 'lock', 44, 0xfff4dc);
         g.setPosition(0, -6);
-        c.add([g, text(this, 0, 86, t('avatar_need', { n: a.stars }), 26, C.textDim, true, { w: 150 })]);
+        c.add([g, text(this, 0, 86, a.stars < 0 ? t('avatar_calendar') : t('avatar_need', { n: a.stars }), 26, C.textDim, true, { w: 150 })]);
       }
       c.setSize(130, 130).setInteractive({ useHandCursor: true });
       c.on('pointerup', () => {
@@ -185,8 +185,8 @@ export class ProfileScene extends Phaser.Scene {
       });
       return { obj: c, w: 136 };
     });
-    m.row(parts.slice(0, 3), 140, 30);
-    m.row(parts.slice(3), 170, 30);
+    m.row(parts.slice(0, 4), 170, 24);
+    m.row(parts.slice(4), 170, 24);
     m.open();
   }
 

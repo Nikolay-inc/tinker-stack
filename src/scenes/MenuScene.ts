@@ -3,6 +3,8 @@
 // посередине экрана, рядом — машинка. Прокрутка пальцем с инерцией, колесом и стрелками; «Играть» —
 // текущий уровень. Сверху — шапка (профиль, монеты и болты, «Войти») и название мира, снизу — вкладки.
 
+import { dailyAvailable } from '../daily';
+import { showDaily } from '../ui/dailyPanel';
 import Phaser from 'phaser';
 import { carDone } from '../core/workshop';
 import { SaveService } from '../save/SaveService';
@@ -55,6 +57,7 @@ const HUD_BG = 0x1d130c;
 type Cullable = { obj: Phaser.GameObjects.GameObject & { setVisible: (v: boolean) => unknown }; y0: number; y1: number };
 
 export class MenuScene extends Phaser.Scene {
+  private openDaily?: () => void;
   private map!: Phaser.GameObjects.Container;
   private layout!: MapLayout;
   private hudTop = 0;
@@ -123,7 +126,19 @@ export class MenuScene extends Phaser.Scene {
     this.scale.on('resize', onResize);
     this.events.once('shutdown', () => this.scale.off('resize', onResize));
 
-    addHeader(this, topY, go);
+    const header = addHeader(this, topY, go);
+    // Кнопка-подарок — календарь на 7 дней (этап 9.2): награда не забрана — пульсирует и окно открывается само.
+    const gift = new Button(this, 212, topY, { w: 104, h: 104, icon: 'gift', primary: dailyAvailable() !== null, onClick: () => openDaily() }).setDepth(21);
+    gift.pulse(dailyAvailable() !== null);
+    const openDaily = () => {
+      sfx.tap();
+      showDaily(this, () => {
+        header.wallet.refresh();
+        gift.pulse(false);
+        if (this.scene.isActive()) this.scene.restart();
+      });
+    };
+    this.openDaily = openDaily;
     this.worldTitle = text(this, W / 2, topY + 100, '', 44, C.textDim, true, { w: W - 200 }).setDepth(21);
     this.worldTitle.setShadow(0, 0, '#ff9f43', 18, true, true);
 
@@ -182,6 +197,8 @@ export class MenuScene extends Phaser.Scene {
         showCurrencyIntro(this, () => undefined);
       });
     }
+    // Награда дня не забрана — окно открывается само (не вместе с подсказкой вкладок и знакомством с валютами).
+    else if (dailyAvailable() !== null) this.time.delayedCall(500, () => this.scene.isActive() && this.openDaily?.());
   }
 
   update(_time: number, delta: number) {

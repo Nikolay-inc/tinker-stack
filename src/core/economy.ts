@@ -18,6 +18,7 @@
 // Мастерская (v4, src/core/workshop.ts) тоже не ведёт счётчиков трат: потраченное на постройки, дороги и украшения
 // считается из её состояния, а репутация добавляет болты.
 
+import { defaultDaily, type DailyState } from './calendar';
 import { defaultWorkshop, mergeWorkshop, normalizeWorkshop, reputationBolts, workshopBolts, workshopCoins, type Workshop } from './workshop';
 import { UPGRADE_PRICES, UPGRADE_VALUES, UPGRADES, type UpgradeId } from './workshopData';
 
@@ -39,6 +40,10 @@ export interface Economy {
   upgrades: Record<UpgradeId, number>;
   /** Подсказки: запас и сколько бесплатных потрачено в день freeDay. */
   hints: { bank: number; freeDay: string; freeUsed: number };
+  /** Календарь на 7 дней (v8, src/core/calendar.ts): последний день награды и её номер. */
+  daily: DailyState;
+  /** Редкие еноты, полученные не за звёзды (календарь; v8). */
+  skins: number[];
 }
 
 /** Подсказки: запас у нового игрока, бесплатных в день, цена одной в монетах. */
@@ -58,7 +63,7 @@ export const REPLAY_COINS: readonly number[] = [6, 3, 1, 0];
 export const BOLTS_PER_STAR = 2;
 
 export function defaultEconomy(): Economy {
-  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades(), hints: { bank: START_HINTS, freeDay: '', freeUsed: 0 } };
+  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades(), hints: { bank: START_HINTS, freeDay: '', freeUsed: 0 }, daily: defaultDaily(), skins: [] };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -99,6 +104,9 @@ export function normalizeEconomy(raw: unknown): Economy {
       freeDay: typeof raw.hints.freeDay === 'string' ? raw.hints.freeDay : '',
       freeUsed: Math.min(FREE_HINTS_PER_DAY, num(raw.hints.freeUsed)),
     };
+  if (isObj(raw.daily) && typeof raw.daily.lastDay === 'string' && /^(\d{4}-\d{2}-\d{2})?$/.test(raw.daily.lastDay))
+    e.daily = { lastDay: raw.daily.lastDay, streak: Math.min(7, num(raw.daily.streak)) };
+  if (Array.isArray(raw.skins)) e.skins = [...new Set(raw.skins.filter((x): x is number => Number.isInteger(x) && x >= 0))];
   return e;
 }
 
@@ -124,6 +132,9 @@ export function mergeEconomy(local: Economy, cloud: Economy | null): Economy {
     workshop: mergeWorkshop(local.workshop, cloud.workshop),
     upgrades: Object.fromEntries(UPGRADES.map((id) => [id, Math.max(local.upgrades[id], cloud.upgrades[id])])) as Record<UpgradeId, number>,
     hints: mergeHints(local.hints, cloud.hints),
+    // Календарь — по более позднему дню награды, редкие еноты — объединение.
+    daily: { ...(local.daily.lastDay >= cloud.daily.lastDay ? local.daily : cloud.daily) },
+    skins: [...new Set([...local.skins, ...cloud.skins])],
   };
 }
 

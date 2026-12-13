@@ -162,7 +162,8 @@ export type IconName =
   | 'pencil'
   | 'mail'
   | 'shield'
-  | 'note';
+  | 'note'
+  | 'gift';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -354,6 +355,17 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
         true,
       );
       break;
+    case 'gift': {
+      // Коробка с лентой и бантом.
+      g.fillRect(-s * 0.3, -s * 0.06, s * 0.6, s * 0.36);
+      g.fillRect(-s * 0.34, -s * 0.18, s * 0.68, s * 0.12);
+      g.lineStyle(s * 0.08, color, 1);
+      g.strokeEllipse(-s * 0.1, -s * 0.28, s * 0.2, s * 0.14);
+      g.strokeEllipse(s * 0.1, -s * 0.28, s * 0.2, s * 0.14);
+      g.fillStyle(0x000000, 0.35);
+      g.fillRect(-s * 0.04, -s * 0.18, s * 0.08, s * 0.48);
+      break;
+    }
     case 'note':
       g.fillEllipse(-s * 0.12, s * 0.2, s * 0.24, s * 0.18);
       g.fillEllipse(s * 0.2, s * 0.12, s * 0.24, s * 0.18);

@@ -48,9 +48,12 @@ export function levelsPassed(progress: Progress = SaveService.load().progress): 
   return Object.values(progress.stars).filter((n) => n > 0).length;
 }
 
-/** Выбрать аватар; закрытый (не хватает звёзд) — нельзя. */
+/** Редкие еноты, полученные не за звёзды (календарь). */
+export const ownedSkins = (): number[] => SaveService.load().economy.skins;
+
+/** Выбрать аватар; закрытый (не хватает звёзд, редкий не получен) — нельзя. */
 export function setAvatar(id: number): boolean {
-  if (!AVATARS.some((a) => a.id === id) || !isAvatarUnlocked(id, totalStars())) return false;
+  if (!AVATARS.some((a) => a.id === id) || !isAvatarUnlocked(id, totalStars(), ownedSkins())) return false;
   SaveService.update((d) => {
     d.profile.avatar = id;
   });

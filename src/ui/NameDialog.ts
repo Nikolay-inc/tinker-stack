@@ -4,7 +4,7 @@
 
 import { AVATARS, isAvatarUnlocked } from '../core/avatars';
 import { t } from '../i18n';
-import { defaultName, getProfile, NAME_MAX, setAvatar, setName, skipName, totalStars } from '../profile';
+import { defaultName, getProfile, NAME_MAX, ownedSkins, setAvatar, setName, skipName, totalStars } from '../profile';
 import { el, ensureStyle, pauseGameInput, resumeGameInput } from './AuthDialog';
 import { isolateFromGame } from './domIsolation';
 import { drawFace } from './raccoon';
@@ -60,7 +60,7 @@ export function showNameDialog(opts: NameDialogOptions) {
   if (opts.withAvatars) {
     const stars = totalStars();
     const row = el('div', { class: 'ts-auth__avatars' });
-    const buttons = AVATARS.filter((a) => isAvatarUnlocked(a.id, stars)).map((a) => {
+    const buttons = AVATARS.filter((a) => isAvatarUnlocked(a.id, stars, ownedSkins())).map((a) => {
       const b = el('button', { type: 'button', 'aria-label': t('avatar_n', { n: a.id + 1 }), 'aria-pressed': String(a.id === selected) }, el('img', { src: faceUrl(a.id), alt: '' }));
       b.addEventListener('click', () => {
         selected = a.id;

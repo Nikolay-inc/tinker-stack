@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -70,7 +70,8 @@ export type EventType =
   | 'upgrade'
   | 'key_used'
   | 'spare_used'
-  | 'hint_bought';
+  | 'hint_bought'
+  | 'daily_reward';
 
 export interface LogEvent {
   /** Время события, ISO. */
@@ -98,6 +99,8 @@ export interface LogEvent {
   /** Способ хода (событие move): тап по двум полкам или перетаскивание. */
   method?: 'tap' | 'drag';
   /** Мастерская (событие workshop): что сделано, с чем, ступень и цена. */
+  /** День календаря награды (событие daily_reward), 1–7. */
+  day?: number;
   what?: 'building' | 'road' | 'decor' | 'car' | 'tuning' | 'challenge';
   /** Подсказка (событие hint_used): бесплатная на сегодня, из запаса или на уровне обучения (без лимита). */
   hint?: 'free' | 'bank' | 'tutorial';
@@ -244,6 +247,8 @@ function normalizeLog(raw: unknown): LogEvent[] {
  *      normalizeEconomy.
  * v7 — профиль: имя (nameAsked), аватар, серия дней; прогресс: музыка и громкость музыки и эффектов. У старого
  *      игрока — значения по умолчанию (normalizeProfile / normalizeProgress).
+ * v8 — economy.daily (календарь на 7 дней) и economy.skins (редкие еноты); у старого игрока — пусто
+ *      (normalizeEconomy).
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();

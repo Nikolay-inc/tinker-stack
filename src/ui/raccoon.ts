@@ -178,6 +178,7 @@ export function drawRaccoon(ctx: Ctx, a: Avatar) {
   ctx.fillRect(104, 196, 40, 40);
   ctx.fillStyle = shade(suit, -0.35);
   ctx.fillRect(97, 204, 6, 32);
+  if (a.chrome) chromeGlints(ctx, 56, 124, 88, 112);
   // Отвороты штанин.
   ctx.fillStyle = shade(suit, -0.15);
   ctx.fillRect(54, 228, 44, 8);
@@ -266,7 +267,24 @@ export function drawFace(ctx: Ctx, size: number, a: Avatar) {
     ctx.arc(x, 142, 5, 0, Math.PI * 2);
     ctx.fill();
   }
+  if (a.chrome) chromeGlints(ctx, 14, 124, 132, 40);
   drawRaccoonHead(ctx, 80, 76, 50, a);
+  ctx.restore();
+}
+
+/** Блики хромированного комбинезона: косые светлые полосы внутри прямоугольника. */
+function chromeGlints(ctx: Ctx, x: number, y: number, w: number, h: number) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.3, 'rgba(255,255,255,0.75)');
+  g.addColorStop(0.38, 'rgba(255,255,255,0)');
+  g.addColorStop(0.6, 'rgba(255,255,255,0)');
+  g.addColorStop(0.68, 'rgba(255,255,255,0.55)');
+  g.addColorStop(0.74, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
   ctx.restore();
 }
 
