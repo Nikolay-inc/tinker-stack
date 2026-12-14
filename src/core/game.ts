@@ -3,7 +3,7 @@
 // (openTop после каждого действия, которое что-то с полки забрало).
 
 import { clean, fits, isGrease, isHidden, isObstacle, isRusty, nextRank, paintAs, rankOf, reveal } from './pieces';
-import { CAPACITY, MAGNET_PULL, MAX_RANK, MERGE_COUNT, type Action, type Effects, type Level, type State } from './types';
+import { CAPACITY, MAGNET_PULL, NARROW_CAPACITY, MAX_RANK, MERGE_COUNT, type Action, type Effects, type Level, type State } from './types';
 
 export interface StartOptions {
   /** Незаметное облегчение: добавить пустые полки. */
@@ -35,8 +35,12 @@ export function initialState(level: Level, opts: StartOptions = {}): State {
     forms: level.queue?.length ? [level.order, ...level.queue] : [],
     form: 0,
     paint: level.paint?.some((c) => c >= 0) ? shelves.map((_, i) => level.paint?.[i] ?? -1) : [],
+    narrow: level.narrow?.some(Boolean) ? shelves.map((_, i) => level.narrow?.[i] ?? false) : [],
   };
 }
+
+/** Сколько деталей вмещает полка: узкая (этап 10.3) — NARROW_CAPACITY, обычная — CAPACITY. */
+export const capOf = (s: State, i: number): number => (s.narrow && s.narrow.length && s.narrow[i] ? NARROW_CAPACITY : CAPACITY);
 
 /** Цвет покрасочной камеры полки (−1 — не камера). */
 export const paintOf = (s: State, i: number): number => (s.paint && s.paint.length ? (s.paint[i] ?? -1) : -1);
@@ -133,7 +137,7 @@ export function unstashCount(s: State, slot: number, to: number): number {
   const g = s.spare[slot];
   const dst = s.shelves[to];
   if (!g || dst === undefined || isLocked(s, to)) return 0;
-  const space = CAPACITY - dst.length;
+  const space = capOf(s, to) - dst.length;
   if (space <= 0) return 0;
   if (dst && !fits(dst, landed(s, to, g[0]))) return 0;
   return Math.min(isGrease(g[0]) ? 1 : g.length, space);
@@ -176,7 +180,7 @@ export function moveCount(s: State, from: number, to: number): number {
   if (L !== undefined && L.length > 0 && (L[from] > 0 || L[to] > 0)) return 0;
   const g = topGroup(src);
   if (!g) return 0;
-  const space = CAPACITY - dst.length;
+  const space = capOf(s, to) - dst.length;
   if (space <= 0) return 0;
   // Положить можно на такую же деталь (ржавая снизу не мешает); смазку — на деталь её уровня и наоборот (этап 10.1).
   if (dst && !fits(dst, landed(s, to, g.piece))) return 0;
@@ -222,7 +226,7 @@ export function magnetCount(s: State, shelf: number): number {
   const piece = clean(dst[dst.length - 1]);
   // Смазку магнит не тянет и к смазке ничего не притягивает.
   if (isGrease(piece)) return 0;
-  let quota = Math.min(MAGNET_PULL, CAPACITY - dst.length);
+  let quota = Math.min(MAGNET_PULL, capOf(s, shelf) - dst.length);
   let pulled = 0;
   for (let i = 0; i < s.shelves.length && quota > 0; i++) {
     if (i === shelf || isLocked(s, i)) continue;

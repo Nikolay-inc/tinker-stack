@@ -37,7 +37,8 @@ describe('миры и сквозные номера уровней', () => {
     expect(levelByNum(n)?.id).toBe(n);
     expect(levelByNum(n + 1)).toBeNull();
     expect(SLOTS.filter((s) => s.level).length).toBe(n);
-    expect(SLOTS[n].level).toBeNull();
+    // Все 90 мест готовы — мест «Скоро» больше нет.
+    if (n < SLOTS.length) expect(SLOTS[n].level).toBeNull();
   });
 
   it('у каждого мира есть название на всех языках', () => {

@@ -10,7 +10,7 @@ describe('план 90 уровней (curve.ts)', () => {
   });
 
   it('каждый десяток после обучения приносит одну механику — на своём первом уровне', () => {
-    const intros = CURVE.flatMap((s) => s.intro.filter((x) => ['rust', 'box', 'lock', 'queue', 'grease', 'paint', 'conveyor'].includes(x)).map((x) => [s.num, x]));
+    const intros = CURVE.flatMap((s) => s.intro.filter((x) => ['rust', 'box', 'lock', 'queue', 'grease', 'paint', 'narrow'].includes(x)).map((x) => [s.num, x]));
     expect(intros).toEqual([
       [21, 'rust'],
       [31, 'box'],
@@ -18,7 +18,7 @@ describe('план 90 уровней (curve.ts)', () => {
       [51, 'queue'],
       [61, 'grease'],
       [71, 'paint'],
-      [81, 'conveyor'],
+      [81, 'narrow'],
     ]);
     // Первые 3 уровня механики — она в одиночку.
     for (const from of [21, 31, 41, 51, 61, 71, 81]) for (let n = from; n < from + 3; n++) expect(slotOf(n)!.allows, `${n}`).toEqual([]);

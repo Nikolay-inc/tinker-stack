@@ -7,6 +7,7 @@ import { apply, paintOf, topGroup } from '../core/game';
 import { isObstacle } from '../core/pieces';
 import { LOCKED_TINT, LockView } from './lockView';
 import { PaintView } from './paintView';
+import { NarrowView } from './narrowView';
 import type { Action, State } from '../core/types';
 import { HAND_TIP, pieceKey, PIECE_TEX } from './draw';
 import { drawPlank, drawRack } from './garage';
@@ -46,6 +47,8 @@ export class MiniRack {
       this.planks.push(g);
     }
     this.booths = this.L.shelves.map((box, i) => (paintOf(state, i) >= 0 ? new PaintView(scene, box, this.L.piece, paintOf(state, i), 26, 1.5) : null));
+    // Узкие полки (этап 10.3) — ящик с инструментом на правой половине доски.
+    this.L.shelves.forEach((_, i) => state.narrow?.[i] && new NarrowView(scene, this.L, i, 5));
     // Мини-бланк: детали заказа с числом; очередь (этап 8.3) — все бланки через стрелку.
     const forms = state.forms?.length > 1 ? state.forms : [state.orderPieces.map((piece, i) => ({ piece, count: state.need[i] }))];
     const items = forms.flatMap((f, fi) => f.map((o) => ({ ...o, form: fi })));

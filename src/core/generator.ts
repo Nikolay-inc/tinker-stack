@@ -8,7 +8,7 @@ import { apply, initialState, starThresholds } from './game';
 import { paintName, validateLevel } from './level';
 import { clean, code, colorOf, colorsOf, grease, hide, isGrease, isRusty, pieceName, rankOf } from './pieces';
 import { countShortest, solve } from './solver';
-import { CAPACITY, COLORS, MERGE_COUNT, type Level, type OrderItem } from './types';
+import { CAPACITY, COLORS, MERGE_COUNT, NARROW_CAPACITY, type Level, type OrderItem } from './types';
 
 export type Range = [number, number];
 
@@ -63,6 +63,11 @@ export interface GenParams {
    */
   paint?: Range;
   repaint?: Range;
+  /**
+   * Узкие полки (этап 10.3): сколько обычных полок с деталями сделать узкими (вмещают 2). Кандидат берётся, только если
+   * узкая полка мешает: без неё решение короче или кратчайших решений больше.
+   */
+  narrow?: Range;
   /** Предел перебора решателя для кандидата (по умолчанию GEN_MAX_STATES); тяжёлые механики сразу режут его до предела подбора. */
   maxStates?: number;
   /** Режим дизайнера: готовый набор деталей и заказ (тогда colors/positions/wheels не используются). */
@@ -80,6 +85,7 @@ export interface CandidateLevel {
   locks?: number[];
   queue?: Record<string, number>[];
   paint?: string[];
+  narrow?: number[];
 }
 
 export interface Candidate {
@@ -88,7 +94,7 @@ export interface Candidate {
   metrics: Metrics;
 }
 
-export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box' | 'lock' | 'queue' | 'grease' | 'paint';
+export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box' | 'lock' | 'queue' | 'grease' | 'paint' | 'narrow';
 
 /** Перебор решателя в генераторе — чтобы подсказка на телефоне потом тоже справлялась. */
 export const GEN_MAX_STATES = 600_000;
@@ -165,12 +171,14 @@ export function makePieces(r: () => number, colors: number, positions: number, w
 }
 
 /** Раскладывает детали по полкам: пустые полки сверху, остальные — случайно, не больше CAPACITY. */
-export function deal(r: () => number, pieces: string[], shelves: number, empty: number): string[][] | null {
+export function deal(r: () => number, pieces: string[], shelves: number, empty: number, caps?: number[]): string[][] | null {
   const out: string[][] = Array.from({ length: shelves }, () => []);
   const usable = shelves - empty;
-  if (pieces.length > usable * CAPACITY) return null;
+  const cap = (i: number) => caps?.[i] ?? CAPACITY;
+  if (pieces.length > out.slice(0, usable).reduce((a, _, i) => a + cap(i), 0)) return null;
   for (const p of shuffle(r, pieces.slice())) {
-    const free = out.slice(0, usable).map((s, i) => (s.length < CAPACITY ? i : -1)).filter((i) => i >= 0);
+    const free = out.slice(0, usable).map((s, i) => (s.length < cap(i) ? i : -1)).filter((i) => i >= 0);
+    if (!free.length) return null;
     out[free[Math.floor(r() * free.length)]].push(p);
   }
   return out;
@@ -186,8 +194,10 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   const paintN = p.paint ? pick(r, p.paint) : 0;
   // Камера стоит на пустой полке: пустых — не меньше камер.
   const empty = Math.min(Math.max(pick(r, p.empty), paintN), shelves - 1);
+  // Узкие полки — среди полок с деталями (пустые сверху остаются обычными), каждая на 2 места меньше.
+  const narrowN = p.narrow ? Math.min(pick(r, p.narrow), shelves - empty - 1) : 0;
   const free = Math.max(pick(r, p.free), empty * CAPACITY);
-  const room = shelves * CAPACITY - free;
+  const room = shelves * CAPACITY - free - narrowN * (CAPACITY - NARROW_CAPACITY);
   let set: { pieces: string[]; order: OrderItem[] } | null;
   if (p.pieces && p.order) set = { pieces: p.pieces, order: p.order };
   else {
@@ -231,8 +241,11 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     }
     set = { ...set, pieces };
   }
-  const layout = deal(r, set.pieces, shelves, empty);
+  const slim = new Set(shuffle(r, Array.from({ length: shelves - empty }, (_, i) => i)).slice(0, narrowN));
+  const caps = Array.from({ length: shelves }, (_, i) => (slim.has(i) ? NARROW_CAPACITY : CAPACITY));
+  const layout = deal(r, set.pieces, shelves, empty, caps);
   if (!layout) return 'pieces';
+  const narrow: boolean[] | undefined = narrowN ? caps.map((c) => c === NARROW_CAPACITY) : undefined;
   let paint: number[] | undefined;
   if (booths.length) {
     // Камеры — на пустые полки сверху, потом каждая меняется местами со случайной полкой.
@@ -243,6 +256,7 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
       const j = Math.floor(r() * shelves);
       [layout[i], layout[j]] = [layout[j], layout[i]];
       [paint[i], paint[j]] = [paint[j], paint[i]];
+      if (narrow) [narrow[i], narrow[j]] = [narrow[j], narrow[i]];
     }
   }
   if (greaseN > 0 && p.greaseTop) {
@@ -281,7 +295,7 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     const value = Math.min(wheels, pick(r, p.lockWheels ?? [1, 1]));
     // Замок на все колёса заказа откроется последним — за ним не должно быть деталей для этих колёс.
     const wheelColors = new Set(set.order.filter((o) => rankOf(o.piece) === 3).map((o) => colorOf(o.piece)));
-    const pool = shuffle(r, layout.map((_, i) => i).filter((i) => layout[i].length >= 2 && (value < wheels || !layout[i].some((q) => wheelColors.has(colorOf(q))))));
+    const pool = shuffle(r, layout.map((_, i) => i).filter((i) => layout[i].length >= 2 && !narrow?.[i] && (value < wheels || !layout[i].some((q) => wheelColors.has(colorOf(q))))));
     if (value < 1 || pool.length < lockN) return 'lock';
     locks = layout.map(() => 0);
     for (const i of pool.slice(0, lockN)) locks[i] = value;
@@ -297,7 +311,7 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     order = forms[0];
     queue = forms.slice(1);
   }
-  const level: Level = { id: 0, name: '', shelves: layout, order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [], ...(locks ? { locks } : {}), ...(queue ? { queue } : {}), ...(paint ? { paint } : {}) };
+  const level: Level = { id: 0, name: '', shelves: layout, order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [], ...(locks ? { locks } : {}), ...(queue ? { queue } : {}), ...(paint ? { paint } : {}), ...(narrow ? { narrow } : {}) };
   if (validateLevel(level).length) return 'invalid';
   const MS = p.maxStates ?? GEN_MAX_STATES;
   const plain = solve(initialState(level), { magnet: false, maxStates: MS });
@@ -311,6 +325,16 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
       const a = countShortest(initialState(level), MS);
       const b = countShortest(initialState(open), MS);
       if (a.capped || b.capped || a.paths >= b.paths) return 'lock';
+    }
+  }
+  if (narrow) {
+    // Узкая полка должна мешать: обычная на её месте давала бы решение короче или больше кратчайших решений.
+    const wide: Level = { ...level, narrow: undefined };
+    const w = solve(initialState(wide), { magnet: false, maxStates: MS });
+    if (w.solvable && w.minMoves >= plain.minMoves) {
+      const a = countShortest(initialState(level), MS);
+      const b = countShortest(initialState(wide), MS);
+      if (a.capped || b.capped || a.paths >= b.paths) return 'narrow';
     }
   }
   if (queue) {
@@ -376,14 +400,14 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   }
   return {
     id: '',
-    level: { moves, stars, magnet: p.magnet, order: toJsonOrder(order), shelves: layout.map((s) => s.map(pieceName)), ...(locks ? { locks } : {}), ...(queue ? { queue: queue.map(toJsonOrder) } : {}), ...(paint ? { paint: paint.map(paintName) } : {}) },
+    level: { moves, stars, magnet: p.magnet, order: toJsonOrder(order), shelves: layout.map((s) => s.map(pieceName)), ...(locks ? { locks } : {}), ...(queue ? { queue: queue.map(toJsonOrder) } : {}), ...(paint ? { paint: paint.map(paintName) } : {}), ...(narrow ? { narrow: narrow.map(Number) } : {}) },
     metrics,
   };
 }
 
 /** Ключ раскладки: перестановки полок — одна и та же раскладка. */
 export function layoutKey(c: CandidateLevel): string {
-  return c.shelves.map((s, i) => s.join('') + (c.locks?.[i] ? `@${c.locks[i]}` : '') + (c.paint?.[i] ? `%${c.paint[i]}` : '')).sort().join('|') + '#' + JSON.stringify(c.order) + (c.queue ? JSON.stringify(c.queue) : '');
+  return c.shelves.map((s, i) => s.join('') + (c.locks?.[i] ? `@${c.locks[i]}` : '') + (c.paint?.[i] ? `%${c.paint[i]}` : '') + (c.narrow?.[i] ? '^' : '')).sort().join('|') + '#' + JSON.stringify(c.order) + (c.queue ? JSON.stringify(c.queue) : '');
 }
 
 /** Сколько колёс и шестерёнок в заказе — для отчётов. */

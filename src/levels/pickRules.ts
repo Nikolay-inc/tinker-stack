@@ -5,7 +5,7 @@ import { parsePiece, rankOf } from '../core/pieces';
 import { MAX_STEP, MIN_FIRST_MOVES, type Mechanic, type Slot } from './curve';
 
 /** Механики, которые уже есть в игре (остальные из плана появятся на этапах 5–10). */
-export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue', 'grease', 'paint'];
+export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue', 'grease', 'paint', 'narrow'];
 
 /** Чего не хватает механик места — уровень под него пока не подобрать. */
 export function missingMechanics(slot: Slot): Mechanic[] {
@@ -59,6 +59,13 @@ export function greaseRange(slot: Slot): [number, number] {
 export function paintRange(slot: Slot): [number, number] {
   if (!slot.needs.includes('paint') && !slot.allows.includes('paint')) return [0, 0];
   if (!slot.needs.includes('paint') || slot.intro.length || slot.role === 'easy' || slot.role === 'breather') return [1, 1];
+  return [1, 2];
+}
+
+/** Сколько узких полок на месте плана (этап 10.3): знакомство, лёгкие и передышка — 1, остальные — 1–2. */
+export function narrowRange(slot: Slot): [number, number] {
+  if (!slot.needs.includes('narrow') && !slot.allows.includes('narrow')) return [0, 0];
+  if (!slot.needs.includes('narrow') || slot.intro.length || slot.role === 'easy' || slot.role === 'breather') return [1, 1];
   return [1, 2];
 }
 
@@ -118,7 +125,11 @@ export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string
   if (slot.needs.includes('paint') && !booths) return 'нет камеры';
   if (booths && !slot.needs.includes('paint') && !slot.allows.includes('paint')) return 'камера раньше времени';
   if (slot.needs.includes('paint') && !inRange(booths, paintRange(slot))) return 'число камер';
-  const used: Mechanic[] = [...(booths ? ['paint' as const] : []), ...(greases ? ['grease' as const] : []), ...(rusty ? ['rust' as const] : []), ...(boxed ? ['box' as const] : []), ...(locked.length ? ['lock' as const] : []), ...(forms > 1 ? ['queue' as const] : [])];
+  const narrows = (lv.narrow ?? []).filter((n) => n).length;
+  if (slot.needs.includes('narrow') && !narrows) return 'нет узкой полки';
+  if (narrows && !slot.needs.includes('narrow') && !slot.allows.includes('narrow')) return 'узкая полка раньше времени';
+  if (slot.needs.includes('narrow') && !inRange(narrows, narrowRange(slot))) return 'число узких полок';
+  const used: Mechanic[] = [...(narrows ? ['narrow' as const] : []), ...(booths ? ['paint' as const] : []), ...(greases ? ['grease' as const] : []), ...(rusty ? ['rust' as const] : []), ...(boxed ? ['box' as const] : []), ...(locked.length ? ['lock' as const] : []), ...(forms > 1 ? ['queue' as const] : [])];
   if (mixMisfit(slot, used)) return 'смешивание';
   if ((lv.moves === null) !== (slot.reserve === null)) return 'лимит';
   if (lv.moves !== null && slot.reserve && !inRange(lv.moves - m.minMoves, slot.reserve)) return 'запас';

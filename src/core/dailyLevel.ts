@@ -51,6 +51,8 @@ export function remixLevel(level: Level, seed: number): Level {
     ...(level.locks ? { locks: order.map((i) => level.locks![i] ?? 0) } : {}),
     // Камера едет вместе со своей полкой и перекрашивается той же таблицей.
     ...(level.paint ? { paint: order.map((i) => { const c = level.paint![i] ?? -1; return c < 0 ? -1 : COLORS.indexOf(map[COLORS[c]]); }) } : {}),
+    // Узкая полка тоже едет со своей полкой.
+    ...(level.narrow ? { narrow: order.map((i) => level.narrow![i] ?? false) } : {}),
     tutorial: null,
     intro: [],
     ease: undefined,

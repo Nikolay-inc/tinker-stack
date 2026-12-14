@@ -8,7 +8,7 @@ import { parseLevel } from './core/level';
 import type { Action, State } from './core/types';
 import { SaveService } from './save/SaveService';
 
-export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust' | 'box' | 'lock' | 'queue' | 'grease' | 'paint';
+export type RuleId = 'merge' | 'chain' | 'magnet' | 'rust' | 'box' | 'lock' | 'queue' | 'grease' | 'paint' | 'narrow';
 
 /** Шаг демонстрации: перенос (палец тянет группу), неудачный перенос (полка трясётся), магнит. */
 export type DemoStep = { move: [number, number] } | { fail: [number, number] } | { magnet: number };
@@ -23,6 +23,8 @@ export interface DemoPhase {
   queue?: Record<string, number>[];
   /** Покрасочные камеры по полкам (этап 10.2): буква цвета или ''. */
   paint?: string[];
+  /** Узкие полки (этап 10.3): 1 — узкая. */
+  narrow?: number[];
   steps: DemoStep[];
 }
 
@@ -85,13 +87,18 @@ export const RULE_CARDS: Record<RuleId, RuleCard> = {
     id: 'paint',
     phases: [{ shelves: [['r1', 'r1', 'r1'], ['g1', 'b1'], []], order: { r2: 1 }, paint: ['', '', 'r'], steps: [{ move: [1, 2] }, { move: [0, 2] }] }],
   },
+  // На узкую полку третья гайка не влезает; две с неё — к двум другим, и четвёрка сливается (этап 10.3).
+  narrow: {
+    id: 'narrow',
+    phases: [{ shelves: [['r1'], ['r1', 'r1'], ['b1', 'r1']], order: { r2: 1 }, narrow: [0, 1, 0], steps: [{ fail: [2, 1] }, { move: [2, 0] }, { move: [1, 0] }] }],
+  },
 };
 
 /** На каком уровне карточка показывается впервые. merge — только в «Как играть»: на уровне 1 учит рука, без текста. */
-export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21, box: 31, lock: 41, queue: 51, grease: 61, paint: 71 };
+export const RULE_LEVEL: Record<RuleId, number | null> = { merge: null, chain: 4, magnet: 6, rust: 21, box: 31, lock: 41, queue: 51, grease: 61, paint: 71, narrow: 81 };
 
 /** Порядок карточек в «Как играть». */
-export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust', 'box', 'lock', 'queue', 'grease', 'paint'];
+export const RULE_ORDER: readonly RuleId[] = ['merge', 'chain', 'magnet', 'rust', 'box', 'lock', 'queue', 'grease', 'paint', 'narrow'];
 
 const tipId = (id: RuleId) => `rule_${id}`;
 
@@ -122,7 +129,7 @@ export function openedRules(unlocked: number): RuleId[] {
 
 /** Состояние мини-сцены демонстрации. */
 export function demoState(ph: DemoPhase): State {
-  return initialState(parseLevel(0, { name: '', shelves: ph.shelves, order: ph.order, moves: null, magnet: ph.steps.some((s) => 'magnet' in s), locks: ph.locks, queue: ph.queue, paint: ph.paint }));
+  return initialState(parseLevel(0, { name: '', shelves: ph.shelves, order: ph.order, moves: null, magnet: ph.steps.some((s) => 'magnet' in s), locks: ph.locks, queue: ph.queue, paint: ph.paint, narrow: ph.narrow }));
 }
 
 export function demoAction(step: DemoStep): Action {

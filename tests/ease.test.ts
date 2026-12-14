@@ -58,14 +58,15 @@ describe('облегчение при серии поражений (ease)', () 
 });
 
 describe('подбор под план (pickRules)', () => {
-  it('места с нереализованной механикой пропускаются', () => {
+  it('все механики плана реализованы', () => {
     expect(missingMechanics(slotOf(21)!)).toEqual([]);
     expect(missingMechanics(slotOf(31)!)).toEqual([]);
     expect(missingMechanics(slotOf(41)!)).toEqual([]);
     expect(missingMechanics(slotOf(51)!)).toEqual([]);
     expect(missingMechanics(slotOf(61)!)).toEqual([]);
     expect(missingMechanics(slotOf(71)!)).toEqual([]);
-    expect(missingMechanics(slotOf(81)!)).toEqual(['conveyor']);
+    expect(missingMechanics(slotOf(81)!)).toEqual([]);
+    expect(missingMechanics(slotOf(90)!)).toEqual([]);
     expect(missingMechanics(slotOf(15)!)).toEqual([]);
   });
 

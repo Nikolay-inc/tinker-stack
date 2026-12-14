@@ -39,6 +39,8 @@ export function stateKey(s: State): string {
   // Покрасочная камера (этап 10.2) — тоже свойство полки: её цвет входит в ключ полки.
   let shelves = hasLocks(s) ? s.shelves.map((sh, i) => (s.locks[i] ? `${sh}@${s.locks[i]}` : sh)) : s.shelves.slice();
   if (s.paint && s.paint.length) shelves = shelves.map((sh, i) => (s.paint[i] >= 0 ? `${sh}%${s.paint[i]}` : sh));
+  // Узкая полка (этап 10.3) вмещает меньше — тоже свойство полки.
+  if (s.narrow && s.narrow.length) shelves = shelves.map((sh, i) => (s.narrow[i] ? `${sh}^` : sh));
   return shelves.sort().join('|') + (s.form ? '#f' + s.form : '') + '#' + s.need.join(',') + '#m' + s.magnets + (s.keys ? '#k' + s.keys : '') + spare;
 }
 

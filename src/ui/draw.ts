@@ -12,6 +12,7 @@ import { BG_H, CAR_H, CAR_W, CONE_TEX, DECOR_PAD, decorTextures, drawCar, drawCo
 import { decorLayout, type Rect } from './decorLayout';
 import { drawPadlock, LOCK_TEX } from './lockView';
 import { drawSprayGun, GUN_TEX, gunKey } from './paintView';
+import { CHEST_TEX, drawToolChest } from './narrowView';
 
 export { PIECE_TEX };
 
@@ -62,6 +63,7 @@ export function createTextures(scene: Phaser.Scene) {
   canvasTex(scene, 'hand', 150, 190, drawHand);
   canvasTex(scene, 'piece-box', PIECE_TEX, PIECE_TEX, drawBox);
   canvasTex(scene, 'lock-pad', LOCK_TEX.w, LOCK_TEX.h, drawPadlock);
+  canvasTex(scene, 'narrow-chest', CHEST_TEX.w, CHEST_TEX.h, drawToolChest);
   COLORS.forEach((c, i) => canvasTex(scene, gunKey(i), GUN_TEX.w, GUN_TEX.h, (ctx) => drawSprayGun(ctx, c)));
   for (const r of [1, 2] as const) canvasTex(scene, pieceKey(grease(r)), PIECE_TEX, PIECE_TEX, (ctx) => drawGrease(ctx, r));
   for (const c of COLORS) for (let r = 1; r <= MAX_RANK; r++) {

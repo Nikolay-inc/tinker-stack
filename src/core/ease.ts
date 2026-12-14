@@ -14,7 +14,7 @@ import { mulberry32 } from './generator';
 import { validateLevel } from './level';
 import { safetyReport } from './safety';
 import { solve } from './solver';
-import { CAPACITY, type EaseStep, type Level, type PieceCode } from './types';
+import { CAPACITY, NARROW_CAPACITY, type EaseStep, type Level, type PieceCode } from './types';
 
 export type { EaseStep };
 
@@ -66,7 +66,8 @@ function redeal(r: () => number, level: Level, n: number, empty: number): PieceC
     [bag[i], bag[j]] = [bag[j], bag[i]];
   }
   for (const p of bag) {
-    const free = idx.slice(0, usable).filter((i) => out[i].length < CAPACITY);
+    // Узкая полка (этап 10.3) вмещает меньше.
+    const free = idx.slice(0, usable).filter((i) => out[i].length < (level.narrow?.[i] ? NARROW_CAPACITY : CAPACITY));
     if (!free.length) return [];
     out[free[Math.floor(r() * free.length)]].push(p);
   }

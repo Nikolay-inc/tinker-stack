@@ -30,6 +30,7 @@ import {
   orderProgress,
   outOfMoves,
   paintOf,
+  capOf,
   starsFor,
   topGroup,
   unstashCount,
@@ -59,6 +60,7 @@ import { drawBolt, drawCoin } from '../ui/currency';
 import { addBackground, Button, drawIcon, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { LOCKED_TINT, LockView } from '../ui/lockView';
 import { PaintView } from '../ui/paintView';
+import { NarrowView } from '../ui/narrowView';
 import { drawPlank, drawRack } from '../ui/garage';
 import { arrowStart, placePlaque } from '../ui/plaque';
 import type { Rect } from '../ui/decorLayout';
@@ -101,7 +103,7 @@ interface Plaque {
 }
 
 /** Порядок новинок на уровне: сначала главная по смыслу (механика, лимит ходов), потом остальные. */
-const INTRO_ORDER = ['paint', 'grease', 'queue', 'lock', 'box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
+const INTRO_ORDER = ['narrow', 'paint', 'grease', 'queue', 'lock', 'box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
 /** Притушить ржавую деталь, которую нельзя взять (светлее, чем обычную закрытую). */
 const RUSTY_TINT = 0xd6c8ba;
 
@@ -169,6 +171,7 @@ export class GameScene extends Phaser.Scene {
   private lockViews: (LockView | null)[] = [];
   /** Покрасочные камеры по полкам (этап 10.2): не меняются за уровень. */
   private paintViews: (PaintView | null)[] = [];
+  private narrowViews: (NarrowView | null)[] = [];
   private orderSlots: OrderSlot[] = [];
   private movesText!: Phaser.GameObjects.Text;
   private movesLabel!: Phaser.GameObjects.Text;
@@ -514,6 +517,8 @@ export class GameScene extends Phaser.Scene {
       const c = paintOf(this.state, i);
       return c >= 0 ? new PaintView(this, box, L.piece, c) : null;
     });
+    // Узкая полка (этап 10.3): правую половину доски занимает ящик с инструментом.
+    this.narrowViews = L.shelves.map((_, i) => (this.state.narrow?.[i] ? new NarrowView(this, L, i) : null));
     L.shelves.forEach((box, i) => {
       // Доска полки — своя графика, чтобы пружинить от приземления деталей.
       const g = this.add.graphics().setDepth(1);
@@ -970,7 +975,11 @@ export class GameScene extends Phaser.Scene {
       this.shakeShelf(i, true);
       // На смазку сверху — только такую же деталь, как под ней: короткое напоминание правила (этап 10.1).
       const dst = this.state.shelves[i];
-      if (dst && isGrease(dst[dst.length - 1])) this.showToast(t('grease_stuck'));
+      // Узкая полка полна: места на ней только на две детали (этап 10.3).
+      if (this.narrowViews[i] && dst.length >= capOf(this.state, i)) {
+        this.narrowViews[i]!.shake();
+        this.showToast(t('narrow_full'));
+      } else if (dst && isGrease(dst[dst.length - 1])) this.showToast(t('grease_stuck'));
       // Камера занята: красит только пустая, в занятую — лишь детали её цвета (этап 10.2).
       else if (dst && paintOf(this.state, i) >= 0 && dst.length < 4) this.showToast(t('paint_busy'));
       this.deselect(false);
@@ -1998,10 +2007,6 @@ export class GameScene extends Phaser.Scene {
     this.showGuide(pick, 2);
   }
 
-  /**
-   * Знакомство со смазкой (уровень 61): рука показывает ход с каплей — её перенос или деталь на неё — после которого
-   * уровень ещё выигрывается (лучше — ход подсказки); такого нет — обычная подсказка.
-   */
   /** Рука показывает перенос в покрасочную камеру, после которого уровень ещё выигрывается (знакомство, этап 10.2). */
   private paintHint() {
     if (this.ended || this.busy || this.overlay) return;
@@ -2018,6 +2023,27 @@ export class GameScene extends Phaser.Scene {
     this.showGuide(pick, 2);
   }
 
+  /** Рука показывает ход с узкой полкой (на неё или с неё), после которого уровень ещё выигрывается (знакомство, этап 10.3). */
+  private narrowHint() {
+    if (this.ended || this.busy || this.overlay) return;
+    const rem = this.remaining();
+    const slim = (a: Action) => {
+      if (a.kind !== 'move' || !(this.narrowViews[a.from] || this.narrowViews[a.to])) return false;
+      const r = apply(this.state, a);
+      return !!r && solvableFrom(r.state, rem === null ? null : rem - 1);
+    };
+    const h = hint(this.state, rem);
+    const pick = h.kind === 'action' && slim(h.action) ? h.action : meaningfulMoves(this.state).find(slim);
+    if (!pick) return this.autoHint();
+    this.lastActive = this.time.now;
+    logEvent({ ev: 'auto_hint', level: this.logId, attempt: this.attempt, moves: this.state.moves });
+    this.showGuide(pick, 2);
+  }
+
+  /**
+   * Знакомство со смазкой (уровень 61): рука показывает ход с каплей — её перенос или деталь на неё — после которого
+   * уровень ещё выигрывается (лучше — ход подсказки); такого нет — обычная подсказка.
+   */
   private greaseHint() {
     if (this.ended || this.busy || this.overlay) return;
     const rem = this.remaining();
@@ -2098,6 +2124,20 @@ export class GameScene extends Phaser.Scene {
           after: () => {
             views.forEach((v) => v.pulse(false));
             this.paintHint();
+          },
+        };
+    }
+    if (intro.includes('narrow')) {
+      // Ящики на узких полках пульсируют, плашка у свободной части первой, потом рука показывает ход с узкой полкой.
+      const views = this.narrowViews.filter((v): v is NarrowView => !!v);
+      if (views.length)
+        steps.narrow = {
+          text: t('intro_narrow'),
+          at: { x: views[0].cx, y: views[0].cy },
+          before: () => views.forEach((v) => v.pulse(true)),
+          after: () => {
+            views.forEach((v) => v.pulse(false));
+            this.narrowHint();
           },
         };
     }

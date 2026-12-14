@@ -2,7 +2,7 @@
 
 import { mergeOf } from './game';
 import { clean, code, colorOf, isGrease, isHidden, isObstacle, parsePiece, rankOf } from './pieces';
-import { CAPACITY, COLORS, MERGE_COUNT, type Color, type Level, type OrderItem, type Tutorial } from './types';
+import { CAPACITY, COLORS, MERGE_COUNT, NARROW_CAPACITY, type Color, type Level, type OrderItem, type Tutorial } from './types';
 
 export interface LevelJson {
   name: string;
@@ -22,6 +22,8 @@ export interface LevelJson {
   queue?: Record<string, number>[];
   /** Покрасочные камеры (этап 10.2): по полкам снизу вверх — буква цвета камеры или '' (обычная полка). */
   paint?: string[];
+  /** Узкие полки (этап 10.3): по полкам снизу вверх — 1 узкая (вмещает 2 детали), 0 обычная. */
+  narrow?: number[];
   /** Заранее посчитанное облегчение (npm run ease): полки, лимит, минимум ходов. */
   ease?: { shelves: string[][]; moves: number | null; minMoves: number }[];
 }
@@ -57,6 +59,7 @@ export function parseLevel(id: number, json: LevelJson): Level {
     ...(json.locks?.some((n) => n > 0) ? { locks: json.locks } : {}),
     ...(json.queue?.length ? { queue: json.queue.map(parseOrder) } : {}),
     ...(json.paint?.some((c) => c) ? { paint: json.paint.map(parsePaint) } : {}),
+    ...(json.narrow?.some((n) => n) ? { narrow: json.narrow.map((n) => !!n) } : {}),
     ease: json.ease?.map((e) => ({ shelves: e.shelves.map((s) => s.map(parsePiece)), moves: e.moves, minMoves: e.minMoves })),
   };
 }
@@ -102,13 +105,14 @@ export function greaseAssignments(level: Level): string[][] {
 export function validateLevel(level: Level): string[] {
   const err: string[] = [];
   if (level.shelves.length < 3 || level.shelves.length > 8) err.push(`полок ${level.shelves.length}, можно 3–8`);
+  const cap = (i: number) => (level.narrow?.[i] ? NARROW_CAPACITY : CAPACITY);
   level.shelves.forEach((s, i) => {
-    if (s.length > CAPACITY) err.push(`на полке ${i + 1} больше ${CAPACITY} деталей`);
+    if (s.length > cap(i)) err.push(`на полке ${i + 1} больше ${cap(i)} деталей`);
     if (s.length >= MERGE_COUNT && mergeOf(s.join(''))) err.push(`полка ${i + 1} сливается сразу на старте`);
     if (s.some((p, k) => k > 0 && isGrease(p) && isGrease(s[k - 1]))) err.push(`полка ${i + 1}: две смазки подряд`);
     if (s.length && isHidden(s[s.length - 1])) err.push(`полка ${i + 1}: сверху деталь в ящике (верхняя должна быть открыта)`);
   });
-  if (!level.shelves.some((s) => s.length < CAPACITY)) err.push('нет свободного места');
+  if (!level.shelves.some((s, i) => s.length < cap(i))) err.push('нет свободного места');
   if (level.order.length === 0) err.push('пустой заказ');
   if (level.queue) {
     if (level.queue.some((f) => f.length === 0)) err.push('пустой бланк в очереди');
@@ -153,6 +157,15 @@ export function validateLevel(level: Level): string[] {
       if (level.shelves[i].some((p) => !isGrease(p) && (isObstacle(p) || colorOf(p) !== COLORS[c]))) err.push(`полка ${i + 1}: на камере детали не её цвета`);
     });
     if (level.shelves.every((_, i) => (level.paint![i] ?? -1) >= 0)) err.push('все полки — камеры');
+  }
+  // Узкие полки: не все полки узкие; узкая не бывает камерой или на замке (одно свойство на полку).
+  if (level.narrow) {
+    if (level.narrow.length > level.shelves.length) err.push(`узких полок ${level.narrow.length}, а полок ${level.shelves.length}`);
+    if (level.shelves.every((_, i) => level.narrow![i])) err.push('все полки узкие');
+    level.narrow.forEach((n, i) => {
+      if (n && (level.paint?.[i] ?? -1) >= 0) err.push(`полка ${i + 1}: узкая полка не может быть камерой`);
+      if (n && (level.locks?.[i] ?? 0) > 0) err.push(`полка ${i + 1}: узкая полка не может быть на замке`);
+    });
   }
   if (level.moves !== null) {
     if (!level.stars) err.push('у уровня с лимитом нет порогов звёзд');
