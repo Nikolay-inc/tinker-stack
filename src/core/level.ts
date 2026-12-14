@@ -1,7 +1,7 @@
 // Разбор уровня из JSON и проверка, что количества деталей «сходятся».
 
 import { mergeOf } from './game';
-import { clean, code, colorOf, isGrease, isHidden, parsePiece, rankOf } from './pieces';
+import { clean, code, colorOf, isGrease, isHidden, isObstacle, parsePiece, rankOf } from './pieces';
 import { CAPACITY, COLORS, MERGE_COUNT, type Color, type Level, type OrderItem, type Tutorial } from './types';
 
 export interface LevelJson {
@@ -20,9 +20,22 @@ export interface LevelJson {
   locks?: number[];
   /** Очередь заказов (этап 8.3): следующие бланки после order, в том же виде. */
   queue?: Record<string, number>[];
+  /** Покрасочные камеры (этап 10.2): по полкам снизу вверх — буква цвета камеры или '' (обычная полка). */
+  paint?: string[];
   /** Заранее посчитанное облегчение (npm run ease): полки, лимит, минимум ходов. */
   ease?: { shelves: string[][]; moves: number | null; minMoves: number }[];
 }
+
+/** Буква цвета камеры → номер цвета ('' — не камера, −1). */
+export function parsePaint(c: string): number {
+  if (!c) return -1;
+  const i = COLORS.indexOf(c as Color);
+  if (i < 0) throw new Error(`Неизвестный цвет камеры «${c}»`);
+  return i;
+}
+
+/** Номер цвета камеры → буква для JSON. */
+export const paintName = (i: number): string => (i >= 0 ? COLORS[i] : '');
 
 const parseOrder = (o: Record<string, number>): OrderItem[] => Object.entries(o).map(([p, count]) => ({ piece: parsePiece(p), count }));
 
@@ -43,6 +56,7 @@ export function parseLevel(id: number, json: LevelJson): Level {
     intro: json.intro ?? [],
     ...(json.locks?.some((n) => n > 0) ? { locks: json.locks } : {}),
     ...(json.queue?.length ? { queue: json.queue.map(parseOrder) } : {}),
+    ...(json.paint?.some((c) => c) ? { paint: json.paint.map(parsePaint) } : {}),
     ease: json.ease?.map((e) => ({ shelves: e.shelves.map((s) => s.map(parsePiece)), moves: e.moves, minMoves: e.minMoves })),
   };
 }
@@ -111,8 +125,10 @@ export function validateLevel(level: Level): string[] {
   // Смазка заменяет одну деталь своего уровня: баланс сходится, если её можно считать деталью какого-то цвета.
   let best: string[] = [];
   let bestErr: string[] | null = null;
+  const booths = new Set((level.paint ?? []).filter((c) => c >= 0).map((c) => COLORS[c]));
   for (const extra of greaseAssignments(level)) {
-    const e = balanceErrors(colorBalance(level, extra));
+    const bal = colorBalance(level, extra);
+    const e = booths.size ? paintBalanceErrors(bal, booths) : balanceErrors(bal);
     if (!bestErr || e.length < bestErr.length) {
       bestErr = e;
       best = extra;
@@ -129,9 +145,42 @@ export function validateLevel(level: Level): string[] {
     if (most > wheels) err.push(`замок на ${most} кол., а собрать можно ${wheels}`);
     if (level.locks.every((n) => n > 0)) err.push('все полки на замке');
   }
+  // Камеры: по одному цвету на полку; на камере лежат только детали её цвета (и смазка); не все полки — камеры.
+  if (level.paint) {
+    if (level.paint.length > level.shelves.length) err.push(`камер ${level.paint.length}, а полок ${level.shelves.length}`);
+    level.paint.forEach((c, i) => {
+      if (c < 0 || !level.shelves[i]) return;
+      if (level.shelves[i].some((p) => !isGrease(p) && (isObstacle(p) || colorOf(p) !== COLORS[c]))) err.push(`полка ${i + 1}: на камере детали не её цвета`);
+    });
+    if (level.shelves.every((_, i) => (level.paint![i] ?? -1) >= 0)) err.push('все полки — камеры');
+  }
   if (level.moves !== null) {
     if (!level.stars) err.push('у уровня с лимитом нет порогов звёзд');
   } else if (level.stars) err.push('у уровня без лимита не должно быть порогов звёзд');
+  return err;
+}
+
+/**
+ * Баланс уровня с покрасочными камерами (этап 10.2): камера перекрашивает любую деталь в свой цвет, поэтому точного
+ * равенства нет — цвет камеры может добрать детали из лишних деталей других цветов (в гайках: шестерёнка = 4, колесо = 16).
+ * Остаток на полках допустим; решаемость проверяет решатель (verify, генератор).
+ */
+function paintBalanceErrors(balance: ColorBalance[], booths: Set<Color>): string[] {
+  const err: string[] = [];
+  const units = (b: ColorBalance) => b.start[0] + MERGE_COUNT * b.start[1];
+  const needU = (b: ColorBalance) => MERGE_COUNT * b.order[0] + MERGE_COUNT * MERGE_COUNT * b.order[1];
+  let surplus = 0;
+  let deficit = 0;
+  for (const b of balance) {
+    const tag = `цвет ${b.color}`;
+    if (b.start[2] > 0) err.push(`${tag}: звёзды на старте не нужны`);
+    const d = units(b) - needU(b);
+    if (booths.has(b.color)) {
+      if (d < 0) deficit -= d;
+    } else if (d < 0) err.push(`${tag}: деталей не хватает на заказ, а камеры такого цвета нет`);
+    else surplus += d;
+  }
+  if (deficit > surplus) err.push(`камере не из чего добрать ${deficit} гаек (лишних деталей других цветов — ${surplus})`);
   return err;
 }
 

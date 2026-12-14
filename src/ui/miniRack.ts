@@ -3,9 +3,10 @@
 // сливаются, собранная деталь из заказа улетает в мини-бланк. Палец показывает ход — как рука-подсказка.
 
 import Phaser from 'phaser';
-import { apply, topGroup } from '../core/game';
+import { apply, paintOf, topGroup } from '../core/game';
 import { isObstacle } from '../core/pieces';
 import { LOCKED_TINT, LockView } from './lockView';
+import { PaintView } from './paintView';
 import type { Action, State } from '../core/types';
 import { HAND_TIP, pieceKey, PIECE_TEX } from './draw';
 import { drawPlank, drawRack } from './garage';
@@ -22,6 +23,7 @@ export class MiniRack {
   private orderIcons: { img: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; piece: string; form: number; count: number }[] = [];
   private hand: Phaser.GameObjects.Image;
   private locks: (LockView | null)[] = [];
+  private booths: (PaintView | null)[] = [];
   private scale: number;
   state: State;
 
@@ -43,6 +45,7 @@ export class MiniRack {
       g.setPosition(box.x, box.baseY).setRotation(SHELF_TILT);
       this.planks.push(g);
     }
+    this.booths = this.L.shelves.map((box, i) => (paintOf(state, i) >= 0 ? new PaintView(scene, box, this.L.piece, paintOf(state, i), 26, 1.5) : null));
     // Мини-бланк: детали заказа с числом; очередь (этап 8.3) — все бланки через стрелку.
     const forms = state.forms?.length > 1 ? state.forms : [state.orderPieces.map((piece, i) => ({ piece, count: state.need[i] }))];
     const items = forms.flatMap((f, fi) => f.map((o) => ({ ...o, form: fi })));
@@ -169,6 +172,14 @@ export class MiniRack {
     for (const { m, img } of moving) {
       this.pieces[m.from] = this.pieces[m.from].filter((x) => x !== img);
       this.pieces[m.to][m.toIndex] = img;
+    }
+    // Камера: краскопульт пшикает, детали меняют цвет (этап 10.2).
+    if (r.fx.painted) {
+      const f = r.fx.painted;
+      this.booths[f.shelf]?.spray(f.indices.map((k) => this.slot(f.shelf, k)));
+      await this.wait(160);
+      for (const k of f.indices) this.pieces[f.shelf][k]?.setTexture(pieceKey(f.to));
+      await this.wait(260);
     }
     // Ящик открылся: крышка отлетает, внутри — деталь (этап 8.1).
     for (const o of r.fx.opened ?? []) {

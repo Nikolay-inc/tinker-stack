@@ -5,7 +5,7 @@ import { parsePiece, rankOf } from '../core/pieces';
 import { MAX_STEP, MIN_FIRST_MOVES, type Mechanic, type Slot } from './curve';
 
 /** Механики, которые уже есть в игре (остальные из плана появятся на этапах 5–10). */
-export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue', 'grease'];
+export const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue', 'grease', 'paint'];
 
 /** Чего не хватает механик места — уровень под него пока не подобрать. */
 export function missingMechanics(slot: Slot): Mechanic[] {
@@ -55,6 +55,19 @@ export function greaseRange(slot: Slot): [number, number] {
   return [1, 2];
 }
 
+/** Сколько покрасочных камер на месте плана (этап 10.2): знакомство, лёгкие, передышка и смешивание — 1, остальные — 1–2. */
+export function paintRange(slot: Slot): [number, number] {
+  if (!slot.needs.includes('paint') && !slot.allows.includes('paint')) return [0, 0];
+  if (!slot.needs.includes('paint') || slot.intro.length || slot.role === 'easy' || slot.role === 'breather') return [1, 1];
+  return [1, 2];
+}
+
+/** Сколько гаек цвета камеры перекрасить в другие цвета (генератор): знакомство и лёгкие — 2–3, остальные — 3–5. */
+export function repaintRange(slot: Slot): [number, number] {
+  if (slot.intro.length || slot.role === 'easy' || slot.role === 'breather') return [2, 3];
+  return [3, 5];
+}
+
 /** Сколько деталей в ящиках на месте плана (этап 8.1): знакомство — 2, лёгкие и передышка — 2–3, остальные — 3–5. */
 export function boxRange(slot: Slot): [number, number] {
   if (!slot.needs.includes('box') && !slot.allows.includes('box')) return [0, 0];
@@ -101,7 +114,11 @@ export function misfit(slot: Slot, c: Candidate, prevMin: number | null): string
   if (greases && !slot.needs.includes('grease') && !slot.allows.includes('grease')) return 'смазка раньше времени';
   if (slot.needs.includes('grease') && !inRange(greases, greaseRange(slot))) return 'число смазок';
   if (slot.intro.includes('grease') && !lv.shelves.some((s) => s.length && s[s.length - 1][0] === 'o')) return 'капля не сверху (знакомство)';
-  const used: Mechanic[] = [...(greases ? ['grease' as const] : []), ...(rusty ? ['rust' as const] : []), ...(boxed ? ['box' as const] : []), ...(locked.length ? ['lock' as const] : []), ...(forms > 1 ? ['queue' as const] : [])];
+  const booths = (lv.paint ?? []).filter((c) => c).length;
+  if (slot.needs.includes('paint') && !booths) return 'нет камеры';
+  if (booths && !slot.needs.includes('paint') && !slot.allows.includes('paint')) return 'камера раньше времени';
+  if (slot.needs.includes('paint') && !inRange(booths, paintRange(slot))) return 'число камер';
+  const used: Mechanic[] = [...(booths ? ['paint' as const] : []), ...(greases ? ['grease' as const] : []), ...(rusty ? ['rust' as const] : []), ...(boxed ? ['box' as const] : []), ...(locked.length ? ['lock' as const] : []), ...(forms > 1 ? ['queue' as const] : [])];
   if (mixMisfit(slot, used)) return 'смешивание';
   if ((lv.moves === null) !== (slot.reserve === null)) return 'лимит';
   if (lv.moves !== null && slot.reserve && !inRange(lv.moves - m.minMoves, slot.reserve)) return 'запас';

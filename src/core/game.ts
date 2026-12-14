@@ -2,7 +2,7 @@
 // Ящик (этап 8.1): скрытые детали лежат под открытыми; верхняя открывается, как только оказывается сверху полки
 // (openTop после каждого действия, которое что-то с полки забрало).
 
-import { clean, fits, isGrease, isHidden, isObstacle, isRusty, nextRank, rankOf, reveal } from './pieces';
+import { clean, fits, isGrease, isHidden, isObstacle, isRusty, nextRank, paintAs, rankOf, reveal } from './pieces';
 import { CAPACITY, MAGNET_PULL, MAX_RANK, MERGE_COUNT, type Action, type Effects, type Level, type State } from './types';
 
 export interface StartOptions {
@@ -34,8 +34,19 @@ export function initialState(level: Level, opts: StartOptions = {}): State {
     locks: level.locks?.some((n) => n > 0) ? shelves.map((_, i) => Math.max(0, level.locks?.[i] ?? 0)) : [],
     forms: level.queue?.length ? [level.order, ...level.queue] : [],
     form: 0,
+    paint: level.paint?.some((c) => c >= 0) ? shelves.map((_, i) => level.paint?.[i] ?? -1) : [],
   };
 }
+
+/** Цвет покрасочной камеры полки (−1 — не камера). */
+export const paintOf = (s: State, i: number): number => (s.paint && s.paint.length ? (s.paint[i] ?? -1) : -1);
+
+/** Какой станет деталь piece, если положить её на полку to (камера перекрашивает, этап 10.2). */
+export const landed = (s: State, to: number, piece: string): string => {
+  const c = paintOf(s, to);
+  // Красит только пустая камера: пока в ней что-то лежит, туда кладут лишь детали её цвета.
+  return c < 0 || s.shelves[to] ? piece : paintAs(piece, c);
+};
 
 /** Есть ли у уровня очередь заказов (этап 8.3). */
 export const hasQueue = (s: State): boolean => (s.forms?.length ?? 0) > 1;
@@ -124,7 +135,7 @@ export function unstashCount(s: State, slot: number, to: number): number {
   if (!g || dst === undefined || isLocked(s, to)) return 0;
   const space = CAPACITY - dst.length;
   if (space <= 0) return 0;
-  if (dst && !fits(dst, g[0])) return 0;
+  if (dst && !fits(dst, landed(s, to, g[0]))) return 0;
   return Math.min(isGrease(g[0]) ? 1 : g.length, space);
 }
 
@@ -168,7 +179,7 @@ export function moveCount(s: State, from: number, to: number): number {
   const space = CAPACITY - dst.length;
   if (space <= 0) return 0;
   // Положить можно на такую же деталь (ржавая снизу не мешает); смазку — на деталь её уровня и наоборот (этап 10.1).
-  if (dst && !fits(dst, g.piece)) return 0;
+  if (dst && !fits(dst, landed(s, to, g.piece))) return 0;
   return Math.min(isGrease(g.piece) ? 1 : g.count, space);
 }
 
@@ -193,7 +204,10 @@ export function legalMoves(s: State): Action[] {
 export function isMeaningful(s: State, from: number, to: number): boolean {
   const n = moveCount(s, from, to);
   if (n === 0) return false;
-  return !(s.shelves[to] === '' && n === s.shelves[from].length);
+  const src = s.shelves[from];
+  // Перекраска в камере меняет детали — такой перенос осмысленный.
+  if (landed(s, to, src[src.length - 1]) !== src[src.length - 1]) return true;
+  return !(s.shelves[to] === '' && n === src.length);
 }
 
 export function meaningfulMoves(s: State): Action[] {
@@ -325,9 +339,11 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
     const spare = s.spare.slice();
     const g = spare[a.slot];
     const dst = shelves[a.to];
-    shelves[a.to] = dst + g.slice(0, n);
+    const put = landed(s, a.to, g[0]);
+    shelves[a.to] = dst + put.repeat(n);
     spare[a.slot] = g.slice(n);
     fx.spare = { dir: 'out', slot: a.slot, shelf: a.to, piece: g[0], count: n, shelfIndex: dst.length };
+    if (put !== g[0]) fx.painted = { shelf: a.to, indices: Array.from({ length: n }, (_, k) => dst.length + k), from: g[0], to: put };
     locks = settle(shelves, need, s.orderPieces, a.to, fx, locks);
     openTop(shelves, a.to, fx);
     return { state: advanceForm({ ...s, shelves, need, spare, locks, moves: s.moves + 1 }, fx), fx };
@@ -342,7 +358,9 @@ export function apply(s: State, a: Action): { state: State; fx: Effects } | null
       fx.moved.push({ from: a.from, fromIndex: src.length - 1 - k, to: a.to, toIndex: dst.length + k, piece });
     }
     shelves[a.from] = src.slice(0, src.length - n);
-    shelves[a.to] = dst + piece.repeat(n);
+    const put = landed(s, a.to, piece);
+    shelves[a.to] = dst + put.repeat(n);
+    if (put !== piece) fx.painted = { shelf: a.to, indices: Array.from({ length: n }, (_, k) => dst.length + k), from: piece, to: put };
     openTop(shelves, a.from, fx);
     locks = settle(shelves, need, s.orderPieces, a.to, fx, locks);
     openTop(shelves, a.to, fx);

@@ -63,6 +63,11 @@ export interface Level {
    * следующего ждёт на полке и сама улетает, когда её бланк станет текущим.
    */
   queue?: OrderItem[][];
+  /**
+   * Покрасочные камеры (этап 10.2), по полкам снизу вверх: номер цвета камеры (индекс в COLORS) или −1 — обычная полка.
+   * Деталь, положенная на камеру, перекрашивается в её цвет. В JSON — буквы цветов и '' («paint»: ["", "r"]).
+   */
+  paint?: number[];
   /** Что на уровне появляется впервые (src/teach.ts учит каждую новинку; verify сверяет с планом и данными). */
   intro: string[];
 }
@@ -91,6 +96,8 @@ export interface State {
   forms: OrderItem[][];
   /** Номер текущего бланка очереди (need и orderPieces — его позиции). */
   form: number;
+  /** Покрасочные камеры по полкам: номер цвета или −1; [] — камер нет. Общий массив, не меняется. */
+  paint: number[];
 }
 
 export type Action =
@@ -126,4 +133,6 @@ export interface Effects {
   form?: { index: number; pulled: { shelf: number; index: number; piece: string; orderIndex: number }[] } | null;
   /** Собрано колесо (этап 8.2): замки на этих полках стали на одно колесо ближе, opened — какие открылись. */
   locks?: { shelves: number[]; opened: number[] } | null;
+  /** Покрасочная камера перекрасила положенные детали (этап 10.2): полка, какие места, было → стало. */
+  painted?: { shelf: number; indices: number[]; from: string; to: string } | null;
 }

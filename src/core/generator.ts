@@ -5,8 +5,8 @@
 import { analyzeLevel, type Metrics } from './difficulty';
 import { boxFair } from './box';
 import { apply, initialState, starThresholds } from './game';
-import { validateLevel } from './level';
-import { clean, code, colorOf, grease, hide, isGrease, isRusty, pieceName, rankOf } from './pieces';
+import { paintName, validateLevel } from './level';
+import { clean, code, colorOf, colorsOf, grease, hide, isGrease, isRusty, pieceName, rankOf } from './pieces';
 import { countShortest, solve } from './solver';
 import { CAPACITY, COLORS, MERGE_COUNT, type Level, type OrderItem } from './types';
 
@@ -57,6 +57,14 @@ export interface GenParams {
   grease?: Range;
   /** Капля сверху полки (уровень знакомства: рука сразу показывает ход со смазкой). */
   greaseTop?: boolean;
+  /**
+   * Покрасочные камеры (этап 10.2): сколько камер (на пустых полках, цвет — цвет заказа) и сколько гаек цвета камеры
+   * перекрасить в другие цвета (их придётся красить обратно). Кандидат берётся, только если кратчайшее решение красит.
+   */
+  paint?: Range;
+  repaint?: Range;
+  /** Предел перебора решателя для кандидата (по умолчанию GEN_MAX_STATES); тяжёлые механики сразу режут его до предела подбора. */
+  maxStates?: number;
   /** Режим дизайнера: готовый набор деталей и заказ (тогда colors/positions/wheels не используются). */
   pieces?: string[];
   order?: OrderItem[];
@@ -71,6 +79,7 @@ export interface CandidateLevel {
   shelves: string[][];
   locks?: number[];
   queue?: Record<string, number>[];
+  paint?: string[];
 }
 
 export interface Candidate {
@@ -79,7 +88,7 @@ export interface Candidate {
   metrics: Metrics;
 }
 
-export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box' | 'lock' | 'queue' | 'grease';
+export type Reject = 'pieces' | 'invalid' | 'unsolvable' | 'min' | 'safe' | 'first' | 'rust' | 'box' | 'lock' | 'queue' | 'grease' | 'paint';
 
 /** Перебор решателя в генераторе — чтобы подсказка на телефоне потом тоже справлялась. */
 export const GEN_MAX_STATES = 600_000;
@@ -174,7 +183,9 @@ export function toJsonOrder(order: OrderItem[]): Record<string, number> {
 /** Один кандидат или причина, по которой попытка отброшена. */
 export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   const shelves = pick(r, p.shelves);
-  const empty = Math.min(pick(r, p.empty), shelves - 1);
+  const paintN = p.paint ? pick(r, p.paint) : 0;
+  // Камера стоит на пустой полке: пустых — не меньше камер.
+  const empty = Math.min(Math.max(pick(r, p.empty), paintN), shelves - 1);
   const free = Math.max(pick(r, p.free), empty * CAPACITY);
   const room = shelves * CAPACITY - free;
   let set: { pieces: string[]; order: OrderItem[] } | null;
@@ -201,8 +212,39 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     }
     set = { ...set, pieces };
   }
+  // Камеры: цвет — цвет заказа; часть его гаек перекрашена в другие цвета уровня (камера вернёт им цвет).
+  let booths: number[] = [];
+  if (paintN > 0) {
+    const orderColors = shuffle(r, [...new Set(set.order.map((o) => colorOf(o.piece)))]);
+    const palette = [...colorsOf(set.pieces)];
+    if (orderColors.length < paintN || palette.length < 2) return 'paint';
+    const pieces = set.pieces.slice();
+    // Перекрашиваем в цвета-помехи: их лишняя покраска не портит заказ (покраска необратима — так меньше ловушек).
+    const noise = palette.filter((c) => !orderColors.includes(c));
+    for (const b of orderColors.slice(0, paintN)) {
+      const others = noise.length ? noise : palette.filter((c) => c !== b);
+      const nuts = shuffle(r, pieces.map((q, i) => (q === code(b, 1) ? i : -1)).filter((i) => i >= 0));
+      const k = Math.min(nuts.length, pick(r, p.repaint ?? [2, 3]));
+      if (k < 1) return 'paint';
+      for (const i of nuts.slice(0, k)) pieces[i] = code(others[Math.floor(r() * others.length)], 1);
+      booths.push(COLORS.indexOf(b));
+    }
+    set = { ...set, pieces };
+  }
   const layout = deal(r, set.pieces, shelves, empty);
   if (!layout) return 'pieces';
+  let paint: number[] | undefined;
+  if (booths.length) {
+    // Камеры — на пустые полки сверху, потом каждая меняется местами со случайной полкой.
+    paint = layout.map(() => -1);
+    booths.forEach((c, k) => (paint![shelves - 1 - k] = c));
+    for (let k = 0; k < booths.length; k++) {
+      const i = shelves - 1 - k;
+      const j = Math.floor(r() * shelves);
+      [layout[i], layout[j]] = [layout[j], layout[i]];
+      [paint[i], paint[j]] = [paint[j], paint[i]];
+    }
+  }
   if (greaseN > 0 && p.greaseTop) {
     // Первая капля — наверх своей полки.
     const i = layout.findIndex((s) => s.some(isGrease));
@@ -213,7 +255,7 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   // Ржавчина: детали на дне полок (прикипели к доске — к ним надо собрать ещё три такие же), гайки и шестерёнки.
   const rustN = p.rust ? pick(r, p.rust) : 0;
   if (rustN > 0) {
-    const bottoms = shuffle(r, layout.map((_, i) => i).filter((i) => layout[i].length > 1));
+    const bottoms = shuffle(r, layout.map((_, i) => i).filter((i) => layout[i].length > 1 && !(paint && paint[i] >= 0)));
     if (bottoms.length < rustN) return 'rust';
     for (const i of bottoms.slice(0, rustN)) layout[i][0] = layout[i][0].toUpperCase();
   }
@@ -221,7 +263,7 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   const boxN = p.box ? pick(r, p.box) : 0;
   if (boxN > 0) {
     let left = boxN;
-    for (const i of shuffle(r, layout.map((_, i) => i).filter((i) => layout[i].length > 1))) {
+    for (const i of shuffle(r, layout.map((_, i) => i).filter((i) => layout[i].length > 1 && !(paint && paint[i] >= 0)))) {
       const k = Math.min(left, layout[i].length - 1, 1 + Math.floor(r() * 2));
       for (let j = 0; j < k; j++) if (!isRusty(layout[i][j])) {
         layout[i][j] = hide(layout[i][j]);
@@ -255,38 +297,39 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     order = forms[0];
     queue = forms.slice(1);
   }
-  const level: Level = { id: 0, name: '', shelves: layout, order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [], ...(locks ? { locks } : {}), ...(queue ? { queue } : {}) };
+  const level: Level = { id: 0, name: '', shelves: layout, order, moves: null, stars: null, tutorial: null, magnet: p.magnet, intro: [], ...(locks ? { locks } : {}), ...(queue ? { queue } : {}), ...(paint ? { paint } : {}) };
   if (validateLevel(level).length) return 'invalid';
-  const plain = solve(initialState(level), { magnet: false, maxStates: GEN_MAX_STATES });
+  const MS = p.maxStates ?? GEN_MAX_STATES;
+  const plain = solve(initialState(level), { magnet: false, maxStates: MS });
   if (!plain.solvable) return 'unsolvable';
   if (plain.minMoves < p.minMoves[0] || plain.minMoves > p.minMoves[1]) return 'min';
   if (locks) {
     // Замок должен мешать: без него уровень решался бы быстрее или кратчайших решений было бы больше.
     const open: Level = { ...level, locks: undefined };
-    const free = solve(initialState(open), { magnet: false, maxStates: GEN_MAX_STATES });
+    const free = solve(initialState(open), { magnet: false, maxStates: MS });
     if (free.solvable && free.minMoves >= plain.minMoves) {
-      const a = countShortest(initialState(level), GEN_MAX_STATES);
-      const b = countShortest(initialState(open), GEN_MAX_STATES);
+      const a = countShortest(initialState(level), MS);
+      const b = countShortest(initialState(open), MS);
       if (a.capped || b.capped || a.paths >= b.paths) return 'lock';
     }
   }
   if (queue) {
     // Очередь должна мешать: с одним бланком уровень решался бы быстрее или кратчайших решений было бы больше.
     const single: Level = { ...level, order: set.order, queue: undefined };
-    const one = solve(initialState(single), { magnet: false, maxStates: GEN_MAX_STATES });
+    const one = solve(initialState(single), { magnet: false, maxStates: MS });
     if (one.solvable && one.minMoves >= plain.minMoves) {
-      const a = countShortest(initialState(level), GEN_MAX_STATES);
-      const b = countShortest(initialState(single), GEN_MAX_STATES);
+      const a = countShortest(initialState(level), MS);
+      const b = countShortest(initialState(single), MS);
       if (a.capped || b.capped || a.paths >= b.paths) return 'queue';
     }
   }
   if (rustN > 0) {
     // Ржавчина должна работать: без неё уровень решался бы быстрее или кратчайших решений было бы больше.
     const free = initialState({ ...level, shelves: layout.map((s) => s.map(clean)) });
-    const noRust = solve(free, { magnet: false, maxStates: GEN_MAX_STATES });
+    const noRust = solve(free, { magnet: false, maxStates: MS });
     if (noRust.solvable && noRust.minMoves >= plain.minMoves) {
-      const a = countShortest(initialState(level), GEN_MAX_STATES);
-      const b = countShortest(free, GEN_MAX_STATES);
+      const a = countShortest(initialState(level), MS);
+      const b = countShortest(free, MS);
       if (a.capped || b.capped || a.paths >= b.paths) return 'rust';
     }
   }
@@ -294,7 +337,7 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
   const moves = reserve === null ? null : plain.minMoves + reserve;
   const stars = reserve === null ? null : starThresholds(reserve);
   const lv: Level = { ...level, moves, stars };
-  const metrics = analyzeLevel(lv, { safeDepth: p.safe, maxStates: GEN_MAX_STATES });
+  const metrics = analyzeLevel(lv, { safeDepth: p.safe, maxStates: p.maxStates ? MS * 3 : MS });
   if (!metrics) return 'unsolvable';
   if (metrics.safeMoves < p.safe) return 'safe';
   if (metrics.firstMoves < p.first) return 'first';
@@ -309,6 +352,17 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
     }
     if (!used) return 'grease';
   }
+  if (paint) {
+    // Камера должна работать: кратчайшее решение что-то в ней красит.
+    let s = initialState(lv);
+    let painted = false;
+    for (const a of plain.path) {
+      const res = apply(s, a)!;
+      if (res.fx.painted) painted = true;
+      s = res.state;
+    }
+    if (!painted) return 'paint';
+  }
   if (boxN > 0) {
     // Ящик должен открываться по ходу решения, а само решение — не требовать угадывания.
     let s = initialState(lv);
@@ -318,18 +372,18 @@ export function generateOne(r: () => number, p: GenParams): Candidate | Reject {
       opened += res.fx.opened?.length ?? 0;
       s = res.state;
     }
-    if (opened === 0 || !boxFair(lv, { maxStates: GEN_MAX_STATES }).ok) return 'box';
+    if (opened === 0 || !boxFair(lv, { maxStates: MS }).ok) return 'box';
   }
   return {
     id: '',
-    level: { moves, stars, magnet: p.magnet, order: toJsonOrder(order), shelves: layout.map((s) => s.map(pieceName)), ...(locks ? { locks } : {}), ...(queue ? { queue: queue.map(toJsonOrder) } : {}) },
+    level: { moves, stars, magnet: p.magnet, order: toJsonOrder(order), shelves: layout.map((s) => s.map(pieceName)), ...(locks ? { locks } : {}), ...(queue ? { queue: queue.map(toJsonOrder) } : {}), ...(paint ? { paint: paint.map(paintName) } : {}) },
     metrics,
   };
 }
 
 /** Ключ раскладки: перестановки полок — одна и та же раскладка. */
 export function layoutKey(c: CandidateLevel): string {
-  return c.shelves.map((s, i) => s.join('') + (c.locks?.[i] ? `@${c.locks[i]}` : '')).sort().join('|') + '#' + JSON.stringify(c.order) + (c.queue ? JSON.stringify(c.queue) : '');
+  return c.shelves.map((s, i) => s.join('') + (c.locks?.[i] ? `@${c.locks[i]}` : '') + (c.paint?.[i] ? `%${c.paint[i]}` : '')).sort().join('|') + '#' + JSON.stringify(c.order) + (c.queue ? JSON.stringify(c.queue) : '');
 }
 
 /** Сколько колёс и шестерёнок в заказе — для отчётов. */

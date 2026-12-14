@@ -49,6 +49,8 @@ export function remixLevel(level: Level, seed: number): Level {
     order: level.order.map(item),
     ...(level.queue ? { queue: level.queue.map((f) => f.map(item)) } : {}),
     ...(level.locks ? { locks: order.map((i) => level.locks![i] ?? 0) } : {}),
+    // Камера едет вместе со своей полкой и перекрашивается той же таблицей.
+    ...(level.paint ? { paint: order.map((i) => { const c = level.paint![i] ?? -1; return c < 0 ? -1 : COLORS.indexOf(map[COLORS[c]]); }) } : {}),
     tutorial: null,
     intro: [],
     ease: undefined,

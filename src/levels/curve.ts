@@ -115,7 +115,8 @@ const TENS: Ten[] = [
   { from: 41, mechanic: 'lock', reserve: [3, 3], target: [14, 16], theme: 'Замок на полке' },
   { from: 51, mechanic: 'queue', reserve: [2, 3], target: [15, 18], theme: 'Очередь заказов' },
   { from: 61, mechanic: 'grease', reserve: [2, 3], target: [14, 16], theme: 'Смазка' },
-  { from: 71, mechanic: 'paint', reserve: [2, 2], target: [15, 18], theme: 'Покрасочная камера' },
+  // Камера раздувает перебор решателя: в предел подсказки (PICK_MAX_STATES) влезают уровни с минимумом до ~15 ходов (этап 10.2).
+  { from: 71, mechanic: 'paint', reserve: [2, 2], target: [12, 13], theme: 'Покрасочная камера' },
   { from: 81, mechanic: 'conveyor', reserve: [2, 2], target: [16, 20], theme: 'Конвейер' },
 ];
 
@@ -167,7 +168,8 @@ function laterSlots(): Slot[] {
         allows: mixAt(num).filter((x) => !needs.includes(x)),
         intro,
         target: Math.round(base) + SHIFT_AT[k - 1] - (m && k === 1 ? 1 : 0),
-        safe: easy || intro.length ? 2 : 1,
+        // Покраска необратима, а запас — 2 хода: на местах с камерой безопасен только первый ход (этап 10.2).
+        safe: ten.mechanic === 'paint' ? 1 : easy || intro.length ? 2 : 1,
         name: role === 'challenge' ? `Срочный заказ ${num}` : `${ten.theme} ${k}`,
       });
     }

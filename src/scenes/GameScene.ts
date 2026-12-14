@@ -29,6 +29,7 @@ import {
   moveCount,
   orderProgress,
   outOfMoves,
+  paintOf,
   starsFor,
   topGroup,
   unstashCount,
@@ -57,6 +58,7 @@ import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, 
 import { drawBolt, drawCoin } from '../ui/currency';
 import { addBackground, Button, drawIcon, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { LOCKED_TINT, LockView } from '../ui/lockView';
+import { PaintView } from '../ui/paintView';
 import { drawPlank, drawRack } from '../ui/garage';
 import { arrowStart, placePlaque } from '../ui/plaque';
 import type { Rect } from '../ui/decorLayout';
@@ -99,7 +101,7 @@ interface Plaque {
 }
 
 /** Порядок новинок на уровне: сначала главная по смыслу (механика, лимит ходов), потом остальные. */
-const INTRO_ORDER = ['grease', 'queue', 'lock', 'box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
+const INTRO_ORDER = ['paint', 'grease', 'queue', 'lock', 'box', 'rust', 'magnet', 'limit', 'drag', 'shelf', 'positions', 'color'];
 /** Притушить ржавую деталь, которую нельзя взять (светлее, чем обычную закрытую). */
 const RUSTY_TINT = 0xd6c8ba;
 
@@ -165,6 +167,8 @@ export class GameScene extends Phaser.Scene {
   private hlG: Phaser.GameObjects.Graphics[] = [];
   /** Замки на полках (этап 8.2): цепь и висячий замок; null — полка открыта. */
   private lockViews: (LockView | null)[] = [];
+  /** Покрасочные камеры по полкам (этап 10.2): не меняются за уровень. */
+  private paintViews: (PaintView | null)[] = [];
   private orderSlots: OrderSlot[] = [];
   private movesText!: Phaser.GameObjects.Text;
   private movesLabel!: Phaser.GameObjects.Text;
@@ -506,6 +510,10 @@ export class GameScene extends Phaser.Scene {
     this.lockViews = [];
     drawRack(this.add.graphics().setDepth(0), this.layout);
     const L = this.layout;
+    this.paintViews = L.shelves.map((box, i) => {
+      const c = paintOf(this.state, i);
+      return c >= 0 ? new PaintView(this, box, L.piece, c) : null;
+    });
     L.shelves.forEach((box, i) => {
       // Доска полки — своя графика, чтобы пружинить от приземления деталей.
       const g = this.add.graphics().setDepth(1);
@@ -963,6 +971,8 @@ export class GameScene extends Phaser.Scene {
       // На смазку сверху — только такую же деталь, как под ней: короткое напоминание правила (этап 10.1).
       const dst = this.state.shelves[i];
       if (dst && isGrease(dst[dst.length - 1])) this.showToast(t('grease_stuck'));
+      // Камера занята: красит только пустая, в занятую — лишь детали её цвета (этап 10.2).
+      else if (dst && paintOf(this.state, i) >= 0 && dst.length < 4) this.showToast(t('paint_busy'));
       this.deselect(false);
     }
     this.tutorialStep();
@@ -1183,8 +1193,10 @@ export class GameScene extends Phaser.Scene {
     this.moveMethod = 'tap';
     this.refreshHud();
     this.lastActive = this.time.now;
-    const animate = (done: () => void) =>
+    const moveAnim = (done: () => void) =>
       r.fx.unrust ? this.animateUnrust(r.fx, done) : r.fx.spare ? this.animateSpare(r.fx, done) : this.animateMove(r.fx, a.kind === 'magnet', done);
+    // Камера: детали долетели — краскопульт пшикает, детали меняют цвет, потом слияние.
+    const animate = (done: () => void) => moveAnim(() => (r.fx.painted ? this.animatePaint(r.fx.painted, done) : done()));
     // Ящики: с полки ушли детали — верхний ящик открывается (массив картинок полки уже обновлён анимацией).
     if (r.fx.opened?.length) this.animateOpen(r.fx.opened);
     const merged = () => {
@@ -1229,6 +1241,23 @@ export class GameScene extends Phaser.Scene {
     this.plaqueC?.destroy();
     this.plaqueC = undefined;
     this.nextPlaque();
+  }
+
+  /** Покрасочная камера перекрасила детали: облачко краски, вспышка, новая текстура. */
+  private animatePaint(fx: NonNullable<Effects['painted']>, done: () => void) {
+    const v = this.paintViews[fx.shelf];
+    const pts = fx.indices.map((k) => this.slot(fx.shelf, k));
+    v?.spray(pts);
+    sfx.paint();
+    fx.indices.forEach((k, j) => {
+      const img = this.pieces[fx.shelf][k];
+      if (!img) return;
+      this.time.delayedCall(160 + j * 50, () => {
+        img.setTexture(pieceKey(fx.to));
+        this.tweens.add({ targets: img, scale: { from: this.pieceScale * 1.18, to: this.pieceScale }, duration: 240, ease: 'Back.easeOut' });
+      });
+    });
+    this.time.delayedCall(220 + fx.indices.length * 50 + 120, done);
   }
 
   /** Перелёт деталей по дуге с поворотом, приземление с приплющиванием и пылью. */
@@ -1973,6 +2002,22 @@ export class GameScene extends Phaser.Scene {
    * Знакомство со смазкой (уровень 61): рука показывает ход с каплей — её перенос или деталь на неё — после которого
    * уровень ещё выигрывается (лучше — ход подсказки); такого нет — обычная подсказка.
    */
+  /** Рука показывает перенос в покрасочную камеру, после которого уровень ещё выигрывается (знакомство, этап 10.2). */
+  private paintHint() {
+    if (this.ended || this.busy || this.overlay) return;
+    const rem = this.remaining();
+    const painty = (a: Action) => {
+      const r = a.kind === 'move' ? apply(this.state, a) : null;
+      return !!r?.fx.painted && solvableFrom(r.state, rem === null ? null : rem - 1);
+    };
+    const h = hint(this.state, rem);
+    const pick = h.kind === 'action' && painty(h.action) ? h.action : meaningfulMoves(this.state).find(painty);
+    if (!pick) return this.autoHint();
+    this.lastActive = this.time.now;
+    logEvent({ ev: 'auto_hint', level: this.logId, attempt: this.attempt, moves: this.state.moves });
+    this.showGuide(pick, 2);
+  }
+
   private greaseHint() {
     if (this.ended || this.busy || this.overlay) return;
     const rem = this.remaining();
@@ -2041,6 +2086,20 @@ export class GameScene extends Phaser.Scene {
         }),
       );
       if (spots.length) steps.box = { text: t('intro_box'), at: spots[0], before: () => pulse(boxes, 1.15), after: () => this.boxHint() };
+    }
+    if (intro.includes('paint')) {
+      // Камеры пульсируют, плашка у первой, потом рука показывает перенос в камеру.
+      const views = this.paintViews.filter((v): v is PaintView => !!v);
+      if (views.length)
+        steps.paint = {
+          text: t('intro_paint'),
+          at: { x: views[0].cx, y: views[0].cy },
+          before: () => views.forEach((v) => v.pulse(true)),
+          after: () => {
+            views.forEach((v) => v.pulse(false));
+            this.paintHint();
+          },
+        };
     }
     if (intro.includes('grease')) {
       // Капли смазки пульсируют, плашка у первой, потом рука показывает ход с ней.

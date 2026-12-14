@@ -15,13 +15,13 @@ import { analyzeLevel, fmtPaths } from '../src/core/difficulty';
 import { checkEase } from '../src/core/ease';
 import { DECLARED, noveltyOf, TEACHING } from '../src/teach';
 import type { Level } from '../src/core/types';
-import { boxRange, formsRange, greaseRange, lockRange, mixMisfit } from '../src/levels/pickRules';
+import { boxRange, formsRange, greaseRange, lockRange, mixMisfit, paintRange } from '../src/levels/pickRules';
 import { computedIntro, CURVE, DECLARED_INTRO, MAX_STEP, MIN_FIRST_MOVES, TARGET_TOLERANCE, type Mechanic, type Role, type Slot } from '../src/levels/curve';
 
 const onlyWorld = process.argv.includes('--world') ? process.argv[process.argv.indexOf('--world') + 1] : null;
 
 /** Механики, которые уже есть в игре. Остальные из плана появятся на этапах 5–10. */
-const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue', 'grease'];
+const IMPLEMENTED: Mechanic[] = ['magnet', 'rust', 'box', 'lock', 'queue', 'grease', 'paint'];
 const mechanicsOf = (level: Level): Mechanic[] => [
   ...(level.magnet ? (['magnet'] as const) : []),
   ...(level.shelves.flat().some(isRusty) ? (['rust'] as const) : []),
@@ -29,6 +29,7 @@ const mechanicsOf = (level: Level): Mechanic[] => [
   ...(level.locks?.some((n) => n > 0) ? (['lock'] as const) : []),
   ...(level.queue?.length ? (['queue'] as const) : []),
   ...(level.shelves.flat().some(isGrease) ? (['grease'] as const) : []),
+  ...(level.paint?.some((c) => c >= 0) ? (['paint'] as const) : []),
 ];
 
 const ROLE_RU: Record<Role, string> = { tutorial: 'обучение', easy: 'лёгкий', medium: 'средний', breather: 'передышка', harder: 'сложнее', challenge: 'испытание' };
@@ -135,6 +136,9 @@ for (const level of LEVELS) {
     const greases = level.shelves.flat().filter(isGrease).length;
     if (slot.needs.includes('grease') && !inRange(greases, gr)) err.push(`смазок ${greases}, по плану ${range(gr)}`);
     if (slot.intro.includes('grease') && !level.shelves.some((sh) => sh.length && isGrease(sh[sh.length - 1]))) err.push('на уровне знакомства капля должна лежать сверху полки');
+    const pr = paintRange(slot);
+    const booths = (level.paint ?? []).filter((c) => c >= 0).length;
+    if (slot.needs.includes('paint') && !inRange(booths, pr)) err.push(`камер ${booths}, по плану ${range(pr)}`);
     const lr = lockRange(slot);
     const lockMax = Math.max(0, ...(level.locks ?? []));
     if (slot.needs.includes('lock') && !inRange(lockMax, lr)) err.push(`замок на ${lockMax} кол., по плану ${range(lr)}`);

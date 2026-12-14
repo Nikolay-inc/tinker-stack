@@ -55,6 +55,15 @@ export function fits(shelf: string, piece: string): boolean {
   return under === piece;
 }
 
+/**
+ * Покрасочная камера (этап 10.2): деталь, положенная на полку-камеру, становится цвета камеры (уровень тот же).
+ * Смазку, ржавчину и ящик камера не трогает (ржавую и скрытую и так не переложить). color — номер цвета, −1 — не камера.
+ */
+export function paintAs(p: string, color: number): string {
+  if (color < 0 || isGrease(p) || isObstacle(p)) return p;
+  return String.fromCharCode(97 + color * MAX_RANK + (rankOf(p) - 1));
+}
+
 /** Настоящие цвета деталей (без смазки). */
 export const colorsOf = (pieces: string[]): Set<Color> => new Set(pieces.filter((p) => !isGrease(p)).map(colorOf));
 

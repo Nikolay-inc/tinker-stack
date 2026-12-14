@@ -57,6 +57,8 @@ function keepLayoutStep(level: Level, extraShelves: number, reserve: number | nu
 function redeal(r: () => number, level: Level, n: number, empty: number): PieceCode[][] {
   const pieces = level.shelves.flat();
   const out: PieceCode[][] = Array.from({ length: n }, () => []);
+  // Покрасочные камеры (этап 10.2) остаются пустыми: детали — только на обычные полки.
+  const idx = out.map((_, i) => i).filter((i) => (level.paint?.[i] ?? -1) < 0);
   const usable = n - empty;
   const bag = pieces.slice();
   for (let i = bag.length - 1; i > 0; i--) {
@@ -64,7 +66,7 @@ function redeal(r: () => number, level: Level, n: number, empty: number): PieceC
     [bag[i], bag[j]] = [bag[j], bag[i]];
   }
   for (const p of bag) {
-    const free = out.slice(0, usable).map((s, i) => (s.length < CAPACITY ? i : -1)).filter((i) => i >= 0);
+    const free = idx.slice(0, usable).filter((i) => out[i].length < CAPACITY);
     if (!free.length) return [];
     out[free[Math.floor(r() * free.length)]].push(p);
   }
@@ -111,8 +113,10 @@ export function easeSteps(level: Level, keepLayout: boolean): EaseStep[] {
     for (const f of found) {
       const moves = reserve === null ? null : f.min + reserve + EASE_MOVES;
       const lv = { ...level, shelves: f.shelves, moves };
-      const s = safetyReport(lv, 2);
-      if (s.safeMoves < 2 || s.firstMoves < 4) continue;
+      // Покраска необратима (этап 10.2): у уровней с камерой безопасен первый ход, как у самих уровней 71–80.
+      const depth = level.paint?.some((c) => c >= 0) ? 1 : 2;
+      const s = safetyReport(lv, depth);
+      if (s.safeMoves < depth || s.firstMoves < 4) continue;
       // Ящики: облегчённая раскладка тоже не должна требовать угадывания.
       if (hasBoxes(lv) && !boxFair(lv, { limit: moves ?? undefined }).ok) continue;
       chosen = { shelves: f.shelves, moves, minMoves: f.min };

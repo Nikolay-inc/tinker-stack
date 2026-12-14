@@ -4,7 +4,7 @@
 //
 //   npm run gen -- --slot 14 --count 40 --seed 1         — параметры из плана (src/levels/curve.ts) для места 14
 //   npm run gen -- --count 50 --seed 2 --shelves 6-8 --colors 5 --positions 3 --wheels 0-1 --empty 1 --free 4-8 \
-//                  --reserve 3-4 --min 10-16 --safe 2 --first 4 [--rust 1-3] [--box 2-4] [--lock 1 --lock-wheels 1-2] [--forms 2-3] [--grease 1-2] [--no-magnet] [--tries N]
+//                  --reserve 3-4 --min 10-16 --safe 2 --first 4 [--rust 1-3] [--box 2-4] [--lock 1 --lock-wheels 1-2] [--forms 2-3] [--grease 1-2] [--paint 1-2 --repaint 2-4] [--no-magnet] [--tries N]
 //   Режим дизайнера (свой набор деталей): --pieces r1x4,b1x4 --order r2:1 --shelves 4 --empty 1 --min 2-3
 // Диапазон — «a-b» или одно число. Найденное сохраняется по ходу: длинную генерацию можно прервать.
 
@@ -13,7 +13,7 @@ import { fmtPaths } from '../src/core/difficulty';
 import { GEN_MAX_STATES, generateOne, layoutKey, mulberry32, orderText, type Candidate, type GenParams, type Range, type Reject } from '../src/core/generator';
 import { parsePiece } from '../src/core/pieces';
 import { CURVE, MIN_FIRST_MOVES, TARGET_TOLERANCE } from '../src/levels/curve';
-import { boxRange, formsRange, greaseRange, lockRange } from '../src/levels/pickRules';
+import { boxRange, formsRange, greaseRange, lockRange, paintRange, PICK_MAX_STATES, repaintRange } from '../src/levels/pickRules';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -40,8 +40,9 @@ const base: GenParams = slot
       positions: slot.positions,
       // Замок открывают колёса — на уровнях с замком колесо в заказе обязательно.
       wheels: slot.rank3 ? [slot.intro.includes('chain') || slot.needs.includes('lock') || (slot.allows.includes('lock') && (slot.role === 'harder' || slot.role === 'challenge')) ? 1 : 0, Math.min(2, slot.positions[1])] : [0, 0],
-      empty: [1, 1],
-      free: [4, 8],
+      // Камера (этап 10.2) стоит на пустой полке — оставляем ещё одну свободную, иначе раскладки слишком плотные.
+      empty: paintRange(slot)[1] > 0 ? [2, 2] : [1, 1],
+      free: paintRange(slot)[1] > 0 ? [8, 12] : [4, 8],
       reserve: slot.reserve,
       minMoves: [slot.target - TARGET_TOLERANCE, slot.target + TARGET_TOLERANCE],
       safe: slot.safe,
@@ -55,6 +56,10 @@ const base: GenParams = slot
       forms: formsRange(slot),
       grease: greaseRange(slot),
       greaseTop: slot.intro.includes('grease'),
+      paint: paintRange(slot),
+      repaint: repaintRange(slot),
+      // Камера (этап 10.2) раздувает перебор: кандидаты тяжелее предела подбора не считаем вовсе.
+      ...(paintRange(slot)[1] > 0 ? { maxStates: PICK_MAX_STATES } : {}),
     }
   : { shelves: [6, 7], colors: [4, 5], positions: [2, 3], wheels: [0, 1], empty: [1, 1], free: [4, 8], reserve: [3, 4], minMoves: [8, 16], safe: 1, first: MIN_FIRST_MOVES, magnet: true };
 const params: GenParams = {
@@ -76,6 +81,9 @@ const params: GenParams = {
   forms: range(arg('forms'), base.forms ?? [1, 1]),
   grease: range(arg('grease'), base.grease ?? [0, 0]),
   greaseTop: process.argv.includes('--grease-top') || !!base.greaseTop,
+  paint: range(arg('paint'), base.paint ?? [0, 0]),
+  repaint: range(arg('repaint'), base.repaint ?? [2, 3]),
+  ...(arg('max-states') ? { maxStates: Number(arg('max-states')) } : base.maxStates ? { maxStates: base.maxStates } : {}),
 };
 if (arg('pieces')) {
   params.pieces = arg('pieces')!.split(',').flatMap((part) => {

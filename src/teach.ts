@@ -26,6 +26,7 @@ export const TEACHING: Record<string, string> = {
   lock: 'карточка правил «Замок на полке», замок пульсирует, плашка, рука показывает первый ход',
   queue: 'карточка правил «Очередь заказов», следующий бланк пульсирует, плашка, рука показывает первый ход',
   grease: 'карточка правил «Смазка», капля масла пульсирует, плашка, рука показывает ход со смазкой',
+  paint: 'карточка правил «Покрасочная камера», камера пульсирует, плашка, рука показывает перенос в камеру',
 };
 
 /** Новинки, которые по данным не вычислить (объявляются в плане). */
@@ -58,6 +59,8 @@ export function noveltyOf(level: Level, prev: Level[]): string[] {
   if (queue(level) && !prev.some(queue)) out.push('queue');
   const oil = (l: Level) => l.shelves.flat().some(isGrease);
   if (oil(level) && !prev.some(oil)) out.push('grease');
+  const booth = (l: Level) => !!l.paint?.some((c) => c >= 0);
+  if (booth(level) && !prev.some(booth)) out.push('paint');
   return out;
 }
 

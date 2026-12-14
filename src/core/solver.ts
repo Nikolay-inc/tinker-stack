@@ -36,7 +36,9 @@ export interface SolveResult {
 export function stateKey(s: State): string {
   const spare = s.spare.length ? '#s' + s.spare.slice().sort().join(',') : '';
   // Полки на замке не равны открытым: замок — часть ключа полки (этап 8.2).
-  const shelves = hasLocks(s) ? s.shelves.map((sh, i) => (s.locks[i] ? `${sh}@${s.locks[i]}` : sh)) : s.shelves.slice();
+  // Покрасочная камера (этап 10.2) — тоже свойство полки: её цвет входит в ключ полки.
+  let shelves = hasLocks(s) ? s.shelves.map((sh, i) => (s.locks[i] ? `${sh}@${s.locks[i]}` : sh)) : s.shelves.slice();
+  if (s.paint && s.paint.length) shelves = shelves.map((sh, i) => (s.paint[i] >= 0 ? `${sh}%${s.paint[i]}` : sh));
   return shelves.sort().join('|') + (s.form ? '#f' + s.form : '') + '#' + s.need.join(',') + '#m' + s.magnets + (s.keys ? '#k' + s.keys : '') + spare;
 }
 
