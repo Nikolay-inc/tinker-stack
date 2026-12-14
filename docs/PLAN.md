@@ -359,7 +359,7 @@ Tinker Stack сейчас — рабочий веб-прототип с 10 об�
 - [x] **10А.2** Хранилище Preferences, жизненный цикл, «Назад» Android, вибрация
 - [x] **10А.3** Иконка и заставка в коде, страница конфиденциальности, «Написать в поддержку»
 - [x] **10А.4** Подписанный AAB (`npm run android:bundle`) и проверка (`npm run android:check`)
-- [ ] **10А.5** Чек-лист Play Console, тексты стора, приглашение тестерам
+- [x] **10А.5** Чек-лист Play Console, тексты стора, приглашение тестерам
 
 ```text
 Этап 10А «Android: закрытый тест» (запрос пользователя, делать ПОСЛЕ всего этапа 10). Образец — Glowtrail: CLAUDE.md «Мобильное приложение (Capacitor)»; README «Android», «Google Play: AAB»; docs/release-checklist.md; scripts/android-*.ts, app-version.ts, make-icons.ts, icon-art.ts. Только Android, рекламы/покупок нет.

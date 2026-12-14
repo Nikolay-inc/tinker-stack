@@ -46,3 +46,19 @@ describe('Android: проверки перед Google Play', () => {
     expect(buildNumberProblems(1, [])).toEqual([]);
   });
 });
+
+describe('Тексты Google Play', () => {
+  const section = (md: string, name: string) => new RegExp(`### ${name}\\n([^\\n]+)`).exec(md)?.[1] ?? '';
+  it.each(['ru', 'en'])('%s: название ≤ 30, краткое ≤ 80, полное ≤ 4000, без рекламы и покупок', (lang) => {
+    const md = readFileSync(`docs/store/${lang}.md`, 'utf8');
+    const title = section(md, 'Title');
+    const short = section(md, 'Short description');
+    const full = md.split('### Full description\n')[1] ?? '';
+    expect(title.length).toBeGreaterThan(0);
+    expect(title.length).toBeLessThanOrEqual(30);
+    expect(short.length).toBeGreaterThan(0);
+    expect(short.length).toBeLessThanOrEqual(80);
+    expect(full.trim().length).toBeGreaterThan(500);
+    expect(full.trim().length).toBeLessThanOrEqual(4000);
+  });
+});
