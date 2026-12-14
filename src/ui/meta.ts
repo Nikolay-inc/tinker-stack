@@ -13,7 +13,7 @@ import { SaveService } from '../save/SaveService';
 import { openAuthDialog } from './AuthDialog';
 import { addBackground, Button, drawIcon, text } from './draw';
 import type { Rect } from './decorLayout';
-import { drawBolt, drawCoin, richText } from './currency';
+import { drawBolt, drawCoin, iconObj, richText } from './currency';
 import { showEarnInfo } from './notEnough';
 import { Modal } from './Modal';
 import { C, H, W } from './theme';
@@ -72,6 +72,8 @@ export function addWallet(scene: Phaser.Scene, x: number, y: number, depth = 21)
   const g = scene.add.graphics().setDepth(depth);
   const coinT = text(scene, 0, y, '0', 44).setOrigin(0, 0.5).setDepth(depth);
   const boltT = text(scene, 0, y, '0', 44).setOrigin(0, 0.5).setDepth(depth);
+  const coinI = iconObj(scene, 'coin', 0, y, 20).setDepth(depth);
+  const boltI = iconObj(scene, 'bolt', 0, y, 20).setDepth(depth);
   const refresh = () => {
     const w = wallet();
     coinT.setText(fmt(w.coins));
@@ -83,17 +85,17 @@ export function addWallet(scene: Phaser.Scene, x: number, y: number, depth = 21)
     g.fillRoundedRect(cx - 24, y - 34, total + 48, 68, 34);
     g.lineStyle(3, C.brassDark, 0.8);
     g.strokeRoundedRect(cx - 24, y - 34, total + 48, 68, 34);
-    drawCoin(g, cx + 20, y, 20);
+    coinI.setX(cx + 20);
     coinT.setX(cx + 48);
     cx += 48 + coinT.width + 50;
-    drawBolt(g, cx + 20, y, 20);
+    boltI.setX(cx + 20);
     boltT.setX(cx + 48);
   };
   refresh();
   // Тап по кошельку — «Где заработать».
   const hit = scene.add.zone(x, y, 400, 76).setDepth(depth).setInteractive({ useHandCursor: true });
   hit.on('pointerup', () => showEarnInfo(scene));
-  return { refresh, objects: [g, coinT, boltT, hit] };
+  return { refresh, objects: [g, coinI, boltI, coinT, boltT, hit] };
 }
 
 export type Tab = 'Menu' | 'Workshop' | 'Shop' | 'Profile';

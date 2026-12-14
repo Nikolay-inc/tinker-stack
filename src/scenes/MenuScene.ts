@@ -46,6 +46,10 @@ import {
 } from '../ui/mapLayout';
 import { createMapTextures, GROUND_TILE, groundKey, LIGHT_AT, propKey } from '../ui/mapScenery';
 import { WORLD_SIZE } from '../levels/worlds';
+import { ART, artKey, hasArt } from '../ui/art';
+import { artMapLayout, TRACK_SCALE, TRACK_SRC, TRACK_TILE, type TrackBand } from '../ui/artTrack';
+import { raccoonArt } from '../ui/artRaccoon';
+import { iconObj } from '../ui/currency';
 import { pushBack } from '../backNav';
 
 /** Переход между вкладками (общий для экранов с вкладками). */
@@ -73,6 +77,10 @@ export class MenuScene extends Phaser.Scene {
   private shownWorld = '';
   private current = 1;
   private syncedOnce = false;
+  /** Трасса картинками (этап 10Б.4): фон map/track_*, боксы, ворота; x ворот — по нарисованной дороге. */
+  private art = false;
+  private gateX: number[] = [];
+  private seams: [number, number, number][] = [];
 
   constructor() {
     super('Menu');
@@ -93,6 +101,7 @@ export class MenuScene extends Phaser.Scene {
     this.velocity = 0;
     this.drag = null;
     this.culled = [];
+    this.seams = [];
     this.shownWorld = '';
     // Высокий экран: шапка — к верху безопасной зоны, «Играть» и вкладки — к низу.
     const b = stretchLayout(this);
@@ -137,7 +146,7 @@ export class MenuScene extends Phaser.Scene {
 
     const header = addHeader(this, topY, go);
     // Кнопка-подарок — календарь на 7 дней (этап 9.2): награда не забрана — пульсирует и окно открывается само.
-    const gift = new Button(this, 212, topY, { w: 104, h: 104, icon: 'gift', primary: dailyAvailable() !== null, onClick: () => openDaily() }).setDepth(21);
+    const gift = new Button(this, 212, topY, { w: 104, h: 104, icon: 'gift', art: ART.ui.gift, primary: dailyAvailable() !== null, onClick: () => openDaily() }).setDepth(21);
     gift.pulse(dailyAvailable() !== null);
     const openDaily = () => {
       sfx.tap();
@@ -259,9 +268,26 @@ export class MenuScene extends Phaser.Scene {
     const breaks = [WORLD_SIZE, WORLD_SIZE * 2];
     this.layout = mapLayout(SLOTS.length, breaks);
     this.map = this.add.container(0, 0).setDepth(0);
-    const { pos, height } = this.layout;
-
     createMapTextures(this);
+    this.art = WORLDS.every((w) => hasArt(this, ART.track(w.id))) && Object.values(ART.box).every((n) => hasArt(this, n));
+    if (this.art) {
+      // Рисованная трасса: кружки встают на нарисованную дорогу, фон — картинки миров, вместо дороги и декора в коде.
+      const art = artMapLayout(this.layout, WORLDS.map((w) => w.id as Zone));
+      this.layout = art;
+      this.gateX = art.gateX;
+      art.bands.forEach((band) => this.drawTrackBand(band));
+      // Швы — поверх всех плиток (плитки следующего участка иначе закрыли бы затемнение снизу).
+      for (const [y, half, alpha] of this.seams) this.seam(y, half, alpha);
+    } else this.buildCodeMap();
+    this.layout.gates.forEach((gy, k) => this.drawGate(gy, k, p));
+    SLOTS.forEach((slot) => this.drawNode(slot, nodeState(slot.num, !!slot.level, p), p));
+    this.addRaccoon();
+  }
+
+  /** Трасса в графике в коде: земля участков, асфальт с разметкой, постройки вдоль дороги. */
+  private buildCodeMap() {
+    const { pos, height } = this.layout;
+    this.gateX = this.layout.gates.map((gy) => roadX(this.layout, gy));
 
     // Земля участков (кирпич, утоптанная земля, бетон): полоса мира от ворот до ворот, кусками — для отсечения.
     const edges = [height + 600, ...this.layout.gates, -600];
@@ -278,9 +304,44 @@ export class MenuScene extends Phaser.Scene {
     this.buildRoad(pos);
     const zones = SLOTS.map((sl) => sl.world.id as Zone);
     for (const prop of sceneryPlan(this.layout, zones, (n) => SLOTS[n - 1].challenge)) this.drawProp(prop);
-    this.layout.gates.forEach((gy, k) => this.drawGate(gy, k, p));
-    SLOTS.forEach((slot) => this.drawNode(slot, nodeState(slot.num, !!slot.level, p), p));
+  }
 
+  /**
+   * Участок мира картинкой: плитки map/track_<мир> вверх от нижнего края участка (верхняя обрезана по краю),
+   * по бокам — зеркальные копии для широкого экрана. Швы плиток прикрыты затемнением, граница миров — сильнее.
+   */
+  private drawTrackBand(band: TrackBand) {
+    const key = artKey(ART.track(band.zone));
+    for (let y1 = band.bottom; y1 > band.top; y1 -= TRACK_TILE) {
+      const y0 = Math.max(band.top, y1 - TRACK_TILE);
+      const cropTop = (y0 - (y1 - TRACK_TILE)) / TRACK_SCALE;
+      for (const dx of [-1, 0, 1]) {
+        const img = this.add.image(W / 2 + dx * W, y1, key).setOrigin(0.5, 1).setScale(TRACK_SCALE).setFlipX(dx !== 0);
+        img.setCrop(0, cropTop, TRACK_SRC.w, TRACK_SRC.h - cropTop);
+        this.addCulled(img, y0, y1);
+      }
+      // Шов плиток внутри участка — мягкое затемнение.
+      if (y0 > band.top) this.seams.push([y0, 160, 0.6]);
+    }
+    this.seams.push([band.top, 300, 0.92]);
+  }
+
+  /** Затемнение поперёк карты на высоте y: сильнее всего на шве, к краям полосы — в ноль. */
+  private seam(y: number, half: number, alpha: number) {
+    // Плотная середина (прячет стык картинок) и плавные края.
+    const core = half * 0.22;
+    const g = this.add.graphics();
+    g.fillGradientStyle(0x120b06, 0x120b06, 0x120b06, 0x120b06, 0, 0, alpha, alpha);
+    g.fillRect(-W, y - half, W * 3, half - core);
+    g.fillStyle(0x120b06, alpha);
+    g.fillRect(-W, y - core, W * 3, core * 2);
+    g.fillGradientStyle(0x120b06, 0x120b06, 0x120b06, 0x120b06, alpha, alpha, 0, 0);
+    g.fillRect(-W, y + core, W * 3, half - core);
+    this.addCulled(g, y - half, y + half);
+  }
+
+  /** Енот-механик — маркер текущего уровня; рядом машина мечты «Гаража», если собрана. */
+  private addRaccoon() {
     // Енот-механик — маркер текущего уровня (этап 9.1): стоит у кружка со стороны, где больше места.
     const spot = carSpot(this.layout, this.current, this.nodeR(this.current));
     const side = spot.flip ? -1 : 1;
@@ -291,8 +352,10 @@ export class MenuScene extends Phaser.Scene {
       car.setScale(150 / car.width);
       this.map.add(car);
     }
-    const raccoon = this.add.image(spot.x - side * 28, spot.y + 50, raccoonKey(myAvatar().id)).setOrigin(0.5, 0.97).setFlipX(spot.flip);
-    raccoon.setScale(185 / raccoon.height);
+    // Рисованный енот (этап 10Б.4) — поза «idle»; у аватаров не по умолчанию — енот в коде.
+    const idle = raccoonArt(this, 'idle');
+    const raccoon = this.add.image(spot.x - side * 28, spot.y + 50, idle ?? raccoonKey(myAvatar().id)).setOrigin(0.5, 0.97).setFlipX(spot.flip);
+    raccoon.setScale((idle ? 230 : 185) / raccoon.height);
     // Енот машет ключом: покачивается и подпрыгивает.
     this.tweens.add({ targets: raccoon, angle: { from: -4, to: 4 }, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.tweens.add({ targets: raccoon, scaleY: raccoon.scaleY * 0.96, duration: 350, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
@@ -364,7 +427,8 @@ export class MenuScene extends Phaser.Scene {
   private drawGate(gy: number, k: number, p: Progress) {
     const next = WORLDS[k + 1];
     const open = !!levelByNum(next.first) && next.first <= p.unlocked;
-    const rx = roadX(this.layout, gy);
+    const rx = this.gateX[k];
+    if (this.art) return this.drawGateArt(rx, gy, next.id, open);
     const c = this.add.container(rx, gy);
     const g = this.add.graphics();
     // Шов между участками.
@@ -431,8 +495,118 @@ export class MenuScene extends Phaser.Scene {
     this.addCulled(c, gy - 320, gy + 80);
   }
 
+  /**
+   * Ворота картинками: закрыт — шлагбаум с замком между двумя столбами (gate_closed), открыт — столб с поднятым
+   * шлагбаумом слева и столб справа. Над воротами — вывеска с названием мира.
+   */
+  private drawGateArt(x: number, gy: number, world: string, open: boolean) {
+    const c = this.add.container(x, gy);
+    const base = 60;
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    const shadow = this.add.graphics();
+    shadow.fillStyle(0x000000, 0.35);
+    shadow.fillEllipse(0, base, 500, 46);
+    parts.push(shadow);
+    if (open) {
+      const boom = this.add.image(-215, base, artKey(ART.gate.boom)).setOrigin(0.12, 1).setScale(1.15);
+      const pillar = this.add.image(215, base, artKey(ART.gate.pillar)).setOrigin(0.5, 1).setScale(1.15 * 0.65);
+      parts.push(boom, pillar);
+    } else parts.push(this.add.image(0, base, artKey(ART.gate.closed)).setOrigin(0.5, 1).setScale(1.25));
+    const g = this.add.graphics();
+    // Вывеска мира — перед воротами (ниже них: игрок едет вверх), не наезжает на боксы соседних уровней.
+    const sw = 420;
+    const sy = base + 70;
+    g.fillStyle(0x000000, 0.35);
+    g.fillRoundedRect(-sw / 2 + 6, sy + 6, sw, 64, 12);
+    g.fillStyle(0x2f2a27, 1);
+    g.fillRoundedRect(-sw / 2, sy, sw, 64, 12);
+    g.lineStyle(4, 0xd9a441, 1);
+    g.strokeRoundedRect(-sw / 2, sy, sw, 64, 12);
+    parts.push(g, text(this, 0, sy + 32, tk(`world.${world}`), 34, '#f2e3b0', true, { w: sw - 40 }));
+    c.add(parts);
+    this.addCulled(c, gy - 340, gy + 200);
+  }
+
+  /** Бокс уровня картинкой (этап 10Б.4): закрыт, открыт (свет из ворот), пройден, испытание; номер — на табличке. */
+  private drawNodeArt(slot: Slot, state: NodeState, p: Progress, current: boolean) {
+    const { x, y } = this.nodePos(slot.num);
+    const c = this.add.container(x, y);
+    const h = slot.challenge ? 212 : 184;
+    if (current) {
+      const glow = this.add.image(0, 10, 'glow').setTint(C.primary).setBlendMode(Phaser.BlendModes.ADD).setScale((h * 2.2) / 128).setAlpha(0.6);
+      c.add(glow);
+      this.tweens.add({ targets: glow, alpha: 0.25, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+    const closed = state === 'locked' || state === 'soon';
+    const name = closed ? ART.box.locked : slot.challenge ? ART.box.challenge : state === 'passed' && !current ? ART.box.done : ART.box.open;
+    const sh = this.add.graphics();
+    sh.fillStyle(0x000000, 0.4);
+    sh.fillEllipse(0, h * 0.47, h * 0.95, h * 0.16);
+    const box = this.add.image(0, 0, artKey(name)).setOrigin(0.5, 0.55);
+    box.setScale(h / box.height);
+    if (state === 'soon') box.setTint(0x6e6258);
+    c.add([sh, box]);
+    // Табличка над воротами — в верхней части картинки (19 % высоты).
+    const plateY = (0.19 - 0.55) * h;
+    if (state === 'locked') {
+      const lg = this.add.graphics().setPosition(0, plateY);
+      drawIcon(lg, 'lock', 30, 0x6e5644);
+      c.add(lg);
+    } else c.add(text(this, 0, plateY + 1, String(slot.num), 34, state === 'soon' ? '#8a7a6a' : '#3b2414'));
+    if (slot.challenge && closed) {
+      // Закрытое испытание — значок гаечного ключа (полосы «осторожно» видны, только когда бокс открыт).
+      const wg = this.add.graphics().setPosition(-h * 0.36, -h * 0.42);
+      wg.fillStyle(0x2f2a27, 1);
+      wg.fillCircle(0, 0, 28);
+      wg.lineStyle(4, 0xd9a441, 1);
+      wg.strokeCircle(0, 0, 28);
+      drawIcon(wg, 'wrench', 40, 0xf2c766);
+      c.add(wg);
+    }
+    // Под боксом: звёзды, «Скоро» или значок пропуска — на тёмной подложке.
+    const below = h * 0.45 + 22;
+    const plate = (w: number, ph: number) => {
+      const pg = this.add.graphics();
+      pg.fillStyle(0x1d130c, 0.82);
+      pg.fillRoundedRect(-w / 2, below - ph / 2, w, ph, ph / 2);
+      c.add(pg);
+    };
+    if (state === 'soon') {
+      const label = text(this, 0, below, t('map_soon'), 28, '#c9a57a', false, { w: 200 });
+      plate(Math.min(220, label.width * label.scaleX + 30), 40);
+      c.add(label);
+    } else if (state === 'skipped') {
+      const k = this.add.graphics().setPosition(h * 0.36, -h * 0.42);
+      k.fillStyle(C.bad, 1);
+      k.fillCircle(0, 0, 24);
+      drawIcon(k, 'skip', 30, 0xffffff);
+      c.add(k);
+    } else if (state !== 'locked') {
+      const stars = p.stars[slot.num] ?? 0;
+      plate(150, 52);
+      for (let k = 0; k < 3; k++) c.add(iconObj(this, k < stars ? 'star' : 'starEmpty', (k - 1) * 42, below + (k === 1 ? -3 : 0), k === 1 ? 20 : 17));
+    }
+    if (state === 'passed' && (p.stars[slot.num] ?? 0) < 3) {
+      const ig = this.add.graphics().setPosition(h * 0.38, -h * 0.42);
+      ig.fillStyle(0x000000, 0.4);
+      ig.fillCircle(0, 4, 24);
+      ig.fillStyle(0x3f9a52, 1);
+      ig.fillCircle(0, 0, 24);
+      ig.lineStyle(4, 0xc8ffb0, 1);
+      ig.strokeCircle(0, 0, 24);
+      ig.fillStyle(0xffffff, 1);
+      ig.fillTriangle(-11, 2, 11, 2, 0, -13);
+      ig.fillRect(-4.5, 1, 9, 11);
+      c.add(ig);
+    }
+    if (current) this.tweens.add({ targets: c, scale: 1.06, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    c.setData('num', slot.num).setData('state', state);
+    this.addCulled(c, y - h, y + h * 0.5 + 60);
+  }
+
   /** Кружок-шайба: стальное кольцо с отверстием, номер в отверстии; звёзды или значок пропуска под ним. */
   private drawNode(slot: Slot, state: NodeState, p: Progress) {
+    if (this.art) return this.drawNodeArt(slot, state, p, slot.num === this.current && (state === 'open' || state === 'passed' || state === 'skipped'));
     const { x, y } = this.nodePos(slot.num);
     const r = this.nodeR(slot.num);
     const current = slot.num === this.current && (state === 'open' || state === 'passed' || state === 'skipped');
@@ -615,7 +789,7 @@ export class MenuScene extends Phaser.Scene {
     const lx = ptr.worldX;
     const ly = ptr.worldY - this.map.y;
     // Тап по воротам мира — что откроет следующий мир.
-    const gate = this.layout.gates.findIndex((gy) => Math.abs(ly - (gy - 120)) < 200 && Math.abs(lx - roadX(this.layout, gy)) < 260);
+    const gate = this.layout.gates.findIndex((gy) => Math.abs(ly - (gy - 120)) < 200 && Math.abs(lx - this.gateX[this.layout.gates.indexOf(gy)]) < 260);
     if (gate >= 0) return this.gateInfo(gate);
     const hit = this.layout.pos.findIndex((q, i) => Math.hypot(q.x - lx, q.y - ly) <= this.nodeR(i + 1) + 24);
     if (hit < 0) return;

@@ -50,14 +50,15 @@ import { hint, solvableFrom, solve, TOOL_STATES } from '../core/solver';
 import type { Action, Effects, Level, OrderItem, State } from '../core/types';
 import { allOrder } from '../core/level';
 import { isChallenge, LEVELS, worldOfNum } from '../levels/index';
-import { ART, checkLoaded, queueArt } from '../ui/art';
+import { ART, checkLoaded, hasArt, queueArt, type RaccoonPose } from '../ui/art';
 import { grantChallenge } from '../workshopStore';
 import { showChallengeReward } from '../ui/workshopPanels';
 import { shouldAskName } from '../profile';
 import { showNameDialog } from '../ui/NameDialog';
 import { FACE_TEX, faceKey, myAvatar } from '../ui/raccoon';
 import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, type Reward } from '../storage';
-import { drawBolt, drawCoin } from '../ui/currency';
+import { iconObj } from '../ui/currency';
+import { raccoonArt, raccoonBust, BUST_TEX } from '../ui/artRaccoon';
 import { addBackground, Button, drawIcon, drawStar, HAND_TIP, PIECE_TEX, pieceKey, text } from '../ui/draw';
 import { LOCKED_TINT, LockView } from '../ui/lockView';
 import { PaintView } from '../ui/paintView';
@@ -219,6 +220,7 @@ export class GameScene extends Phaser.Scene {
     return this.daily ? 0 : this.level.id;
   }
   private overlay?: Modal;
+  private overlayTitle?: Phaser.GameObjects.Text;
   /** Границы раскладки по высоте (растянуты на высоком экране). */
   private bounds: LayoutBounds = { top: 0, bottom: H };
   /** Нижний ряд кнопок — у низа безопасной зоны. */
@@ -2342,11 +2344,20 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Плашка с текстом — реплика енота-механика: его голова слева от текста (этап 9.1). */
+  /** Рисованный енот в позе (только енот по умолчанию — см. artRaccoon.ts) или null. */
+  private raccoonPose(pose: RaccoonPose) {
+    return raccoonArt(this, pose);
+  }
+
   private raccoonSays(str: string) {
     const label = text(this, 0, 0, str, 38, C.ink, true, { w: 540, lines: 2 });
     const F = 84;
     const total = F + 18 + label.width;
-    const face = this.add.image(-total / 2 + F / 2, 2, faceKey(myAvatar().id)).setScale((F * 1.15) / FACE_TEX);
+    // Обучение: рисованный енот показывает лапой (поза point), иначе — голова в коде.
+    const bust = raccoonBust(this, 'point');
+    const face = bust
+      ? this.add.image(-total / 2 + F / 2, 2, bust).setScale((F * 1.1) / BUST_TEX)
+      : this.add.image(-total / 2 + F / 2, 2, faceKey(myAvatar().id)).setScale((F * 1.15) / FACE_TEX);
     label.setX(-total / 2 + F + 18 + label.width / 2);
     return this.add.container(0, 0, [face, label]);
   }
@@ -2664,7 +2675,13 @@ export class GameScene extends Phaser.Scene {
     t.setBackgroundColor('rgba(40,22,10,0.85)').setPadding(124, 14, 28, 14).setWordWrapWidth(W - 320, true).setAlign('center');
     this.tweens.add({ targets: t, alpha: 1, y: this.btnY - 165, duration: 200 });
     this.toast = t;
-    const face = this.add.image(W / 2 - t.width / 2 + 66, this.btnY - 150, faceKey(myAvatar().id)).setScale(110 / FACE_TEX).setDepth(81).setAlpha(0);
+    // Подсказка: рисованный енот задумался (поза think), иначе — голова в коде.
+    const bust = raccoonBust(this, 'think');
+    const face = this.add
+      .image(W / 2 - t.width / 2 + 66, this.btnY - 150, bust ?? faceKey(myAvatar().id))
+      .setScale(bust ? 100 / BUST_TEX : 110 / FACE_TEX)
+      .setDepth(81)
+      .setAlpha(0);
     this.tweens.add({ targets: face, alpha: 1, y: this.btnY - 165, duration: 200 });
     this.toastFace = face;
   }
@@ -2739,8 +2756,8 @@ export class GameScene extends Phaser.Scene {
    */
   private addRewardRow(m: Modal, delay: number) {
     const parts = [
-      { n: this.reward.coins, draw: drawCoin, color: '#ffd45a' },
-      { n: this.reward.bolts, draw: drawBolt, color: '#e9ecef' },
+      { n: this.reward.coins, kind: 'coin' as const, color: '#ffd45a' },
+      { n: this.reward.bolts, kind: 'bolt' as const, color: '#e9ecef' },
     ].filter((p) => p.n > 0);
     if (!parts.length) {
       if (this.reward.kind === 'replay') m.text(t('reward_replay_none'), TYPE.caption, C.textDim, 2);
@@ -2750,8 +2767,7 @@ export class GameScene extends Phaser.Scene {
     const gap = 70;
     const items = parts.map((p) => {
       const c = this.add.container(0, 0);
-      const ig = this.add.graphics();
-      p.draw(ig, 0, 0, 34);
+      const ig = iconObj(this, p.kind, 0, 0, 34);
       const label = text(this, 52, 0, t('plus_n', { n: p.n }), 58, p.color).setOrigin(0, 0.5);
       c.add([ig, label]);
       return { c, ig, label, n: p.n, w: 52 + label.width };
@@ -2781,9 +2797,20 @@ export class GameScene extends Phaser.Scene {
   private modal(title: string) {
     this.closeOverlay();
     const m = new Modal(this, { closable: false, w: 880 });
-    m.title(title);
+    this.overlayTitle = m.title(title);
     this.overlay = m;
     return m;
+  }
+
+  /** Рисованный енот выглядывает слева от заголовка окна (после open: позиция заголовка уже известна). */
+  private peekRaccoon(m: Modal, pose: RaccoonPose) {
+    const key = this.raccoonPose(pose);
+    const tt = this.overlayTitle;
+    if (!key || !tt?.parentContainer) return;
+    const img = this.add.image(-m.inner / 2 + 70, tt.y + tt.height / 2 + 10, key).setOrigin(0.5, 1);
+    img.setScale(170 / img.height).setAngle(-6);
+    tt.parentContainer.add(img);
+    this.tweens.add({ targets: img, angle: 6, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   }
 
   private closeOverlay() {
@@ -2795,18 +2822,38 @@ export class GameScene extends Phaser.Scene {
     const m = this.modal(t('win_title'));
     // Три звезды: средняя чуть выше; заработанные выпрыгивают по очереди.
     const row = this.add.container(0, 0);
+    // Рисованный енот (этап 10Б.4): радуется, при трёх звёздах — большой палец; звёзды тогда сдвинуты вправо.
+    const pose = this.raccoonPose(stars === 3 ? 'thumbs_up' : 'cheer');
+    const sx = pose ? 90 : 0;
+    const sk = pose ? 0.8 : 1;
+    if (pose) {
+      const rc = this.add.image(-m.inner / 2 + 85, 100, pose).setOrigin(0.5, 1);
+      rc.setScale(230 / rc.height);
+      row.add(rc);
+      this.tweens.add({ targets: rc, y: 86, duration: 260, delay: 250, yoyo: true, repeat: 1, ease: 'Quad.easeOut' });
+    }
+    const pos = (i: number) => ({ x: sx + (i - 1) * 190 * sk, y: (i === 1 ? -26 : 0) + 13 });
+    const artStars = hasArt(this, ART.ui.star);
     const sg = this.add.graphics();
     row.add(sg);
-    const pos = (i: number) => ({ x: (i - 1) * 190, y: (i === 1 ? -26 : 0) + 13 });
-    for (let i = 0; i < 3; i++) drawStar(sg, pos(i).x, pos(i).y, 82, C.starEmpty);
+    for (let i = 0; i < 3; i++) {
+      if (artStars) row.add(iconObj(this, 'starEmpty', pos(i).x, pos(i).y, (82 * sk) / 1.05));
+      else drawStar(sg, pos(i).x, pos(i).y, 82 * sk, C.starEmpty);
+    }
     for (let i = 0; i < stars; i++) {
-      const st = this.add.graphics().setPosition(pos(i).x, pos(i).y).setScale(0);
-      drawStar(st, 0, 0, 82, C.star);
-      drawStar(st, -12, -14, 26, 0xffffff, 0.45);
+      let st: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
+      if (artStars) st = iconObj(this, 'star', pos(i).x, pos(i).y, (82 * sk) / 1.05);
+      else {
+        st = this.add.graphics().setPosition(pos(i).x, pos(i).y);
+        drawStar(st, 0, 0, 82 * sk, C.star);
+        drawStar(st, -12 * sk, -14 * sk, 26 * sk, 0xffffff, 0.45);
+      }
+      const full = st.scaleX;
+      st.setScale(0);
       row.add(st);
       this.tweens.add({
         targets: st,
-        scale: 1,
+        scale: full,
         angle: { from: -40, to: 0 },
         duration: 380,
         delay: 250 + i * 260,
@@ -2962,6 +3009,7 @@ export class GameScene extends Phaser.Scene {
       ]);
     }
     m.open();
+    this.peekRaccoon(m, 'surprised');
   }
 
   /** Игрок признал поражение (заново / пропустить): пишем в лог и серию. */
