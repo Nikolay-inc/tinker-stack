@@ -2,6 +2,7 @@
 // счётчики валют (значки и richText — src/ui/currency.ts), шапка (профиль, кошелёк, «Войти»), нижняя панель вкладок
 // «Трасса / Мастерская / Магазин / Профиль» и заглушка пустой вкладки.
 
+import { drawSteelPlate, steelWindows } from './steelPlate';
 import { ordersReadyCount } from '../orders';
 import { FACE_TEX, faceKey, myAvatar } from './raccoon';
 import Phaser from 'phaser';
@@ -282,22 +283,25 @@ export function addComingSoon(scene: Phaser.Scene, cy: number, tab: Tab, title: 
   titleT.setY(iconY + iconR + 40);
   bodyT.setY(titleT.y + titleT.height + 24);
 
-  g.fillStyle(0x000000, 0.4);
-  g.fillRoundedRect(W / 2 - w / 2 + 8, top + 16, w, h, 40);
-  g.fillStyle(C.woodDark, 1);
-  g.fillRoundedRect(W / 2 - w / 2, top + 8, w, h, 40);
-  g.fillStyle(C.wood, 1);
-  g.fillRoundedRect(W / 2 - w / 2, top, w, h - 6, 40);
-  g.fillStyle(C.panel, 1);
-  g.fillRoundedRect(W / 2 - w / 2 + 24, top + 24, w - 48, h - 54, 26);
-  g.fillStyle(C.brass, 1);
-  for (const [x, yy] of [
-    [W / 2 - w / 2 + 12, top + 12],
-    [W / 2 + w / 2 - 12, top + 12],
-    [W / 2 - w / 2 + 12, top + h - 18],
-    [W / 2 + w / 2 - 12, top + h - 18],
-  ])
-    g.fillCircle(x, yy, 8);
+  if (steelWindows()) drawSteelPlate(g, W / 2 - w / 2, top, w, h, 40);
+  else {
+    g.fillStyle(0x000000, 0.4);
+    g.fillRoundedRect(W / 2 - w / 2 + 8, top + 16, w, h, 40);
+    g.fillStyle(C.woodDark, 1);
+    g.fillRoundedRect(W / 2 - w / 2, top + 8, w, h, 40);
+    g.fillStyle(C.wood, 1);
+    g.fillRoundedRect(W / 2 - w / 2, top, w, h - 6, 40);
+    g.fillStyle(C.panel, 1);
+    g.fillRoundedRect(W / 2 - w / 2 + 24, top + 24, w - 48, h - 54, 26);
+    g.fillStyle(C.brass, 1);
+    for (const [x, yy] of [
+      [W / 2 - w / 2 + 12, top + 12],
+      [W / 2 + w / 2 - 12, top + 12],
+      [W / 2 - w / 2 + 12, top + h - 18],
+      [W / 2 + w / 2 - 12, top + h - 18],
+    ])
+      g.fillCircle(x, yy, 8);
+  }
   // Две верёвки: вывеска висит на гвоздях.
   g.lineStyle(6, 0x3b2a1e, 1);
   g.lineBetween(W / 2 - w / 3, top - 90, W / 2 - w / 3, top + 6);

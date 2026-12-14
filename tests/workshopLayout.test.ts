@@ -1,24 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { DECOR_SLOTS, ROADS_PER_DISTRICT } from '../src/core/workshopData';
-import { artRect, badgeRect, carBadgeRect, carRect, CAR_PAD, lampRect, MAP_H, MAP_W, overlap, ROAD_LAMPS, ROAD_SIGNS, ROADS, signRect, SLOTS, slotRect, SPOTS, type Rect } from '../src/ui/workshopLayout';
+import { ART_YARD, artRect, badgeRect, carBadgeRect, carRect, CODE_YARD, lampRect, MAP_W, overlap, signRect, slotRect, type Rect, type YardLayout } from '../src/ui/workshopLayout';
 
-const inside = (r: Rect) => r.x0 >= 0 && r.x1 <= MAP_W && r.y0 >= 0 && r.y1 <= MAP_H;
-
-describe('раскладка района мастерской', () => {
+// Двор в коде и двор «Гаража» картинкой (этап 10Б.5). У двора картинкой рисунки построек могут заходить друг за друга
+// (рисуются сзади вперёд), остальное — как в коде.
+describe.each([
+  ['в коде', CODE_YARD, false],
+  ['картинкой', ART_YARD, true],
+] as [string, YardLayout, boolean][])('раскладка района мастерской (%s)', (_name, Y, artsMayOverlap) => {
+  const { spots: SPOTS, roads: ROADS, slots: SLOTS, signs: ROAD_SIGNS, lamps: ROAD_LAMPS, carPad: CAR_PAD } = Y;
+  const MAP_H = Y.h;
+  const inside = (r: Rect) => r.x0 >= 0 && r.x1 <= MAP_W && r.y0 >= 0 && r.y1 <= MAP_H;
   const arts = SPOTS.map(artRect);
   const badges = SPOTS.map(badgeRect);
   const slots = SLOTS.map(slotRect);
-  const solid = [...arts, ...badges, carRect()];
+  const solid = [...arts, ...badges, carRect(Y.car)];
 
   it('10 построек, 4 дороги, 24 слота — всё внутри карты', () => {
     expect(SPOTS).toHaveLength(10);
     expect(ROADS).toHaveLength(ROADS_PER_DISTRICT);
     expect(SLOTS).toHaveLength(DECOR_SLOTS);
-    for (const r of [...arts, ...badges, ...slots, ...ROADS, carRect(), ...ROAD_SIGNS.map(signRect)]) expect(inside(r)).toBe(true);
+    for (const r of [...arts, ...badges, ...slots, ...ROADS, carRect(Y.car), ...ROAD_SIGNS.map(signRect)]) expect(inside(r)).toBe(true);
   });
 
   it('постройки, бирки и машина не наезжают друг на друга', () => {
-    for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) expect(overlap(solid[i], solid[j]), `${i} × ${j}`).toBe(false);
+    for (let i = 0; i < solid.length; i++)
+      for (let j = i + 1; j < solid.length; j++) {
+        if (artsMayOverlap && i < arts.length && j < arts.length) continue;
+        expect(overlap(solid[i], solid[j]), `${i} × ${j}`).toBe(false);
+      }
   });
 
   it('дороги и площадка машины не проходят под постройками и бирками', () => {
@@ -51,7 +61,7 @@ describe('раскладка района мастерской', () => {
   });
 
   it('бирка «Собрать!» машины — во дворе, не на постройках, бирках, слотах, табличках и фонарях', () => {
-    const r = carBadgeRect();
+    const r = carBadgeRect(Y.carBadge);
     expect(inside(r)).toBe(true);
     const lamps = ROAD_LAMPS.flat().map(lampRect);
     for (const o of [...solid, ...slots, ...ROAD_SIGNS.map(signRect), ...lamps]) expect(overlap(r, o)).toBe(false);

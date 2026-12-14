@@ -585,6 +585,7 @@ export class Button extends Phaser.GameObjects.Container {
   private labelT?: Phaser.GameObjects.Text;
   private badgeC?: Phaser.GameObjects.Container;
   private enabledState = true;
+  private steel = false;
   /** Ширина, заданная при создании: кнопка не бывает уже, но растёт под содержимое. */
   private minW: number;
   /** Масштаб, заданный раскладкой (layoutRow), — к нему возвращается пульсация. */
@@ -680,17 +681,20 @@ export class Button extends Phaser.GameObjects.Container {
       if (this.badgeC) this.badgeC.setPosition(w / 2 - 18, -h / 2 + 14);
       return;
     }
-    const top = primary ? C.primary : C.buttonTop;
-    const edge = primary ? C.primaryDark : C.buttonEdge;
     const alpha = this.enabledState ? 1 : 0.45;
-    g.fillStyle(0x000000, 0.3 * alpha);
-    g.fillRoundedRect(-w / 2 + 2, -h / 2 + 10, w, h, h * 0.3);
-    g.fillStyle(edge, alpha);
-    g.fillRoundedRect(-w / 2, -h / 2 + 6, w, h, h * 0.3);
-    g.fillStyle(top, alpha);
-    g.fillRoundedRect(-w / 2, -h / 2, w, h - 4, h * 0.3);
-    g.fillStyle(0xffffff, 0.14 * alpha);
-    g.fillRoundedRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.28, h * 0.14);
+    if (this.steel) this.drawSteel(w, h, true);
+    else {
+      const top = primary ? C.primary : C.buttonTop;
+      const edge = primary ? C.primaryDark : C.buttonEdge;
+      g.fillStyle(0x000000, 0.3 * alpha);
+      g.fillRoundedRect(-w / 2 + 2, -h / 2 + 10, w, h, h * 0.3);
+      g.fillStyle(edge, alpha);
+      g.fillRoundedRect(-w / 2, -h / 2 + 6, w, h, h * 0.3);
+      g.fillStyle(top, alpha);
+      g.fillRoundedRect(-w / 2, -h / 2, w, h - 4, h * 0.3);
+      g.fillStyle(0xffffff, 0.14 * alpha);
+      g.fillRoundedRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.28, h * 0.14);
+    }
     this.iconG.clear();
     if (icon) {
       drawIcon(this.iconG, icon, h * 0.62, primary ? 0x3a1d05 : 0xfff4dc);
@@ -710,11 +714,12 @@ export class Button extends Phaser.GameObjects.Container {
   }
 
   /** Стальная плашка с заклёпками (основная — жёлтая), как в образце экрана уровня. */
-  private drawSteel(w: number, h: number) {
+  private drawSteel(w: number, h: number, dark = false) {
     const g = this.bg;
     const a = this.enabledState ? 1 : 0.5;
     const r = h * 0.16;
-    const [face, edge, hi] = this.opts.primary ? [0xf2c11d, 0x9a7406, 0xfff0a0] : [0x8b949c, 0x3c4247, 0xd4dadf];
+    // dark — кнопка с подписью в стальном окне: светлый текст на тёмной стали читается лучше.
+    const [face, edge, hi] = this.opts.primary ? [0xf2c11d, 0x9a7406, 0xfff0a0] : dark ? [0x4f585f, 0x23282c, 0xa9b2b9] : [0x8b949c, 0x3c4247, 0xd4dadf];
     g.fillStyle(0x000000, 0.35 * a);
     g.fillRoundedRect(-w / 2 + 3, -h / 2 + 10, w, h, r);
     g.fillStyle(0x23272a, a);
@@ -732,6 +737,14 @@ export class Button extends Phaser.GameObjects.Container {
       g.fillStyle(0xdfe3e6, a);
       g.fillCircle(x, y, 5);
     }
+  }
+
+  /** Стальная кнопка (окна в рисованной графике, этап 10Б.5): основная — жёлтая, остальные — тёмная сталь. */
+  setSteel(v: boolean) {
+    if (v === this.steel) return this;
+    this.steel = v;
+    this.redraw();
+    return this;
   }
 
   setEnabled(v: boolean) {

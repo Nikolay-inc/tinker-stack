@@ -3,6 +3,7 @@
 // окно растёт по высоте под текст и не выходит за экран (если не влезает — уменьшается целиком).
 // Закрытие — крестиком, тапом по фону (начатым на фоне) или кнопкой. data 'panel' = {w, h} — для проверки вёрстки.
 
+import { drawSteelPlate, steelWindows } from './steelPlate';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { drawIcon, layoutRow, type Button } from './draw';
@@ -111,6 +112,7 @@ export class Modal {
 
   /** Ряд кнопок по центру (по фактической ширине, не шире окна). */
   buttons(list: Button[], gap = 30) {
+    if (steelWindows()) for (const b of list) b.setSteel(true);
     const c = this.scene.add.container(0, 0, list);
     layoutRow(list, 0, gap, this.inner);
     const h = Math.max(...list.map((b) => b.height * b.scaleY));
@@ -133,22 +135,26 @@ export class Modal {
     const w = this.w;
     const r = 40;
     g.clear();
-    g.fillStyle(0x000000, 0.4);
-    g.fillRoundedRect(-w / 2 + 8, -h / 2 + 16, w, h, r);
-    g.fillStyle(C.woodDark, 1);
-    g.fillRoundedRect(-w / 2, -h / 2 + 8, w, h, r);
-    g.fillStyle(C.wood, 1);
-    g.fillRoundedRect(-w / 2, -h / 2, w, h - 6, r);
-    g.fillStyle(C.panel, 1);
-    g.fillRoundedRect(-w / 2 + 24, -h / 2 + 24, w - 48, h - 54, 26);
-    g.fillStyle(C.brass, 1);
-    for (const [x, yy] of [
-      [-w / 2 + 12, -h / 2 + 12],
-      [w / 2 - 12, -h / 2 + 12],
-      [-w / 2 + 12, h / 2 - 18],
-      [w / 2 - 12, h / 2 - 18],
-    ])
-      g.fillCircle(x, yy, 8);
+    // В рисованной графике (этап 10Б.5) — стальная плашка с заклёпками, кнопки окна — стальные (основная — жёлтая).
+    if (steelWindows()) drawSteelPlate(g, -w / 2, -h / 2, w, h, r);
+    else {
+      g.fillStyle(0x000000, 0.4);
+      g.fillRoundedRect(-w / 2 + 8, -h / 2 + 16, w, h, r);
+      g.fillStyle(C.woodDark, 1);
+      g.fillRoundedRect(-w / 2, -h / 2 + 8, w, h, r);
+      g.fillStyle(C.wood, 1);
+      g.fillRoundedRect(-w / 2, -h / 2, w, h - 6, r);
+      g.fillStyle(C.panel, 1);
+      g.fillRoundedRect(-w / 2 + 24, -h / 2 + 24, w - 48, h - 54, 26);
+      g.fillStyle(C.brass, 1);
+      for (const [x, yy] of [
+        [-w / 2 + 12, -h / 2 + 12],
+        [w / 2 - 12, -h / 2 + 12],
+        [-w / 2 + 12, h / 2 - 18],
+        [w / 2 - 12, h / 2 - 18],
+      ])
+        g.fillCircle(x, yy, 8);
+    }
     // Тап по рамке не закрывает окно.
     const blocker = this.scene.add.zone(0, 0, w, h).setInteractive();
     this.body.addAt(blocker, 1);
