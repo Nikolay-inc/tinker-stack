@@ -72,6 +72,8 @@ import { setFitted } from '../ui/UIText';
 import { SPACE, TYPE } from '../ui/typo';
 import { stretchLayout, type LayoutBounds } from '../ui/viewport';
 import { C, FONT, H, PIECE_COLORS, W } from '../ui/theme';
+import { haptics } from '../haptics';
+import { APP_BACK, APP_PAUSE, APP_RESUME } from '../lifecycle';
 
 /** Сколько ходов добавляет «+5 ходов» на экране «Почти!». */
 const EXTRA_MOVES = 5;
@@ -333,7 +335,21 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointermove', this.onPointerMove, this);
     this.input.on('pointerup', this.onRelease, this);
     this.input.on('pointerupoutside', this.onRelease, this);
+    // Приложение свернули — время попытки стоит; «Назад» на Android — на трассу, как кнопка «Меню» (этап 10А.2).
+    let pausedAt = 0;
+    const onPause = () => (pausedAt = Date.now());
+    const onResume = () => {
+      if (pausedAt) this.startTime += Date.now() - pausedAt;
+      pausedAt = 0;
+    };
+    const onBack = () => this.goMenu();
+    this.game.events.on(APP_PAUSE, onPause);
+    this.game.events.on(APP_RESUME, onResume);
+    this.game.events.on(APP_BACK, onBack);
     this.events.once('shutdown', () => {
+      this.game.events.off(APP_PAUSE, onPause);
+      this.game.events.off(APP_RESUME, onResume);
+      this.game.events.off(APP_BACK, onBack);
       this.input.off('pointermove', this.onPointerMove, this);
       this.input.off('pointerup', this.onRelease, this);
       this.input.off('pointerupoutside', this.onRelease, this);
@@ -908,6 +924,7 @@ export class GameScene extends Phaser.Scene {
         this.doAction({ kind: 'key', shelf: i });
       } else {
         sfx.invalid();
+        haptics.error();
         this.shakeShelf(i);
       }
       return;
@@ -921,6 +938,7 @@ export class GameScene extends Phaser.Scene {
         this.doAction({ kind: 'unstash', slot, to: i });
       } else {
         sfx.invalid();
+        haptics.error();
         this.shakeShelf(i, true);
         this.drawHighlights();
       }
@@ -932,6 +950,7 @@ export class GameScene extends Phaser.Scene {
         this.doAction({ kind: 'magnet', shelf: i });
       } else {
         sfx.invalid();
+        haptics.error();
         this.shakeShelf(i);
         this.tutorialStep();
       }
@@ -945,6 +964,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (isLocked(this.state, i)) {
         sfx.invalid();
+        haptics.error();
         this.shakeShelf(i);
         const v = this.lockViews[i];
         if (v) this.tweens.add({ targets: v.pad, angle: { from: -14, to: 0 }, duration: 380, ease: 'Elastic.easeOut' });
@@ -954,6 +974,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (!canPick(this.state, i)) {
         sfx.invalid();
+        haptics.error();
         this.shakeShelf(i);
         // Сверху ржавая деталь — короткое напоминание правила.
         const sh = this.state.shelves[i];
@@ -973,6 +994,7 @@ export class GameScene extends Phaser.Scene {
       return;
     } else {
       sfx.invalid();
+      haptics.error();
       this.shakeShelf(i, true);
       // На смазку сверху — только такую же деталь, как под ней: короткое напоминание правила (этап 10.1).
       const dst = this.state.shelves[i];
@@ -1131,6 +1153,7 @@ export class GameScene extends Phaser.Scene {
         this.doAction({ kind: 'stash', from, slot: target });
       } else {
         sfx.invalid();
+        haptics.error();
         this.shakeTray();
         this.deselect(false);
       }
@@ -1310,6 +1333,7 @@ export class GameScene extends Phaser.Scene {
           img.setScale(this.pieceScale * 1.22, this.pieceScale * 0.78);
           this.tweens.add({ targets: img, scaleX: this.pieceScale, scaleY: this.pieceScale, duration: 240, ease: 'Back.easeOut' });
           sfx.place(j);
+          if (j === 0) haptics.place();
           this.dust.explode(5, to.x, to.y + this.layout.piece * 0.42);
           if (!landed.has(m.to)) {
             landed.add(m.to);
@@ -1357,6 +1381,7 @@ export class GameScene extends Phaser.Scene {
           onComplete: () => {
             img.destroy();
             sfx.place(j);
+            if (j === 0) haptics.place();
           },
         });
       });
@@ -1395,6 +1420,7 @@ export class GameScene extends Phaser.Scene {
           img.setScale(this.pieceScale * 1.22, this.pieceScale * 0.78);
           this.tweens.add({ targets: img, scaleX: this.pieceScale, scaleY: this.pieceScale, duration: 240, ease: 'Back.easeOut' });
           sfx.place(j);
+          if (j === 0) haptics.place();
           this.dust.explode(5, to.x, to.y + this.layout.piece * 0.42);
         },
       });
@@ -1553,6 +1579,7 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(370, () => {
       four.forEach((img) => img.destroy());
       sfx.merge(rank);
+      haptics.merge();
       const glow = this.add.image(cx, cy, 'glow').setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setDepth(55).setScale(0.4);
       this.tweens.add({ targets: glow, scale: rank === 3 ? 6 : 4.2, alpha: 0, duration: 520, ease: 'Cubic.easeOut', onComplete: () => glow.destroy() });
       const ring = this.add.graphics().setDepth(56).setPosition(cx, cy);
@@ -2631,6 +2658,7 @@ export class GameScene extends Phaser.Scene {
       bolts: reward.bolts,
     });
     sfx.win();
+    haptics.win();
     duckMusic(2);
     // Конфетти из стружки цветов уровня и прыжок оставшихся деталей.
     const tints = [...new Set(allOrder(this.level).map((o) => PIECE_COLORS[colorOf(o.piece)].hex)), C.star, 0xffffff];

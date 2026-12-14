@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -26,6 +26,8 @@ export interface Progress {
   sfxVolume: number;
   /** Язык интерфейса (ru / en / uk); пусто — как в системе. */
   language: string;
+  /** Вибрация (v11, настройка устройства, этап 10А.2). */
+  vibration: boolean;
 }
 
 /** Профиль: постоянный случайный UUID — по нему потом привяжется облачный аккаунт. */
@@ -127,6 +129,8 @@ export interface SaveBackend {
   read(key: string): string | null;
   write(key: string, value: string): void;
   remove(key: string): void;
+  /** Дописать отложенные записи на диск (Preferences в приложении); у остальных — нечего. */
+  flush?(): Promise<void>;
 }
 
 /** localStorage; если он недоступен или бросает (приватный режим, квота) — игра работает без сохранения. */
@@ -165,7 +169,7 @@ export function memoryBackend(initial: Record<string, string> = {}): SaveBackend
   };
 }
 
-export const defaultProgress = (): Progress => ({ unlocked: 1, stars: {}, attempts: {}, lossStreak: {}, skipped: {}, muted: false, musicOn: true, musicVolume: 0.6, sfxVolume: 1, language: '' });
+export const defaultProgress = (): Progress => ({ unlocked: 1, stars: {}, attempts: {}, lossStreak: {}, skipped: {}, muted: false, musicOn: true, musicVolume: 0.6, sfxVolume: 1, language: '', vibration: true });
 
 /** Случайный UUID v4 (crypto.randomUUID, если есть). */
 export function newPlayerId(): string {
@@ -202,6 +206,7 @@ function normalizeProgress(raw: unknown): Progress {
   }
   if (typeof raw.muted === 'boolean') p.muted = raw.muted;
   if (typeof raw.musicOn === 'boolean') p.musicOn = raw.musicOn;
+  if (typeof raw.vibration === 'boolean') p.vibration = raw.vibration;
   for (const key of ['musicVolume', 'sfxVolume'] as const) {
     const v = raw[key];
     if (typeof v === 'number' && Number.isFinite(v)) p[key] = Math.max(0, Math.min(1, v));
@@ -252,6 +257,7 @@ function normalizeLog(raw: unknown): LogEvent[] {
  * v8 — economy.daily (календарь на 7 дней) и economy.skins (редкие еноты); у старого игрока — пусто
  *      (normalizeEconomy).
  * v10 — economy.orders: заказы клиентов и очки репутации за них; у старого игрока — пусто.
+ * v11 — progress.vibration: вибрация (по умолчанию включена).
  * v9 — economy.shift: «Смена из 14 заказов» (закрытые дни, награды, заказ дня); у старого игрока — пусто.
  */
 export function migrate(raw: unknown): SaveData {
@@ -323,6 +329,11 @@ class SaveServiceImpl {
     const fresh = emptySave();
     fresh.profile.playerId = playerId;
     this.save(fresh);
+  }
+
+  /** Дописать сохранение на диск сразу (приложение сворачивают, выход из игры). */
+  flush(): Promise<void> {
+    return this.backend.flush?.() ?? Promise.resolve();
   }
 
   private write(d: SaveData) {

@@ -10,6 +10,7 @@ import { C, H, W } from './theme';
 import { MODAL_MAX_W, SPACE, TYPE } from './typo';
 import { uiText } from './UIText';
 import { currentView } from './viewport';
+import { pushBack } from '../backNav';
 
 export interface ModalOpts {
   w?: number;
@@ -32,6 +33,7 @@ export class Modal {
   private items: Item[] = [];
   private panel: Phaser.GameObjects.Graphics;
   private closed = false;
+  private offBack: () => void;
   height = 0;
 
   constructor(
@@ -52,6 +54,9 @@ export class Modal {
     let downOnDim = false;
     dim.on('pointerdown', () => (downOnDim = true));
     if (opts.closable !== false) dim.on('pointerup', () => downOnDim && this.close());
+    // «Назад» на Android закрывает окно, как тап по фону; окно без закрытия (нужно выбрать) — «Назад» ждёт выбора.
+    this.offBack = pushBack(() => opts.closable !== false && this.close());
+    this.root.once(Phaser.GameObjects.Events.DESTROY, () => this.offBack());
   }
 
   /** Ширина содержимого (без полей). */
@@ -173,6 +178,7 @@ export class Modal {
   close(silent = false) {
     if (this.closed) return;
     this.closed = true;
+    this.offBack();
     if (!silent) sfx.tap();
     this.scene.tweens.add({ targets: this.root, alpha: 0, duration: 140, onComplete: () => this.root.destroy() });
     this.opts.onClose?.();

@@ -46,6 +46,7 @@ import {
 } from '../ui/mapLayout';
 import { createMapTextures, GROUND_TILE, groundKey, LIGHT_AT, propKey } from '../ui/mapScenery';
 import { WORLD_SIZE } from '../levels/worlds';
+import { pushBack } from '../backNav';
 
 /** Переход между вкладками (общий для экранов с вкладками). */
 export function goTab(scene: Phaser.Scene, key: Tab) {
@@ -719,5 +720,9 @@ export class MenuScene extends Phaser.Scene {
       this.tweens.killTweensOf(hand);
       this.tweens.add({ targets: c, alpha: 0, duration: 180, onComplete: () => c.destroy() });
     });
+    // «Назад» на Android закрывает облачко, как тап.
+    const offBack = pushBack(() => dim.emit('pointerup'));
+    dim.once('pointerup', offBack);
+    c.once(Phaser.GameObjects.Events.DESTROY, offBack);
   }
 }

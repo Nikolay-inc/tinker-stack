@@ -1,0 +1,155 @@
+// Приложение Android (этап 10А.2): сохранение в Preferences, «Назад», вибрация.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { backAction, openWindows, popBack, pushBack } from '../src/backNav';
+import { haptics, isVibrationOn, setVibration, WEB_PATTERNS } from '../src/haptics';
+import { createPreferencesBackend, type PrefsApi } from '../src/save/preferencesBackend';
+import { memoryBackend, SAVE_KEY, SaveService } from '../src/save/SaveService';
+
+/** Заглушка Preferences: «диск» — обычный объект. */
+function fakePrefs(initial: Record<string, string> = {}) {
+  const disk: Record<string, string> = { ...initial };
+  const calls: string[] = [];
+  const api: PrefsApi = {
+    get: async ({ key }) => ({ value: key in disk ? disk[key] : null }),
+    set: async ({ key, value }) => {
+      calls.push(`set:${key}`);
+      disk[key] = value;
+    },
+    remove: async ({ key }) => {
+      calls.push(`remove:${key}`);
+      delete disk[key];
+    },
+  };
+  return { api, disk, calls };
+}
+
+const saveWith = (unlocked: number) => JSON.stringify({ version: 10, profile: {}, progress: { unlocked, stars: { 1: 3 } }, log: [] });
+
+describe('Preferences — хранилище сохранения в приложении', () => {
+  afterEach(() => SaveService.setBackend(memoryBackend()));
+
+  it('при запуске читает сохранение с диска', async () => {
+    const { api } = fakePrefs({ [SAVE_KEY]: saveWith(7) });
+    SaveService.setBackend(await createPreferencesBackend(api));
+    expect(SaveService.load().progress.unlocked).toBe(7);
+    expect(SaveService.load().progress.stars).toEqual({ 1: 3 });
+  });
+
+  it('несколько изменений подряд — одна запись; flush пишет сразу', async () => {
+    const { api, disk, calls } = fakePrefs({ [SAVE_KEY]: saveWith(2) });
+    SaveService.setBackend(await createPreferencesBackend(api, { delayMs: 10_000 }));
+    SaveService.load();
+    calls.length = 0;
+    SaveService.update((d) => void (d.progress.attempts[1] = 2));
+    SaveService.update((d) => void (d.progress.attempts[1] = 3));
+    expect(calls).toEqual([]); // ещё не записано
+    await SaveService.flush();
+    expect(calls).toEqual([`set:${SAVE_KEY}`]);
+    expect(JSON.parse(disk[SAVE_KEY]).progress.attempts[1]).toBe(3);
+  });
+
+  it('записывает сама через задержку', async () => {
+    vi.useFakeTimers();
+    try {
+      const { api, disk } = fakePrefs();
+      SaveService.setBackend(await createPreferencesBackend(api, { delayMs: 400 }));
+      SaveService.update((d) => void (d.progress.attempts[1] = 4));
+      await vi.advanceTimersByTimeAsync(450);
+      expect(JSON.parse(disk[SAVE_KEY]).progress.attempts[1]).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('первый запуск приложения: переносит прогресс из localStorage WebView', async () => {
+    const save = saveWith(9);
+    const { api, disk } = fakePrefs();
+    const legacy = { getItem: (k: string) => (k === SAVE_KEY ? save : null) };
+    SaveService.setBackend(await createPreferencesBackend(api, { legacyLocalStorage: legacy }));
+    expect(SaveService.load().progress.unlocked).toBe(9);
+    expect(disk[SAVE_KEY]).toBeDefined();
+  });
+
+  it('если в Preferences уже есть сохранение — localStorage не трогаем', async () => {
+    const { api } = fakePrefs({ [SAVE_KEY]: saveWith(2) });
+    SaveService.setBackend(await createPreferencesBackend(api, { legacyLocalStorage: { getItem: () => saveWith(9) } }));
+    expect(SaveService.load().progress.unlocked).toBe(2);
+  });
+
+  it('localStorage бросает — запуск не падает', async () => {
+    const { api } = fakePrefs();
+    const legacy = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+    };
+    SaveService.setBackend(await createPreferencesBackend(api, { legacyLocalStorage: legacy }));
+    expect(SaveService.load().progress.unlocked).toBe(1);
+  });
+});
+
+describe('«Назад» на Android', () => {
+  it('окно → экран → трасса → «Выйти?»', () => {
+    expect(backAction(['Menu'], 1, false)).toEqual({ kind: 'window' });
+    expect(backAction(['Menu'], 0, true)).toEqual({ kind: 'html' });
+    expect(backAction(['Game', 'Rules'], 0, false)).toEqual({ kind: 'rules' });
+    expect(backAction(['Game'], 0, false)).toEqual({ kind: 'level' });
+    expect(backAction(['Workshop'], 0, false)).toEqual({ kind: 'go', scene: 'Menu' });
+    expect(backAction(['Shop'], 0, false)).toEqual({ kind: 'go', scene: 'Menu' });
+    expect(backAction(['Profile'], 0, false)).toEqual({ kind: 'go', scene: 'Menu' });
+    expect(backAction(['Stats'], 0, false)).toEqual({ kind: 'go', scene: 'Profile' });
+    expect(backAction(['Menu'], 0, false)).toEqual({ kind: 'exit' });
+    expect(backAction(['ScrapyardIntro'], 0, false)).toEqual({ kind: 'ignore' });
+    expect(backAction(['FactoryIntro'], 0, false)).toEqual({ kind: 'ignore' });
+    expect(backAction(['Boot'], 0, false)).toEqual({ kind: 'ignore' });
+  });
+
+  it('окна закрываются сверху вниз, снятое окно не закрывается', () => {
+    const closed: string[] = [];
+    const offA = pushBack(() => closed.push('a'));
+    const offB = pushBack(() => closed.push('b'));
+    pushBack(() => closed.push('c'))();
+    expect(openWindows()).toBe(2);
+    expect(popBack()).toBe(true);
+    expect(closed).toEqual(['b']);
+    offB();
+    offA();
+    expect(openWindows()).toBe(0);
+    expect(popBack()).toBe(false);
+  });
+});
+
+describe('Вибрация', () => {
+  let vibrate: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    SaveService.setBackend(memoryBackend());
+    vibrate = vi.fn();
+    vi.stubGlobal('navigator', { vibrate });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('по умолчанию включена; в браузере — шаблоны navigator.vibrate', () => {
+    expect(isVibrationOn()).toBe(true);
+    haptics.place();
+    haptics.merge();
+    haptics.error();
+    haptics.win();
+    expect(vibrate.mock.calls.map((c) => c[0])).toEqual([WEB_PATTERNS.place, WEB_PATTERNS.merge, WEB_PATTERNS.error, WEB_PATTERNS.win]);
+  });
+
+  it('выключатель: настройка сохраняется, вибрации больше нет', () => {
+    setVibration(false);
+    expect(SaveService.load().progress.vibration).toBe(false);
+    haptics.place();
+    haptics.win();
+    expect(vibrate).not.toHaveBeenCalled();
+    setVibration(true);
+    expect(vibrate).toHaveBeenCalledTimes(1); // короткий отклик, что включилось
+  });
+
+  it('ход короче ошибки, ошибка короче победы', () => {
+    const len = (p: number | number[]) => (Array.isArray(p) ? p.reduce((a, b) => a + b, 0) : p);
+    expect(len(WEB_PATTERNS.place)).toBeLessThan(len(WEB_PATTERNS.error));
+    expect(len(WEB_PATTERNS.error)).toBeLessThan(len(WEB_PATTERNS.win));
+  });
+});

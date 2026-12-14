@@ -257,7 +257,7 @@ export function resumeAudio(reason: HoldReason = 'background') {
 
 /**
  * Касания и клавиши: первое разрешает звук (запускаем радио), каждое следующее — шанс продолжить контекст,
- * если система его прервала. Свёрнутая вкладка — звук на паузе.
+ * если система его прервала. Свёрнутая вкладка или приложение — пауза (src/lifecycle.ts).
  */
 export function initAudio() {
   const go = () => {
@@ -266,7 +266,6 @@ export function initAudio() {
     startMusic();
   };
   for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, go, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => (document.hidden ? suspendAudio() : resumeAudio()));
 }
 
 export const isMusicOn = () => settings().musicOn;

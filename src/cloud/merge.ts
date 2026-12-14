@@ -46,6 +46,7 @@ export function mergeSaves(local: SaveData, cloud: CloudPayload | null): SaveDat
     musicVolume: lp.musicVolume,
     sfxVolume: lp.sfxVolume,
     language: lp.language, // язык — тоже
+    vibration: lp.vibration,
   };
   const l = local.profile;
   const c = cloud.profile;

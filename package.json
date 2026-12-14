@@ -23,6 +23,8 @@
     "@capacitor/android": "7.6.10",
     "@capacitor/app": "7.1.2",
     "@capacitor/core": "7.6.10",
+    "@capacitor/haptics": "7.0.5",
+    "@capacitor/preferences": "7.0.4",
     "@capacitor/splash-screen": "7.0.5",
     "@fontsource/russo-one": "5.3.0",
     "@supabase/supabase-js": "2.118.0",

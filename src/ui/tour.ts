@@ -10,6 +10,7 @@ import { FACE_TEX, faceKey, myAvatar } from './raccoon';
 import { C, W } from './theme';
 import { uiText } from './UIText';
 import { TYPE } from './typo';
+import { pushBack } from '../backNav';
 
 export interface TourStep {
   x: number;
@@ -31,6 +32,7 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
     const show = () => {
       i++;
       if (i >= steps.length) {
+        offBack();
         scene.tweens.killTweensOf(hand);
         scene.tweens.add({ targets: c, alpha: 0, duration: 180, onComplete: () => c.destroy() });
         return;
@@ -67,6 +69,9 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
       sfx.tap();
       show();
     });
+    // «Назад» на Android — как тап: следующий шаг, после последнего облачко уходит.
+    const offBack = pushBack(() => dim.emit('pointerup'));
+    c.once(Phaser.GameObjects.Events.DESTROY, offBack);
     show();
   });
 }

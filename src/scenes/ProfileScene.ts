@@ -12,6 +12,7 @@ import { displayName, getProfile, levelsPassed, ownedSkins, setAvatar, totalStar
 import { openedRules } from '../rules';
 import { SaveService } from '../save/SaveService';
 import { openAuthDialog } from '../ui/AuthDialog';
+import { isVibrationOn, setVibration } from '../haptics';
 import { Button, drawIcon, drawStar, layoutRow, text, type IconName } from '../ui/draw';
 import { addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
 import { Modal } from '../ui/Modal';
@@ -236,6 +237,30 @@ export class ProfileScene extends Phaser.Scene {
       setMusicVolume,
     );
     m.text(t('sound_radio_note'), TYPE.caption, C.textDim, 2);
+    // Вибрация (этап 10А.2): выключатель с подписью «Вкл» / «Выкл».
+    const vib = () => isVibrationOn();
+    const state = text(this, 0, 0, t(vib() ? 'vibration_on' : 'vibration_off'), TYPE.body, C.textDim, false);
+    const vb = new Button(this, 0, 0, {
+      w: 104,
+      h: 104,
+      icon: vib() ? 'vibrate' : 'novibrate',
+      onClick: () => {
+        setVibration(!vib());
+        vb.setIcon(vib() ? 'vibrate' : 'novibrate');
+        state.setText(t(vib() ? 'vibration_on' : 'vibration_off'));
+        sfx.tap();
+      },
+    });
+    const vl = text(this, 0, 0, t('vibration'), TYPE.body, C.text);
+    m.row(
+      [
+        { obj: vb, w: 110 },
+        { obj: vl, w: Math.min(340, vl.width + 20) },
+        { obj: state, w: Math.min(220, state.width + 10) },
+      ],
+      110,
+      24,
+    );
     m.buttons([new Button(this, 0, 0, { w: 300, h: 110, label: t('done'), primary: true, onClick: () => m.close() })]);
     m.open();
   }

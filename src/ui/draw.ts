@@ -170,7 +170,9 @@ export type IconName =
   | 'note'
   | 'gift'
   | 'clipboard'
-  | 'tag';
+  | 'tag'
+  | 'vibrate'
+  | 'novibrate';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -238,6 +240,21 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
       break;
     case 'play':
       g.fillTriangle(-s * 0.2, -s * 0.32, -s * 0.2, s * 0.32, s * 0.34, 0);
+      break;
+    case 'vibrate':
+    case 'novibrate':
+      // Телефон с волнами по бокам (вибрация); выключена — телефон перечёркнут.
+      g.lineStyle(lw * 0.8, color, 1);
+      g.strokeRoundedRect(-s * 0.13, -s * 0.3, s * 0.26, s * 0.6, s * 0.06);
+      g.fillRect(-s * 0.05, s * 0.2, s * 0.1, s * 0.04);
+      if (name === 'vibrate') {
+        for (const side of [-1, 1]) {
+          g.lineBetween(side * s * 0.24, -s * 0.14, side * s * 0.24, s * 0.14);
+          g.lineBetween(side * s * 0.34, -s * 0.08, side * s * 0.34, s * 0.08);
+        }
+      } else {
+        g.lineBetween(-s * 0.32, -s * 0.3, s * 0.32, s * 0.3);
+      }
       break;
     case 'lock':
       g.fillRoundedRect(-s * 0.26, -s * 0.04, s * 0.52, s * 0.38, s * 0.06);

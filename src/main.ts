@@ -20,6 +20,10 @@ import { recordPlayDay } from './profile';
 import { initAudio } from './audio';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { isNative } from './platform';
+import { Preferences } from '@capacitor/preferences';
+import { initLifecycle } from './lifecycle';
+import { createPreferencesBackend } from './save/preferencesBackend';
+import { SaveService } from './save/SaveService';
 import { LANGS, setLocale, systemLang, type Locale } from './i18n';
 
 /** Готовит текстуры и решает, куда идти: новичок сразу попадает в уровень 1. */
@@ -60,6 +64,16 @@ function fontsReady(): Promise<unknown> {
   return Promise.race([load, new Promise((r) => setTimeout(r, 1500))]).catch(() => undefined);
 }
 
+/** Нативный вызов на старте: ошибка или зависание (дольше ms) не останавливают запуск — вернётся fallback. */
+async function safeNative<T>(what: string, run: () => Promise<T>, fallback: T, ms = 3000): Promise<T> {
+  try {
+    return await Promise.race([run(), new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+  } catch (e) {
+    console.warn(`[boot] ${what}:`, e);
+    return fallback;
+  }
+}
+
 /** Спрятать заставку приложения (один раз; в браузере ничего не делает). Перенесено из Glowtrail. */
 let splashHidden = false;
 function hideSplash() {
@@ -73,6 +87,12 @@ let game: Phaser.Game;
 async function boot() {
   // Страховка: заставка с launchAutoHide: false сама не уйдёт — если старт застрял или упал, прячем её через 10 с.
   if (isNative()) setTimeout(hideSplash, 10_000);
+  if (isNative()) {
+    // Сохранение в приложении — Preferences (localStorage WebView система может очистить). Не ответил — играем на
+    // localStorage, чем висеть на заставке.
+    const prefs = await safeNative('preferences', () => createPreferencesBackend(Preferences, { legacyLocalStorage: localStorage }), null, 5000);
+    if (prefs) SaveService.setBackend(prefs);
+  }
   initLocale();
   await fontsReady();
   game = new Phaser.Game({
@@ -95,12 +115,22 @@ async function boot() {
   });
   // Поворот экрана: Phaser иногда не замечает новый размер — перечитываем сами (из Glowtrail).
   refreshScaleOnRotate(game);
-  // Звук и «гаражное радио» (этап 10.4): первое касание разрешает звук, свёрнутая вкладка — пауза.
+  // Звук и «гаражное радио» (этап 10.4): первое касание разрешает звук.
   initAudio();
+  // Свернули — пауза звука и цикла, сохранение на диск и в облако; «Назад» на Android (этап 10А.2).
+  initLifecycle(game);
   // Пока открыто окно входа — игра не принимает нажатия.
   setGameInputHooks({
     pause: () => (game.input.enabled = false),
     resume: () => (game.input.enabled = true),
+  });
+  // Вход — после выбора хранилища: сессия и облачное сохранение сливаются уже с сохранением из Preferences.
+  // Аккаунт и облачное сохранение (если заданы ключи Supabase). Без ключей игра работает локально.
+  Account.init();
+  // Пришли по ссылке «сбросить пароль» — сразу просим новый пароль; ссылка устарела — объясняем.
+  Account.on((e) => {
+    if (e.type === 'recovery') openAuthDialog('recovery');
+    if (e.type === 'link_error') openAuthDialog('login', { message: { text: e.message } });
   });
   // Заставку прячем, когда первая сцена уже нарисовалась.
   if (isNative()) game.events.once('poststep', hideSplash);
@@ -113,12 +143,3 @@ void boot().catch((e) => {
   console.error('[boot]', e);
   hideSplash();
 });
-
-// Аккаунт и облачное сохранение (если заданы ключи Supabase). Без ключей игра работает локально.
-Account.init();
-// Пришли по ссылке «сбросить пароль» — сразу просим новый пароль; ссылка устарела — объясняем.
-Account.on((e) => {
-  if (e.type === 'recovery') openAuthDialog('recovery');
-  if (e.type === 'link_error') openAuthDialog('login', { message: { text: e.message } });
-});
-

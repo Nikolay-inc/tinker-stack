@@ -1,7 +1,9 @@
 // Аккаунт игрока на Supabase Auth: регистрация и вход по email и паролю, выход, сброс пароля,
 // удаление аккаунта. Играть можно и без аккаунта — он нужен, чтобы прогресс жил в облаке.
 
+import { Preferences } from '@capacitor/preferences';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { isNative } from '../platform';
 import { defaultProgress, emptySave, SaveService } from '../save/SaveService';
 import { cloudConfigured, redirectUrl, SUPABASE_ANON_KEY, SUPABASE_URL } from './config';
 import { CloudSync, type SyncStatus } from './sync';
@@ -16,6 +18,13 @@ export interface AccountUser {
 
 /** changed — вошёл/вышел; recovery — пришёл по ссылке «сбросить пароль»; link_error — ссылка из письма не сработала. */
 export type AccountEvent = { type: 'changed' } | { type: 'recovery' } | { type: 'link_error'; message: string } | { type: 'sync'; status: SyncStatus };
+
+/** Хранилище сессии Supabase в приложении — на Preferences (этап 10А.2). */
+const preferencesAuthStorage = {
+  getItem: async (key: string) => (await Preferences.get({ key })).value,
+  setItem: (key: string, value: string) => Preferences.set({ key, value }),
+  removeItem: (key: string) => Preferences.remove({ key }),
+};
 
 /** Ошибка с текстом, который можно показать игроку. */
 export class AccountError extends Error {}
@@ -48,7 +57,15 @@ class AccountService {
     if (this.client || !cloudConfigured()) return;
     this.readLinkError();
     this.client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      auth: {
+        flowType: 'pkce',
+        persistSession: true,
+        autoRefreshToken: true,
+        // В приложении адрес страницы — файл внутри APK: ссылки из писем открываются в веб-версии (redirectUrl).
+        detectSessionInUrl: !isNative(),
+        // В приложении вход хранится в Preferences (localStorage WebView система может очистить).
+        storage: isNative() ? preferencesAuthStorage : undefined,
+      },
     });
     this.sync = new CloudSync(supabaseStore(this.client));
     this.sync.onStatus((status) => this.emit({ type: 'sync', status }));
@@ -91,6 +108,11 @@ class AccountService {
     const { error } = await this.api().auth.signInWithPassword({ email: normalizeEmail(email), password });
     if (error) throw new AccountError(authErrorMessage(error));
     SaveService.update((d) => void d.log.push({ t: new Date().toISOString(), ev: 'login' }));
+  }
+
+  /** Дописать облачное сохранение сразу (приложение сворачивают). Ошибка сети не страшна — допишем потом. */
+  async flushSync(): Promise<void> {
+    await this.sync?.flush().catch(() => undefined);
   }
 
   /** Выход: дописываем облако, а на устройстве начинаем с чистого гостевого сохранения. */
