@@ -54,7 +54,7 @@ export const ART = {
   magnet: 'pieces/magnet',
   paintGun: 'pieces/paint_gun',
   props: { clipboard: 'props/clipboard', speedometer: 'props/speedometer' },
-  ui: { undo: 'ui/undo', hint: 'ui/hint', coin: 'ui/coin', bolt: 'ui/bolt', star: 'ui/star', starEmpty: 'ui/star_empty', gift: 'ui/gift' },
+  ui: { undo: 'ui/undo', hint: 'ui/hint', wrench: 'ui/wrench', coin: 'ui/coin', bolt: 'ui/bolt', star: 'ui/star', starEmpty: 'ui/star_empty', gift: 'ui/gift' },
   box: { locked: 'track/box_locked', open: 'track/box_open', done: 'track/box_done', challenge: 'track/box_challenge' },
   gate: { closed: 'track/gate_closed', boom: 'track/gate_open_boom', pillar: 'track/gate_open_pillar' },
   raccoon: (pose: RaccoonPose) => `raccoon/${pose}`,

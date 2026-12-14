@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import { addBackground, text } from '../ui/draw';
 import { artKey, artName, artOn, checkLoaded, preloadNames, queueArt, totalBytes } from '../ui/art';
 import { hazard, metalPanel } from '../ui/paint';
+import { applyPieceArt } from '../ui/artLevel';
 import { C, H, W } from '../ui/theme';
 
 export interface PreloadData {
@@ -29,6 +30,8 @@ export class PreloadScene extends Phaser.Scene {
     const go = () => this.scene.start(data.next, data.data ?? {});
     const files = queueArt(this, preloadNames());
     if (!artOn() || files.length === 0) {
+      // Картинки уже загружены (повторный вход) — детали тоже уже картинками; режим code — ничего не делает.
+      applyPieceArt(this);
       go();
       return;
     }
@@ -46,7 +49,8 @@ export class PreloadScene extends Phaser.Scene {
       this.setProgress(done / total);
     });
     this.load.once('complete', () => {
-      checkLoaded(this, files);
+      // Детали — картинками (текстуры piece-*); что-то не загрузилось — уже откат, детали остаются кодом.
+      if (checkLoaded(this, files)) applyPieceArt(this);
       this.setProgress(1);
       // Полоса успевает дойти до конца — и сразу дальше.
       this.time.delayedCall(120, go);

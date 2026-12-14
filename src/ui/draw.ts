@@ -13,6 +13,7 @@ import { decorLayout, type Rect } from './decorLayout';
 import { drawPadlock, LOCK_TEX } from './lockView';
 import { drawSprayGun, GUN_TEX, gunKey } from './paintView';
 import { CHEST_TEX, drawToolChest } from './narrowView';
+import { artKey, hasArt } from './art';
 
 export { PIECE_TEX };
 
@@ -560,6 +561,11 @@ export interface ButtonOpts {
   label?: string;
   fontSize?: number;
   primary?: boolean;
+  /**
+   * Рисованная иконка (этап 10Б.2, имя картинки из art.ts): кнопка — стальная плашка с заклёпками (основная — жёлтая),
+   * иконка — картинка. Картинки нет или режим `code` — прежняя деревянная кнопка с иконкой icon.
+   */
+  art?: string;
   /** Самая большая ширина кнопки (по умолчанию — ширина экрана с полями): длиннее — подпись в 2 строки и мельче. */
   maxW?: number;
   onClick: () => void;
@@ -573,6 +579,7 @@ export interface ButtonOpts {
 export class Button extends Phaser.GameObjects.Container {
   private bg: G;
   private iconG: G;
+  private artImg?: Phaser.GameObjects.Image;
   private labelT?: Phaser.GameObjects.Text;
   private badgeC?: Phaser.GameObjects.Container;
   private enabledState = true;
@@ -592,6 +599,12 @@ export class Button extends Phaser.GameObjects.Container {
     this.bg = scene.add.graphics();
     this.iconG = scene.add.graphics();
     this.add([this.bg, this.iconG]);
+    if (opts.art && hasArt(scene, opts.art)) {
+      this.artImg = scene.add.image(0, -3, artKey(opts.art));
+      const k = (opts.h * 0.66) / Math.max(this.artImg.width, this.artImg.height);
+      this.artImg.setScale(k);
+      this.add(this.artImg);
+    }
     if (opts.label) {
       this.labelT = scene.add
         .text(0, -3, opts.label, {
@@ -658,6 +671,13 @@ export class Button extends Phaser.GameObjects.Container {
     }
     const g = this.bg;
     g.clear();
+    if (this.artImg) {
+      this.drawSteel(w, h);
+      this.iconG.clear();
+      this.artImg.setAlpha(this.enabledState ? 1 : 0.45);
+      if (this.badgeC) this.badgeC.setPosition(w / 2 - 18, -h / 2 + 14);
+      return;
+    }
     const top = primary ? C.primary : C.buttonTop;
     const edge = primary ? C.primaryDark : C.buttonEdge;
     const alpha = this.enabledState ? 1 : 0.45;
@@ -687,6 +707,31 @@ export class Button extends Phaser.GameObjects.Container {
     if (this.badgeC) this.badgeC.setPosition(w / 2 - 18, -h / 2 + 14);
   }
 
+  /** Стальная плашка с заклёпками (основная — жёлтая), как в образце экрана уровня. */
+  private drawSteel(w: number, h: number) {
+    const g = this.bg;
+    const a = this.enabledState ? 1 : 0.5;
+    const r = h * 0.16;
+    const [face, edge, hi] = this.opts.primary ? [0xf2c11d, 0x9a7406, 0xfff0a0] : [0x8b949c, 0x3c4247, 0xd4dadf];
+    g.fillStyle(0x000000, 0.35 * a);
+    g.fillRoundedRect(-w / 2 + 3, -h / 2 + 10, w, h, r);
+    g.fillStyle(0x23272a, a);
+    g.fillRoundedRect(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8, r + 3);
+    g.fillStyle(edge, a);
+    g.fillRoundedRect(-w / 2, -h / 2 + 5, w, h - 5, r);
+    g.fillStyle(face, a);
+    g.fillRoundedRect(-w / 2, -h / 2, w, h - 9, r);
+    g.fillStyle(hi, 0.35 * a);
+    g.fillRoundedRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.16, h * 0.08);
+    // Заклёпки по углам.
+    for (const [x, y] of [[-w / 2 + 14, -h / 2 + 14], [w / 2 - 14, -h / 2 + 14], [-w / 2 + 14, h / 2 - 22], [w / 2 - 14, h / 2 - 22]]) {
+      g.fillStyle(0x2a2d30, 0.6 * a);
+      g.fillCircle(x + 1, y + 1.5, 5.5);
+      g.fillStyle(0xdfe3e6, a);
+      g.fillCircle(x, y, 5);
+    }
+  }
+
   setEnabled(v: boolean) {
     if (v === this.enabledState) return this;
     this.enabledState = v;
@@ -698,8 +743,10 @@ export class Button extends Phaser.GameObjects.Container {
     return this.enabledState;
   }
 
-  setIcon(icon: IconName) {
+  /** Иконка кнопки; у кнопки с картинкой (art) — меняет и картинку (имя из art.ts), если она загружена. */
+  setIcon(icon: IconName, art?: string) {
     this.opts.icon = icon;
+    if (this.artImg && art && hasArt(this.scene, art)) this.artImg.setTexture(artKey(art));
     this.redraw();
     return this;
   }
