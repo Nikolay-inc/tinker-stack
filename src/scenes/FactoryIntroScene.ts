@@ -6,7 +6,7 @@
 // Показывается один раз, когда «Завод» открылся и в нём есть уровни (MenuScene), потом — трасса на уровне 61.
 
 import Phaser from 'phaser';
-import { sfx } from '../audio';
+import { setMusicMood, sfx } from '../audio';
 import { t, tk } from '../i18n';
 import { markTip } from '../tutorial';
 import { createMapTextures, propKey } from '../ui/mapScenery';
@@ -29,6 +29,7 @@ export class FactoryIntroScene extends Phaser.Scene {
 
   /** hold — для проверки вёрстки: сцена не заканчивается сама и не пропускается. */
   create(data: { hold?: boolean } = {}) {
+    setMusicMood('factory');
     this.finished = false;
     this.tweens.timeScale = data.hold ? 6 : 1;
     createMapTextures(this);

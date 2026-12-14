@@ -235,7 +235,7 @@ export class ProfileScene extends Phaser.Scene {
       () => isMusicOn(),
       setMusicVolume,
     );
-    m.text(t('sound_music_soon'), TYPE.caption, C.textDim, 2);
+    m.text(t('sound_radio_note'), TYPE.caption, C.textDim, 2);
     m.buttons([new Button(this, 0, 0, { w: 300, h: 110, label: t('done'), primary: true, onClick: () => m.close() })]);
     m.open();
   }

@@ -5,7 +5,7 @@ import type { Order } from '../core/orders';
 import { shiftPick, shiftWin, type ShiftPick, type ShiftReward } from '../shift';
 import { milestoneLabel } from '../ui/shiftPanel';
 import Phaser from 'phaser';
-import { sfx } from '../audio';
+import { duckMusic, setMusicMood, sfx, worldMood } from '../audio';
 import { Account } from '../cloud/account';
 import { markAccountAsked, shouldAskForAccount } from '../cloud/prompt';
 import { SaveService } from '../save/SaveService';
@@ -49,7 +49,7 @@ import { colorOf, isGrease, isHidden, isObstacle, isRusty, rankOf } from '../cor
 import { hint, solvableFrom, solve, TOOL_STATES } from '../core/solver';
 import type { Action, Effects, Level, OrderItem, State } from '../core/types';
 import { allOrder } from '../core/level';
-import { isChallenge, LEVELS } from '../levels/index';
+import { isChallenge, LEVELS, worldOfNum } from '../levels/index';
 import { grantChallenge } from '../workshopStore';
 import { showChallengeReward } from '../ui/workshopPanels';
 import { shouldAskName } from '../profile';
@@ -238,6 +238,7 @@ export class GameScene extends Phaser.Scene {
 
   create() {
     this.level = this.daily ? this.daily.level : LEVELS[this.levelIndex];
+    setMusicMood(worldMood(worldOfNum(this.level.id).id));
     this.hintUsed = false;
     this.ordersDone = [];
     // У заказа дня нет серии поражений и облегчения (раскладка своя).
@@ -2630,6 +2631,7 @@ export class GameScene extends Phaser.Scene {
       bolts: reward.bolts,
     });
     sfx.win();
+    duckMusic(2);
     // Конфетти из стружки цветов уровня и прыжок оставшихся деталей.
     const tints = [...new Set(allOrder(this.level).map((o) => PIECE_COLORS[colorOf(o.piece)].hex)), C.star, 0xffffff];
     const confetti = this.add.particles(0, -420, 'chip', {

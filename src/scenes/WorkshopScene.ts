@@ -7,7 +7,7 @@ import { ordersReadyCount, ordersUnlocked, repNow, takeNewTier } from '../orders
 import { showOrders, showRepTier } from '../ui/ordersPanel';
 import { FACE_TEX, faceKey, myAvatar } from '../ui/raccoon';
 import Phaser from 'phaser';
-import { sfx } from '../audio';
+import { setMusicMood, sfx, worldMood } from '../audio';
 import { buildingStep, carReady, carStage, decorPlaced, districtBuildings, districtOpen, nextStep, nextToRestore, roadNextPrice, roadStep } from '../core/workshop';
 import { CAR_STAGES, decorType, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
@@ -71,6 +71,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   }
 
   create() {
+    setMusicMood(worldMood(this.district));
     const b = stretchLayout(this);
     const { topY, rowY } = edgeRows(b);
     this.topY = topY;

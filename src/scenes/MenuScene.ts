@@ -14,7 +14,7 @@ import { SaveService } from '../save/SaveService';
 import { CAR_STAGES } from '../core/workshopData';
 import { FACE_TEX, faceKey, myAvatar, raccoonKey } from '../ui/raccoon';
 import { createCarTextures, dreamCarKey } from '../ui/workshopArt';
-import { sfx } from '../audio';
+import { setMusicMood, sfx, worldMood } from '../audio';
 import { Account } from '../cloud/account';
 import { LEVELS, levelByNum, SLOTS, worldOfNum, WORLDS, type Slot } from '../levels/index';
 import { loadProgress, type Progress } from '../storage';
@@ -571,6 +571,8 @@ export class MenuScene extends Phaser.Scene {
     if (id !== this.shownWorld) {
       this.shownWorld = id;
       this.worldTitle.setText(tk(`world.${id}`));
+      // Радио — в настроении мира, который сейчас посередине экрана (этап 10.4).
+      setMusicMood(worldMood(id));
     }
   }
 

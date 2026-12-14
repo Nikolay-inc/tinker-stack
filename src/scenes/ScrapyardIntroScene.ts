@@ -5,7 +5,7 @@
 // Показывается один раз, когда «Свалка» открылась и в ней есть уровни (MenuScene), потом — трасса на уровне 31.
 
 import Phaser from 'phaser';
-import { sfx } from '../audio';
+import { setMusicMood, sfx } from '../audio';
 import { t, tk } from '../i18n';
 import { markTip } from '../tutorial';
 import { createMapTextures, propKey } from '../ui/mapScenery';
@@ -28,6 +28,7 @@ export class ScrapyardIntroScene extends Phaser.Scene {
 
   /** hold — для проверки вёрстки: сцена не заканчивается сама и не пропускается. */
   create(data: { hold?: boolean } = {}) {
+    setMusicMood('scrapyard');
     this.finished = false;
     this.tweens.timeScale = data.hold ? 6 : 1;
     createMapTextures(this);

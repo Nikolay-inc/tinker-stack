@@ -17,6 +17,7 @@ import { createTextures } from './ui/draw';
 import { C, H, W } from './ui/theme';
 import { refreshScaleOnRotate } from './ui/viewport';
 import { recordPlayDay } from './profile';
+import { initAudio } from './audio';
 import { LANGS, setLocale, systemLang, type Locale } from './i18n';
 
 /** Готовит текстуры и решает, куда идти: новичок сразу попадает в уровень 1. */
@@ -75,6 +76,8 @@ void fontsReady().then(() => {
   });
   // Поворот экрана: Phaser иногда не замечает новый размер — перечитываем сами (из Glowtrail).
   refreshScaleOnRotate(game);
+  // Звук и «гаражное радио» (этап 10.4): первое касание разрешает звук, свёрнутая вкладка — пауза.
+  initAudio();
   // Пока открыто окно входа — игра не принимает нажатия.
   setGameInputHooks({
     pause: () => (game.input.enabled = false),
