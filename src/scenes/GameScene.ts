@@ -1492,7 +1492,7 @@ export class GameScene extends Phaser.Scene {
       const key = pieceKey(this.state.shelves[o.shelf]?.[o.index] ?? '');
       this.time.delayedCall(delay, () => {
         if (!img.active) return;
-        const lid = this.add.image(p.x, p.y, 'piece-box').setScale(this.pieceScale).setDepth(65).setRotation(SHELF_TILT);
+        const lid = this.add.image(p.x, p.y, 'piece-box-open').setScale(this.pieceScale).setDepth(65).setRotation(SHELF_TILT);
         img.setTexture(key).setScale(this.pieceScale * 0.5);
         this.tweens.add({ targets: img, scale: this.pieceScale, duration: 320, delay: 90, ease: 'Back.easeOut' });
         this.tweens.add({ targets: lid, y: p.y - this.layout.piece * 1.3, x: p.x + this.layout.piece * 0.5, angle: 70, alpha: 0, scale: this.pieceScale * 0.7, duration: 520, ease: 'Quad.easeOut', onComplete: () => lid.destroy() });
@@ -1727,7 +1727,9 @@ export class GameScene extends Phaser.Scene {
         img.setScale(startScale + (endScale - startScale) * t);
       },
       onComplete: () => {
-        img.destroy();
+        // Деталь «прилипает» к листу: сплющивается о бумагу и растворяется в позиции бланка (этап 10Б.3).
+        img.setRotation(0).setScale(endScale * 1.2, endScale * 0.78);
+        this.tweens.add({ targets: img, scaleX: endScale, scaleY: endScale, alpha: 0, duration: 160, ease: 'Quad.easeOut', onComplete: () => img.destroy() });
         trail.stop();
         this.time.delayedCall(400, () => trail.destroy());
         sfx.deliver();

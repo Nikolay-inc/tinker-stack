@@ -10,7 +10,7 @@ import { PaintView } from './paintView';
 import { NarrowView } from './narrowView';
 import type { Action, State } from '../core/types';
 import { HAND_TIP, pieceKey, PIECE_TEX } from './draw';
-import { drawPlank, drawRack } from './garage';
+import { addRack, type Plank } from './artLevel';
 import { boardLayoutIn, SHELF_TILT, slotPos, type BoardLayout } from './layout';
 import { C, FONT, W } from './theme';
 
@@ -20,7 +20,7 @@ const BLOCKED_TINT = 0x8a7a6a;
 export class MiniRack {
   private L: BoardLayout;
   private pieces: Phaser.GameObjects.Image[][] = [];
-  private planks: Phaser.GameObjects.Graphics[] = [];
+  private planks: Plank[] = [];
   private orderIcons: { img: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; piece: string; form: number; count: number }[] = [];
   private hand: Phaser.GameObjects.Image;
   private locks: (LockView | null)[] = [];
@@ -39,13 +39,8 @@ export class MiniRack {
     this.state = state;
     this.L = boardLayoutIn(state.shelves.length, top + orderH, bottom);
     this.scale = this.L.piece / PIECE_TEX;
-    drawRack(scene.add.graphics().setDepth(1), this.L);
-    for (const box of this.L.shelves) {
-      const g = scene.add.graphics().setDepth(2);
-      drawPlank(g, box.right - box.left, Math.round(this.L.piece * 0.42));
-      g.setPosition(box.x, box.baseY).setRotation(SHELF_TILT);
-      this.planks.push(g);
-    }
+    // Тот же стеллаж, что на уровне (картинками — этап 10Б.3), без бирок с номерами.
+    this.planks = addRack(scene, this.L, 1, false);
     this.booths = this.L.shelves.map((box, i) => (paintOf(state, i) >= 0 ? new PaintView(scene, box, this.L.piece, paintOf(state, i), 26, 1.5) : null));
     // Узкие полки (этап 10.3) — ящик с инструментом на правой половине доски.
     this.L.shelves.forEach((_, i) => state.narrow?.[i] && new NarrowView(scene, this.L, i, 5));
@@ -188,7 +183,7 @@ export class MiniRack {
     for (const o of r.fx.opened ?? []) {
       const img = this.pieces[o.shelf][o.index];
       if (!img) continue;
-      const lid = this.scene.add.image(img.x, img.y, 'piece-box').setScale(this.scale).setDepth(30).setRotation(SHELF_TILT);
+      const lid = this.scene.add.image(img.x, img.y, 'piece-box-open').setScale(this.scale).setDepth(30).setRotation(SHELF_TILT);
       img.setTexture(pieceKey(r.state.shelves[o.shelf][o.index])).setScale(this.scale * 0.5).clearTint();
       this.scene.tweens.add({ targets: lid, y: img.y - this.L.piece, x: img.x + this.L.piece * 0.4, angle: 70, alpha: 0, duration: 480, ease: 'Quad.easeOut', onComplete: () => lid.destroy() });
       await this.tween({ targets: img, scale: this.scale, duration: 320, ease: 'Back.easeOut' });

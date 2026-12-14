@@ -63,6 +63,8 @@ export function createTextures(scene: Phaser.Scene) {
   canvasTex(scene, 'car', CAR_W, CAR_H, (ctx) => drawCar(ctx, 0, 0, 1));
   canvasTex(scene, 'hand', 150, 190, drawHand);
   canvasTex(scene, 'piece-box', PIECE_TEX, PIECE_TEX, drawBox);
+  // Открытый ящик — крышка, которая отлетает при открытии (в коде — тот же ящик; картинкой — crate_open, artLevel.ts).
+  canvasTex(scene, 'piece-box-open', PIECE_TEX, PIECE_TEX, drawBox);
   canvasTex(scene, 'lock-pad', LOCK_TEX.w, LOCK_TEX.h, drawPadlock);
   canvasTex(scene, 'narrow-chest', CHEST_TEX.w, CHEST_TEX.h, drawToolChest);
   COLORS.forEach((c, i) => canvasTex(scene, gunKey(i), GUN_TEX.w, GUN_TEX.h, (ctx) => drawSprayGun(ctx, c)));

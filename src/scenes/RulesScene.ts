@@ -3,6 +3,7 @@
 // (перед первым знакомством с механикой и после поражения на уровне знакомства) или из профиля («Как играть»).
 
 import Phaser from 'phaser';
+import { ART, artKey, hasArt } from '../ui/art';
 import { sfx } from '../audio';
 import { t, tk } from '../i18n';
 import { demoAction, demoState, markRulesSeen, RULE_CARDS, type RuleId } from '../rules';
@@ -128,8 +129,11 @@ export class RulesScene extends Phaser.Scene {
       mg.fillRoundedRect(magnetPos.x - 62, magnetPos.y - 56, 124, 118, 24);
       mg.fillStyle(C.button, 1);
       mg.fillRoundedRect(magnetPos.x - 62, magnetPos.y - 62, 124, 112, 24);
-      const ic = this.add.graphics().setPosition(magnetPos.x, magnetPos.y - 6).setDepth(5);
-      drawIcon(ic, 'magnet', 64, 0xfff4dc);
+      // Магнит картинкой (этап 10Б.3), нет — значок в коде.
+      if (hasArt(this, ART.magnet)) {
+        const im = this.add.image(magnetPos.x, magnetPos.y - 6, artKey(ART.magnet)).setDepth(5);
+        im.setScale(78 / Math.max(im.width, im.height));
+      } else drawIcon(this.add.graphics().setPosition(magnetPos.x, magnetPos.y - 6).setDepth(5), 'magnet', 64, 0xfff4dc);
     }
     y += rackH + GAP;
     body.c.setPosition(W / 2, y + body.h / 2).setDepth(5);

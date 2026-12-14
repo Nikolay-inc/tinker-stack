@@ -4,13 +4,15 @@
 
 import Phaser from 'phaser';
 import { COLORS, MAX_RANK } from '../core/types';
-import { code } from '../core/pieces';
+import { code, grease } from '../core/pieces';
 import type { WorldId } from '../levels/worlds';
 import { ART, artKey, hasArt, onArtFallback } from './art';
-import { drawPiece, PIECE_TEX } from './parts';
+import { drawBox, drawGrease, drawPiece, drawRust, PIECE_TEX } from './parts';
+import { pieceKey } from './draw';
+import { drawSprayGun, GUN_TEX, gunKey } from './paintView';
 import { drawPlank, drawRack } from './garage';
 import { type BoardLayout, POST, SHELF_TILT } from './layout';
-import { FONT } from './theme';
+import { FONT, PIECE_COLORS } from './theme';
 import { keepFitted } from './viewport';
 
 type Ctx = CanvasRenderingContext2D;
@@ -51,37 +53,135 @@ function redraw(scene: Phaser.Scene, key: string, draw: (ctx: Ctx) => void) {
   tex.refresh();
 }
 
-/** Обычные детали (цвет × уровень): текстуры `piece-<код>`. */
-function eachPiece(fn: (key: string, color: string, rank: number) => void) {
-  for (const c of COLORS) for (let r = 1; r <= MAX_RANK; r++) fn(`piece-${code(c, r as 1 | 2 | 3)}`, c, r);
+/** Текстура, которую можно нарисовать картинкой: ключ, картинки-источники, рисунок картинкой и запасной — кодом. */
+interface ArtTex {
+  key: string;
+  needs: string[];
+  art: (ctx: Ctx, img: (name: string) => Img) => void;
+  code: (ctx: Ctx) => void;
+  size: { w: number; h: number };
 }
 
-let piecesFromArt = false;
+const SQ = { w: PIECE_TEX, h: PIECE_TEX };
+
+/** Яркость пикселя (0…255). */
+const luma = (r: number, g: number, b: number) => 0.3 * r + 0.59 * g + 0.11 * b;
+
+/**
+ * Перекрасить пиксели холста (прозрачность не трогается): to — цвет `#rrggbb` (оттенок по яркости исходного) или
+ * null — без цвета (серая сталь). rects — участки в долях (по умолчанию весь холст).
+ */
+function recolor(ctx: Ctx, w: number, h: number, to: string | null, rects: [number, number, number, number][] = [[0, 0, 1, 1]]) {
+  const t = to ? [1, 3, 5].map((i) => parseInt(to.slice(i, i + 2), 16)) : null;
+  const tl = t ? Math.max(1, luma(t[0], t[1], t[2])) : 1;
+  for (const [fx, fy, fw, fh] of rects) {
+    const x0 = Math.round(fx * w);
+    const y0 = Math.round(fy * h);
+    const rw = Math.max(1, Math.round(fw * w));
+    const rh = Math.max(1, Math.round(fh * h));
+    const data = ctx.getImageData(x0, y0, rw, rh);
+    const d = data.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const l = luma(d[i], d[i + 1], d[i + 2]);
+      if (!t) d[i] = d[i + 1] = d[i + 2] = Math.min(255, l * 1.08);
+      else for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, (t[k] * l) / tl);
+    }
+    ctx.putImageData(data, x0, y0);
+  }
+}
+
+/** Картинка, вписанная в поле w×h (по центру). */
+function fit(ctx: Ctx, img: Img, w: number, h: number, k = 1) {
+  const s = Math.min((w * k) / img.width, (h * k) / img.height);
+  ctx.drawImage(img, (w - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s);
+}
+
+/** Все текстуры, которые рисуются картинками (этапы 10Б.2–10Б.3). */
+function artTextures(): ArtTex[] {
+  const out: ArtTex[] = [];
+  for (const c of COLORS) {
+    for (let r = 1; r <= MAX_RANK; r++) {
+      const rank = r as 1 | 2 | 3;
+      out.push({ key: pieceKey(code(c, rank)), needs: [ART.piece(c, r)], size: SQ, art: (ctx, img) => drawArtPiece(ctx, img(ART.piece(c, r))), code: (ctx) => drawPiece(ctx, c, r) });
+      // Ржавые — только гайки и шестерёнки (ржавое колесо — кодом).
+      if (r < 3)
+        out.push({
+          key: pieceKey(code(c, rank, true)),
+          needs: [ART.piece(c, r, true)],
+          size: SQ,
+          art: (ctx, img) => drawArtPiece(ctx, img(ART.piece(c, r, true))),
+          code: (ctx) => {
+            drawPiece(ctx, c, r);
+            drawRust(ctx, COLORS.indexOf(c) * 3 + r);
+          },
+        });
+    }
+  }
+  // Ящик с сюрпризом: закрытый — на полке, открытый — крышка, что отлетает (animateOpen).
+  out.push({ key: 'piece-box', needs: [ART.crate(false)], size: SQ, art: (ctx, img) => drawArtPiece(ctx, img(ART.crate(false))), code: drawBox });
+  out.push({ key: 'piece-box-open', needs: [ART.crate(true)], size: SQ, art: (ctx, img) => drawArtPiece(ctx, img(ART.crate(true))), code: drawBox });
+  // Смазка: деталь серой стали (картинка без цвета) и капля масла в углу.
+  for (const r of [1, 2] as const) {
+    const base = ART.piece('r', r);
+    out.push({
+      key: pieceKey(grease(r)),
+      needs: [base, ART.grease],
+      size: SQ,
+      art: (ctx, img) => {
+        drawArtPiece(ctx, img(base));
+        recolor(ctx, PIECE_TEX, PIECE_TEX, null);
+        const d = img(ART.grease);
+        const dh = PIECE_TEX * 0.46;
+        const dw = (d.width / d.height) * dh;
+        ctx.drawImage(d, PIECE_TEX * 0.94 - dw, PIECE_TEX * 0.04, dw, dh);
+      },
+      code: (ctx) => drawGrease(ctx, r),
+    });
+  }
+  // Краскопульт покрасочной камеры: бачок и брызги — цвета камеры.
+  COLORS.forEach((c, i) =>
+    out.push({
+      key: gunKey(i),
+      needs: [ART.paintGun],
+      size: GUN_TEX,
+      art: (ctx, img) => {
+        fit(ctx, img(ART.paintGun), GUN_TEX.w, GUN_TEX.h, 0.98);
+        recolor(ctx, GUN_TEX.w, GUN_TEX.h, PIECE_COLORS[c].base, [[0.12, 0.04, 0.42, 0.4], [0.56, 0.12, 0.44, 0.62]]);
+      },
+      code: (ctx) => drawSprayGun(ctx, c),
+    }),
+  );
+  return out;
+}
+
+let drawnFromArt: ArtTex[] = [];
 let hooked = false;
 
 /**
- * Детали картинками: те же текстуры `piece-*`, поэтому картинки сразу и на полках, и в бланке, и в лотке, и в
- * карточках правил. Звать после загрузки (PreloadScene). Откат на графику в коде — текстуры перерисовываются кодом.
+ * Детали и спецдетали картинками: те же текстуры (`piece-*`, `paint-gun-*`), поэтому картинки сразу и на полках, и в
+ * бланке, и в лотке, и в карточках правил. Звать после загрузки (PreloadScene). Откат на графику в коде — эти
+ * текстуры перерисовываются кодом (onArtFallback).
  */
 export function applyPieceArt(scene: Phaser.Scene) {
-  eachPiece((key, c, r) => {
-    const name = ART.piece(c, r);
-    if (!hasArt(scene, name)) return;
-    const img = source(scene, name);
-    redraw(scene, key, (ctx) => drawArtPiece(ctx, img));
-    piecesFromArt = true;
-  });
+  const img = (name: string) => source(scene, name);
+  for (const t of artTextures()) {
+    if (!t.needs.every((n) => hasArt(scene, n))) continue;
+    redraw(scene, t.key, (ctx) => {
+      ctx.clearRect(0, 0, t.size.w, t.size.h);
+      t.art(ctx, img);
+    });
+    drawnFromArt.push(t);
+  }
   if (hooked) return;
   hooked = true;
   onArtFallback(() => {
-    if (!piecesFromArt) return;
-    piecesFromArt = false;
-    eachPiece((key, c, r) =>
-      redraw(scene, key, (ctx) => {
-        ctx.clearRect(0, 0, PIECE_TEX, PIECE_TEX);
-        drawPiece(ctx, c, r);
-      }),
-    );
+    for (const t of drawnFromArt)
+      redraw(scene, t.key, (ctx) => {
+        ctx.clearRect(0, 0, t.size.w, t.size.h);
+        t.code(ctx);
+      });
+    drawnFromArt = [];
   });
 }
 
