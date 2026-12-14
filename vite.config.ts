@@ -1,6 +1,6 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 // Версия — из package.json, сборка — число коммитов (растёт с каждым коммитом в main; без git — 0).
@@ -12,12 +12,16 @@ try {
   /* нет git — сборка 0 */
 }
 
-export default defineConfig(({ command, isPreview }) => ({
+// Приложение (npm run build:app, режим app): номер сборки — versionCode из app-build.json (scripts/app-version.ts).
+const appBuild = existsSync('app-build.json') ? (JSON.parse(readFileSync('app-build.json', 'utf8')) as { build: number }).build : 0;
+
+export default defineConfig(({ command, isPreview, mode }) => ({
   // На GitHub Pages игра живёт по адресу /tinker-stack/; dev-сервер — в корне, vite preview — как на Pages.
-  base: command === 'build' || isPreview ? '/tinker-stack/' : '/',
+  // Приложение (Capacitor, режим app): относительные пути — файлы лежат внутри APK.
+  base: mode === 'app' ? './' : command === 'build' || isPreview ? '/tinker-stack/' : '/',
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
-    __APP_BUILD__: build,
+    __APP_BUILD__: mode === 'app' ? appBuild : build,
   },
   build: {
     chunkSizeWarningLimit: 2000,

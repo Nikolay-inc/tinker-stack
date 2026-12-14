@@ -351,6 +351,25 @@ Tinker Stack сейчас — рабочий веб-прототип с 10 об�
 10.4 Перенеси src/audio/ (engine.ts, music.ts, notes.ts) и сделай «гаражное радио»: тёплый лоу-фай, шорох эфира, редкие звуки мастерской, свои настроения для Гаража, Свалки и Завода. Звуки слияния и доставки в бланк — в тональности настроения.
 ```
 
+### Этап 10А. Android: закрытый тест
+
+Образец — Glowtrail (Capacitor, «Мобильное приложение»). Только Android, рекламы и покупок нет; Sentry и Firebase — этап 12.
+
+- [x] **10А.1** Capacitor 7 и проект `android/`, версия и номер сборки, `src/platform.ts`
+- [ ] **10А.2** Хранилище Preferences, жизненный цикл, «Назад» Android, вибрация
+- [ ] **10А.3** Иконка и заставка в коде, страница конфиденциальности, «Написать в поддержку»
+- [ ] **10А.4** Подписанный AAB (`npm run android:bundle`) и проверка (`npm run android:check`)
+- [ ] **10А.5** Чек-лист Play Console, тексты стора, приглашение тестерам
+
+```text
+Этап 10А «Android: закрытый тест» (запрос пользователя, делать ПОСЛЕ всего этапа 10). Образец — Glowtrail: CLAUDE.md «Мобильное приложение (Capacitor)»; README «Android», «Google Play: AAB»; docs/release-checklist.md; scripts/android-*.ts, app-version.ts, make-icons.ts, icon-art.ts. Только Android, рекламы/покупок нет.
+10А.1 Capacitor 7 + android/: appId com.severgames.tinkerstack, appName «Tinker Stack», webDir dist. Скрипты build:app (base ./, mode app, ключи из .env.app), cap:sync, cap:android, version:bump (app-build.json, versionName из package.json; app/build.gradle читает их). AGP 8.13.2, Gradle 8.14.3, compileSdk/targetSdk 36, minSdk 24. Манифест: appCategory="game", портрет, enableOnBackInvokedCallback; без AD_ID, без разрешений рекламы/покупок. MainActivity: EdgeToEdge, отступы под панели и вырез, textZoom=100, фон окна в цвет игры. src/platform.ts (isNative, platform). Версия внизу профиля.
+10А.2 Preferences-хранилище (preferencesBackend: чтение в память, запись с задержкой, flush, перенос из localStorage); src/lifecycle.ts (сворачивание: звук пауза, сохранение+облако flush, цикл спит; возврат — продолжить); «Назад» Android (backNav: окно/карточка, уровень→трасса, вкладки→трасса, трасса→«Выйти из игры?»); Supabase сессия в Preferences, detectSessionInUrl=false; безопасная зона/вырез; haptics @capacitor/haptics + выключатель в профиле. Заставка прячется после первого кадра, нативные вызовы не держат запуск при сбое.
+10А.3 Иконка и заставка в коде (npm run icons): енот-механик с ключом на фоне стального стеллажа, читается на 48 px. site/privacy.html RU+EN (почта, ID игрока, прогресс; удаление аккаунта; почта поддержки) → в сборку как privacy.html, открывается из профиля; «Написать в поддержку» в профиле.
+10А.4 npm run android:bundle — подписанный AAB artifacts/android/tinkerstack-<версия>-<сборка>.aab, upload key android/keystore/tinkerstack-upload.jks + android/keystore.properties (в .gitignore, git check-ignore). Нет ключа — дать команду keytool и куда положить пароль. npm run android:check — targetSdk 36, категория игра, разрешения (нет AD_ID, BILLING), подпись, номер сборки больше прошлого. Sentry/Firebase — этап 12.
+10А.5 docs/release-checklist.md раздел Android: шаги в Play Console (создать приложение, Содержание приложения с ответами Data safety без рекламы, карточка, закрытое тестирование, тестеры, проверка, ссылка) + что поменять при рекламе/покупках (этап 11). docs/store/ru.md, en.md: название ≤30, краткое ≤80, полное. Текст-приглашение тестерам (рус.): ссылка, «Стать тестером», установить из Google Play, не удалять 14 дней, иногда заходить.
+```
+
 ### Этап 10Б. Редизайн: рисованная графика
 
 Картинки — `public/art/` (папки bg, map, pieces, rack, props, ui, track, cars, raccoon, workshop; описание — `public/art/README.md`, образец экрана — `public/art/preview_level.png`). Логика игры не меняется — только внешний вид. Где картинки нет (районы «Свалка» и «Завод», руины построек, клиенты, узкая полка — у неё нет своего рисунка, в наборе есть только «конвейер» отменённой механики), остаётся графика в коде.

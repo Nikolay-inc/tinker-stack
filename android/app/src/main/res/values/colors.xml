@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Цвет игры (capacitor.config.ts backgroundColor, C.wallBottom): фон окна, заставки, полос под системными панелями. -->
+    <color name="tinker_bg">#22150D</color>
+    <color name="colorPrimary">#22150D</color>
+    <color name="colorPrimaryDark">#22150D</color>
+    <color name="colorAccent">#FF9F43</color>
+</resources>

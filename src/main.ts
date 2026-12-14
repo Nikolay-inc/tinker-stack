@@ -18,6 +18,8 @@ import { C, H, W } from './ui/theme';
 import { refreshScaleOnRotate } from './ui/viewport';
 import { recordPlayDay } from './profile';
 import { initAudio } from './audio';
+import { SplashScreen } from '@capacitor/splash-screen';
+import { isNative } from './platform';
 import { LANGS, setLocale, systemLang, type Locale } from './i18n';
 
 /** Готовит текстуры и решает, куда идти: новичок сразу попадает в уровень 1. */
@@ -44,10 +46,12 @@ class BootScene extends Phaser.Scene {
   }
 }
 
-// Язык: ?lang=ru|en|uk|qps (qps — псевдо-язык для проверки вёрстки), иначе выбранный игроком, иначе язык системы.
-const urlLang = new URLSearchParams(location.search).get('lang') as Locale | null;
-const savedLang = loadProgress().language as Locale;
-setLocale(urlLang && ([...LANGS, 'qps'] as string[]).includes(urlLang) ? urlLang : savedLang || systemLang());
+/** Язык: ?lang=ru|en|uk|qps (qps — псевдо-язык для проверки вёрстки), иначе выбранный игроком, иначе язык системы. */
+function initLocale() {
+  const urlLang = new URLSearchParams(location.search).get('lang') as Locale | null;
+  const savedLang = loadProgress().language as Locale;
+  setLocale(urlLang && ([...LANGS, 'qps'] as string[]).includes(urlLang) ? urlLang : savedLang || systemLang());
+}
 
 /** Холст рисует текст только загруженным шрифтом — ждём Russo One (не дольше 1,5 с, иначе запасной шрифт). */
 function fontsReady(): Promise<unknown> {
@@ -56,23 +60,38 @@ function fontsReady(): Promise<unknown> {
   return Promise.race([load, new Promise((r) => setTimeout(r, 1500))]).catch(() => undefined);
 }
 
+/** Спрятать заставку приложения (один раз; в браузере ничего не делает). Перенесено из Glowtrail. */
+let splashHidden = false;
+function hideSplash() {
+  if (splashHidden || !isNative()) return;
+  splashHidden = true;
+  void SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => undefined);
+}
+
 let game: Phaser.Game;
-void fontsReady().then(() => {
+
+async function boot() {
+  // Страховка: заставка с launchAutoHide: false сама не уйдёт — если старт застрял или упал, прячем её через 10 с.
+  if (isNative()) setTimeout(hideSplash, 10_000);
+  initLocale();
+  await fontsReady();
   game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  width: W,
-  height: H,
-  backgroundColor: C.wallBottom,
-  scale: {
-    // EXPAND: поле 1080×1920 всегда целиком на экране, а лишнее место заполняет фон (без полос).
-    mode: Phaser.Scale.EXPAND,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-  },
-  input: { activePointers: 2 },
-  render: { antialias: true },
-  banner: false,
-  scene: [BootScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene, RulesScene, ScrapyardIntroScene, FactoryIntroScene],
+    type: Phaser.AUTO,
+    parent: 'game',
+    width: W,
+    height: H,
+    backgroundColor: C.wallBottom,
+    scale: {
+      // EXPAND: поле 1080×1920 всегда целиком на экране, а лишнее место заполняет фон (без полос).
+      mode: Phaser.Scale.EXPAND,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    input: { activePointers: 2 },
+    // Звуки Phaser не нужны (свой синтез, src/audio.ts): без второго AudioContext.
+    audio: { noAudio: true },
+    render: { antialias: true },
+    banner: false,
+    scene: [BootScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene, RulesScene, ScrapyardIntroScene, FactoryIntroScene],
   });
   // Поворот экрана: Phaser иногда не замечает новый размер — перечитываем сами (из Glowtrail).
   refreshScaleOnRotate(game);
@@ -83,8 +102,16 @@ void fontsReady().then(() => {
     pause: () => (game.input.enabled = false),
     resume: () => (game.input.enabled = true),
   });
+  // Заставку прячем, когда первая сцена уже нарисовалась.
+  if (isNative()) game.events.once('poststep', hideSplash);
   // Для отладки в консоли браузера во время разработки.
   if (import.meta.env.DEV) (window as unknown as { game: Phaser.Game }).game = game;
+}
+
+void boot().catch((e) => {
+  // Запуск упал — не оставляем игрока на заставке.
+  console.error('[boot]', e);
+  hideSplash();
 });
 
 // Аккаунт и облачное сохранение (если заданы ключи Supabase). Без ключей игра работает локально.

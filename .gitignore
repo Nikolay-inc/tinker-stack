@@ -9,3 +9,10 @@ dist
 
 # Кандидаты генератора (npm run gen) — не в git
 generated/
+
+# Android: подписи, собранные AAB (этап 10А) — не в git
+artifacts/
+android/keystore/
+android/keystore.properties
+*.jks
+*.keystore

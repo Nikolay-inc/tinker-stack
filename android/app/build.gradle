@@ -1,0 +1,62 @@
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.application'
+
+// Версия и номер сборки: versionName — из package.json, versionCode — номер сборки из app-build.json
+// (его поднимает `npm run version:bump` перед каждой сборкой приложения, scripts/app-version.ts).
+def projectRoot = rootProject.file('..')
+def appVersion = new JsonSlurper().parse(new File(projectRoot, 'package.json')).version as String
+def appBuildFile = new File(projectRoot, 'app-build.json')
+def appBuild = appBuildFile.exists() ? (new JsonSlurper().parse(appBuildFile).build as int) : 1
+
+android {
+    namespace "com.severgames.tinkerstack"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.severgames.tinkerstack"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode appBuild
+        versionName appVersion
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildTypes {
+        release {
+            // R8: меньше AAB; mapping для расшифровки падений кладётся в AAB (Play Console).
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    packaging {
+        // Нативные библиотеки в APK несжатыми и выровненными (16 КБ страницы памяти, Android 15+).
+        jniLibs { useLegacyPackaging false }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.activity:activity:$androidxActivityVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
