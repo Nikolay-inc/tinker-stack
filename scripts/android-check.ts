@@ -1,0 +1,72 @@
+// npm run android:check — проверка Android-проекта перед загрузкой в Google Play (этап 10А.4, по образцу Glowtrail):
+// targetSdk и compileSdk 36, minSdk 24+, категория «игра», портрет, predictive back, только интернет (AD_ID и BILLING
+// вычеркнуты — рекламы и покупок нет), версия и номер сборки больше прошлого AAB, upload key вне git, адаптивная
+// иконка с монохромным слоем, заставка; в собранном AAB — подпись и собранный манифест.
+
+import { execFileSync, execSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildNumberProblems, gradleExt, manifestProblems, mergedManifestProblems, MIN_SDK } from './android-checks';
+
+const errors: string[] = [];
+const ok = (cond: boolean, msg: string) => (cond ? console.log(`✓ ${msg}`) : errors.push(msg));
+const list = (problems: string[], msg: string) => ok(problems.length === 0, `${msg}${problems.length ? `: ${problems.join('; ')}` : ''}`);
+const read = (f: string) => (existsSync(f) ? readFileSync(f, 'utf8') : '');
+
+const pkg = JSON.parse(read('package.json')) as { version: string };
+const build = existsSync('app-build.json') ? (JSON.parse(read('app-build.json')) as { build: number }).build : 0;
+const vars = read('android/variables.gradle');
+const appGradle = read('android/app/build.gradle');
+const rootGradle = read('android/build.gradle');
+
+// Требования Google Play 2026.
+ok(gradleExt(vars, 'targetSdkVersion') === '36', `targetSdk 36 (сейчас ${gradleExt(vars, 'targetSdkVersion')})`);
+ok(gradleExt(vars, 'compileSdkVersion') === '36', `compileSdk 36 (сейчас ${gradleExt(vars, 'compileSdkVersion')})`);
+const minSdk = Number(gradleExt(vars, 'minSdkVersion'));
+ok(minSdk >= MIN_SDK, `minSdk ${minSdk} (Play требует ${MIN_SDK}+)`);
+const agp = /com\.android\.tools\.build:gradle:(\d+)\.(\d+)/.exec(rootGradle);
+ok(!!agp && (Number(agp[1]) > 8 || (Number(agp[1]) === 8 && Number(agp[2]) >= 9)), `Android Gradle Plugin ${agp ? `${agp[1]}.${agp[2]}` : '?'} (нужен 8.9+ для SDK 36 и 16 КБ)`);
+list(manifestProblems(read('android/app/src/main/AndroidManifest.xml')), 'манифест: «игра», портрет, predictive back, интернет, без AD_ID и BILLING');
+
+// Версия: Gradle читает её сам (app/build.gradle → package.json, app-build.json).
+ok(appGradle.includes("'package.json'") && appGradle.includes("'app-build.json'"), `versionName ${pkg.version} из package.json, versionCode из app-build.json`);
+const aabs = existsSync('artifacts/android') ? readdirSync('artifacts/android') : [];
+list(buildNumberProblems(build, aabs), `versionCode ${build} больше прошлых AAB`);
+ok(read('capacitor.config.ts').includes("appId: 'com.severgames.tinkerstack'") && /applicationId "com\.severgames\.tinkerstack"/.test(appGradle), 'applicationId com.severgames.tinkerstack');
+ok(/<string name="app_name">Tinker Stack<\/string>/.test(read('android/app/src/main/res/values/strings.xml')), 'имя под иконкой: Tinker Stack');
+
+// Иконка и заставка (npm run icons).
+ok(/<monochrome>/.test(read('android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml')) && existsSync('android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png'), 'адаптивная иконка с монохромным слоем');
+ok(/windowSplashScreenAnimatedIcon/.test(read('android/app/src/main/res/values/styles.xml')) && existsSync('android/app/src/main/res/drawable-xxxhdpi/splash_icon.png'), 'заставка SplashScreen API');
+
+// Подпись: upload key вне git.
+const ignored = (p: string) => {
+  try {
+    execSync(`git check-ignore -q ${p}`);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const props = read('android/keystore.properties');
+const storeFile = /^storeFile=(.+)$/m.exec(props)?.[1]?.trim() ?? '';
+ok(!!props && !!storeFile && existsSync(join('android', storeFile)), 'upload key: android/keystore.properties и файл ключа');
+ok(ignored('android/keystore.properties') && ignored(join('android', storeFile || 'keystore/tinkerstack-upload.jks')), 'keystore и keystore.properties в .gitignore');
+ok(read('.env.app').split('\n').every((l) => !/SERVICE_ROLE|SECRET/i.test(l)), 'в .env.app нет секретного ключа Supabase');
+
+// Собранный AAB: подпись и собранный манифест.
+const aab = 'android/app/build/outputs/bundle/release/app-release.aab';
+if (!existsSync(aab)) errors.push('нет собранного AAB — npm run android:bundle');
+else {
+  const entries = execFileSync('unzip', ['-Z1', aab]).toString();
+  ok(/META-INF\/[^/\n]+\.(RSA|DSA|EC)$/m.test(entries), 'AAB подписан (upload key)');
+  const merged = 'android/app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml';
+  if (existsSync(merged)) list(mergedManifestProblems(read(merged)), 'собранный манифест: minSdk, targetSdk 36, «игра», только нужные разрешения');
+  else errors.push('нет собранного манифеста release — npm run android:bundle');
+}
+
+if (errors.length) {
+  console.error(`\n✗ Не готово:\n${errors.map((e) => `  - ${e}`).join('\n')}`);
+  process.exit(1);
+}
+console.log('\nAAB готов к загрузке в Google Play ✓');

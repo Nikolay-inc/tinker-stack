@@ -9,6 +9,13 @@ def appVersion = new JsonSlurper().parse(new File(projectRoot, 'package.json')).
 def appBuildFile = new File(projectRoot, 'app-build.json')
 def appBuild = appBuildFile.exists() ? (new JsonSlurper().parse(appBuildFile).build as int) : 1
 
+// Подпись для Google Play — upload key: android/keystore.properties (storeFile, storePassword, keyAlias, keyPassword)
+// и сам ключ android/keystore/tinkerstack-upload.jks — оба в .gitignore (npm run android:bundle, этап 10А.4).
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) keystorePropsFile.withInputStream { keystoreProps.load(it) }
+def canSign = keystoreProps['storeFile'] && rootProject.file(keystoreProps['storeFile']).exists()
+
 android {
     namespace "com.severgames.tinkerstack"
     compileSdk rootProject.ext.compileSdkVersion
@@ -25,12 +32,23 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (canSign) {
+            release {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
     buildTypes {
         release {
             // R8: меньше AAB; mapping для расшифровки падений кладётся в AAB (Play Console).
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (canSign) signingConfig signingConfigs.release
         }
     }
     packaging {

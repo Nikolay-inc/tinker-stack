@@ -18,7 +18,9 @@
     "pick": "vite-node scripts/pick.ts",
     "ease": "vite-node scripts/ease.ts",
     "sim-economy": "vite-node scripts/sim-economy.ts",
-    "i18n-check": "vite-node scripts/i18n-check.ts"
+    "i18n-check": "vite-node scripts/i18n-check.ts",
+    "android:bundle": "vite-node scripts/android-bundle.ts",
+    "android:check": "vite-node scripts/android-check.ts"
   },
   "dependencies": {
     "@capacitor/android": "7.6.10",
