@@ -37,7 +37,7 @@ export type BackAction =
   | { kind: 'go'; scene: string };
 
 /** Сцены, где «Назад» ничего не делает. */
-const IGNORE = ['Boot', 'ScrapyardIntro', 'FactoryIntro'];
+const IGNORE = ['Boot', 'Preload', 'ScrapyardIntro', 'FactoryIntro'];
 
 /** Что делать по «Назад»: active — ключи активных сцен, windows — открытых окон, html — открыто HTML-окно. */
 export function backAction(active: string[], windows: number, html: boolean): BackAction {

@@ -520,7 +520,7 @@ export const hasArt = (id: string) => id in BUILDING_ART;
 // Руины
 
 /** Выцветить и затемнить нарисованное, сверху — доска наискосок, паутина, трещины и мусор. */
-function ruin(ctx: Ctx, seed: number) {
+export function ruin(ctx: Ctx, seed: number) {
   const w = ART_W * ART_RES;
   const h = ART_H * ART_RES;
   const img = ctx.getImageData(0, 0, w, h);
@@ -599,21 +599,26 @@ function ruin(ctx: Ctx, seed: number) {
 /** Текстуры построек района на всех ступенях (рисуются один раз за запуск). */
 export function createBuildingTextures(scene: Phaser.Scene, ids: readonly string[]) {
   ids.forEach((id, n) => {
-    const draw = BUILDING_ART[id];
-    if (!draw) return;
+    if (!BUILDING_ART[id]) return;
     for (let step = 0; step <= 3; step++) {
       const key = buildingKey(id, step);
       if (scene.textures.exists(key)) continue;
       const t = scene.textures.createCanvas(key, ART_W * ART_RES, ART_H * ART_RES)!;
-      const ctx = t.getContext();
-      ctx.save();
-      ctx.scale(ART_RES, ART_RES);
-      draw(ctx, Math.max(1, step));
-      ctx.restore();
-      if (step === 0) ruin(ctx, 31 + n * 7);
+      drawBuildingCode(t.getContext(), id, step, 31 + n * 7);
       t.refresh();
     }
   });
+}
+
+/** Постройка в коде на холсте ART_W × ART_H × ART_RES (и для отката с картинок, этап 10Б.5). */
+export function drawBuildingCode(ctx: Ctx, id: string, step: number, seed: number) {
+  const draw = BUILDING_ART[id];
+  if (!draw) return;
+  ctx.save();
+  ctx.scale(ART_RES, ART_RES);
+  draw(ctx, Math.max(1, step));
+  ctx.restore();
+  if (step === 0) ruin(ctx, seed);
 }
 
 // ---------------------------------------------------------------------------
@@ -1192,11 +1197,17 @@ export function createCarTextures(scene: Phaser.Scene, d: string, width = 300) {
     const key = dreamCarKey(d, s);
     if (scene.textures.exists(key)) continue;
     const t = scene.textures.createCanvas(key, Math.ceil(DREAM_W * k), Math.ceil(DREAM_H * k))!;
-    const ctx = t.getContext();
-    ctx.scale(k, k);
-    if (CAR_OF[d as DistrictId] === 'pickup') drawPickup(ctx, s);
-    else if (CAR_OF[d as DistrictId] === 'racer') drawRacer(ctx, s);
-    else drawDreamCar(ctx, s);
+    drawCarCode(t.getContext(), d, s, k);
     t.refresh();
   }
+}
+
+/** Машина района в коде (масштаб k от DREAM_W × DREAM_H) — и для отката с картинок. */
+export function drawCarCode(ctx: Ctx, d: string, s: number, k: number) {
+  ctx.save();
+  ctx.scale(k, k);
+  if (CAR_OF[d as DistrictId] === 'pickup') drawPickup(ctx, s);
+  else if (CAR_OF[d as DistrictId] === 'racer') drawRacer(ctx, s);
+  else drawDreamCar(ctx, s);
+  ctx.restore();
 }

@@ -5,6 +5,10 @@ import Phaser from 'phaser';
 import type { ShelfBox } from './layout';
 import { roundRect, shade, tyre, type Ctx } from './paint';
 import { FONT } from './theme';
+import { ART, artKey, hasArt } from './art';
+
+/** Центр круглой таблички на корпусе замка-картинки (pieces/lock_closed) — доля высоты от центра. */
+const PLATE_Y = 0.137;
 
 export const LOCK_TEX = { w: 128, h: 168 };
 /** Детали на закрытой полке — тусклее обычных «закрытых»: полка целиком недоступна. */
@@ -86,6 +90,7 @@ export class LockView {
   readonly chain: Phaser.GameObjects.Graphics;
   readonly x: number;
   readonly y: number;
+  private art = false;
 
   constructor(private scene: Phaser.Scene, box: ShelfBox, piece: number, n: number, depth = 40) {
     const scale = (piece * 0.95) / LOCK_TEX.h;
@@ -95,6 +100,18 @@ export class LockView {
     const cy = box.baseY - piece * 0.5;
     this.chain = scene.add.graphics().setDepth(depth);
     drawChain(this.chain, box.left - 6, cy - piece * 0.12, this.x - LOCK_TEX.w * scale * 0.2, this.y - LOCK_TEX.h * scale * 0.22, piece * 0.1, piece * 0.3);
+    // Замок картинкой (этап 10Б.3): число колёс — на круглой табличке корпуса.
+    this.art = hasArt(scene, ART.lock(false));
+    if (this.art) {
+      this.pad = scene.add.image(this.x, this.y, artKey(ART.lock(false))).setDepth(depth + 1);
+      const h = piece * 1.0;
+      this.pad.setScale(h / this.pad.height);
+      this.label = scene.add
+        .text(this.x, this.y + h * PLATE_Y, String(n), { fontFamily: FONT, fontSize: `${Math.round(h * 0.2)}px`, color: '#2a2622' })
+        .setOrigin(0.5)
+        .setDepth(depth + 2);
+      return;
+    }
     this.pad = scene.add.image(this.x, this.y, 'lock-pad').setScale(scale).setDepth(depth + 1);
     const bodyY = this.y + (116 - LOCK_TEX.h / 2) * scale;
     this.label = scene.add
@@ -125,6 +142,12 @@ export class LockView {
   open(onDone?: () => void) {
     this.scene.tweens.killTweensOf(this.pad);
     this.label.setText('');
+    // Картинкой — дужка открыта (lock_open той же высоты).
+    if (this.art && hasArt(this.scene, ART.lock(true))) {
+      const h = this.pad.displayHeight;
+      this.pad.setTexture(artKey(ART.lock(true)));
+      this.pad.setScale(h / this.pad.height);
+    }
     this.scene.tweens.add({ targets: this.pad, angle: -25, duration: 140, ease: 'Quad.easeOut' });
     this.scene.tweens.add({ targets: this.chain, y: 40, alpha: 0, duration: 420, delay: 120, ease: 'Quad.easeIn' });
     this.scene.tweens.add({

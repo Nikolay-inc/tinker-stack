@@ -9,6 +9,7 @@ import { ShopScene } from './scenes/ShopScene';
 import { ProfileScene } from './scenes/ProfileScene';
 import { ScrapyardIntroScene } from './scenes/ScrapyardIntroScene';
 import { FactoryIntroScene } from './scenes/FactoryIntroScene';
+import { PreloadScene } from './scenes/PreloadScene';
 import { LEVELS } from './levels/index';
 import { Account } from './cloud/account';
 import { openAuthDialog, setGameInputHooks } from './ui/AuthDialog';
@@ -45,8 +46,9 @@ class BootScene extends Phaser.Scene {
     }
     // ?level=N — открыть уровень сразу (для проверки и видео).
     const fromUrl = Math.floor(Number(new URLSearchParams(location.search).get('level')));
-    if (fromUrl >= 1 && fromUrl <= LEVELS.length) this.scene.start('Game', { levelIndex: fromUrl - 1 });
-    else this.scene.start(firstTime ? 'Game' : 'Menu', { levelIndex: 0 });
+    // Сначала — картинки из public/art/ (этап 10Б.1, экран загрузки), потом нужный экран.
+    if (fromUrl >= 1 && fromUrl <= LEVELS.length) this.scene.start('Preload', { next: 'Game', data: { levelIndex: fromUrl - 1 } });
+    else this.scene.start('Preload', { next: firstTime ? 'Game' : 'Menu', data: { levelIndex: 0 } });
   }
 }
 
@@ -111,7 +113,7 @@ async function boot() {
     audio: { noAudio: true },
     render: { antialias: true },
     banner: false,
-    scene: [BootScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene, RulesScene, ScrapyardIntroScene, FactoryIntroScene],
+    scene: [BootScene, PreloadScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene, RulesScene, ScrapyardIntroScene, FactoryIntroScene],
   });
   // Поворот экрана: Phaser иногда не замечает новый размер — перечитываем сами (из Glowtrail).
   refreshScaleOnRotate(game);

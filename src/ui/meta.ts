@@ -2,6 +2,7 @@
 // счётчики валют (значки и richText — src/ui/currency.ts), шапка (профиль, кошелёк, «Войти»), нижняя панель вкладок
 // «Трасса / Мастерская / Магазин / Профиль» и заглушка пустой вкладки.
 
+import { drawSteelPlate, steelWindows } from './steelPlate';
 import { ordersReadyCount } from '../orders';
 import { FACE_TEX, faceKey, myAvatar } from './raccoon';
 import Phaser from 'phaser';
@@ -13,7 +14,7 @@ import { SaveService } from '../save/SaveService';
 import { openAuthDialog } from './AuthDialog';
 import { addBackground, Button, drawIcon, text } from './draw';
 import type { Rect } from './decorLayout';
-import { drawBolt, drawCoin, richText } from './currency';
+import { drawBolt, drawCoin, iconObj, richText } from './currency';
 import { showEarnInfo } from './notEnough';
 import { Modal } from './Modal';
 import { C, H, W } from './theme';
@@ -72,6 +73,8 @@ export function addWallet(scene: Phaser.Scene, x: number, y: number, depth = 21)
   const g = scene.add.graphics().setDepth(depth);
   const coinT = text(scene, 0, y, '0', 44).setOrigin(0, 0.5).setDepth(depth);
   const boltT = text(scene, 0, y, '0', 44).setOrigin(0, 0.5).setDepth(depth);
+  const coinI = iconObj(scene, 'coin', 0, y, 20).setDepth(depth);
+  const boltI = iconObj(scene, 'bolt', 0, y, 20).setDepth(depth);
   const refresh = () => {
     const w = wallet();
     coinT.setText(fmt(w.coins));
@@ -83,17 +86,17 @@ export function addWallet(scene: Phaser.Scene, x: number, y: number, depth = 21)
     g.fillRoundedRect(cx - 24, y - 34, total + 48, 68, 34);
     g.lineStyle(3, C.brassDark, 0.8);
     g.strokeRoundedRect(cx - 24, y - 34, total + 48, 68, 34);
-    drawCoin(g, cx + 20, y, 20);
+    coinI.setX(cx + 20);
     coinT.setX(cx + 48);
     cx += 48 + coinT.width + 50;
-    drawBolt(g, cx + 20, y, 20);
+    boltI.setX(cx + 20);
     boltT.setX(cx + 48);
   };
   refresh();
   // Тап по кошельку — «Где заработать».
   const hit = scene.add.zone(x, y, 400, 76).setDepth(depth).setInteractive({ useHandCursor: true });
   hit.on('pointerup', () => showEarnInfo(scene));
-  return { refresh, objects: [g, coinT, boltT, hit] };
+  return { refresh, objects: [g, coinI, boltI, coinT, boltT, hit] };
 }
 
 export type Tab = 'Menu' | 'Workshop' | 'Shop' | 'Profile';
@@ -280,22 +283,25 @@ export function addComingSoon(scene: Phaser.Scene, cy: number, tab: Tab, title: 
   titleT.setY(iconY + iconR + 40);
   bodyT.setY(titleT.y + titleT.height + 24);
 
-  g.fillStyle(0x000000, 0.4);
-  g.fillRoundedRect(W / 2 - w / 2 + 8, top + 16, w, h, 40);
-  g.fillStyle(C.woodDark, 1);
-  g.fillRoundedRect(W / 2 - w / 2, top + 8, w, h, 40);
-  g.fillStyle(C.wood, 1);
-  g.fillRoundedRect(W / 2 - w / 2, top, w, h - 6, 40);
-  g.fillStyle(C.panel, 1);
-  g.fillRoundedRect(W / 2 - w / 2 + 24, top + 24, w - 48, h - 54, 26);
-  g.fillStyle(C.brass, 1);
-  for (const [x, yy] of [
-    [W / 2 - w / 2 + 12, top + 12],
-    [W / 2 + w / 2 - 12, top + 12],
-    [W / 2 - w / 2 + 12, top + h - 18],
-    [W / 2 + w / 2 - 12, top + h - 18],
-  ])
-    g.fillCircle(x, yy, 8);
+  if (steelWindows()) drawSteelPlate(g, W / 2 - w / 2, top, w, h, 40);
+  else {
+    g.fillStyle(0x000000, 0.4);
+    g.fillRoundedRect(W / 2 - w / 2 + 8, top + 16, w, h, 40);
+    g.fillStyle(C.woodDark, 1);
+    g.fillRoundedRect(W / 2 - w / 2, top + 8, w, h, 40);
+    g.fillStyle(C.wood, 1);
+    g.fillRoundedRect(W / 2 - w / 2, top, w, h - 6, 40);
+    g.fillStyle(C.panel, 1);
+    g.fillRoundedRect(W / 2 - w / 2 + 24, top + 24, w - 48, h - 54, 26);
+    g.fillStyle(C.brass, 1);
+    for (const [x, yy] of [
+      [W / 2 - w / 2 + 12, top + 12],
+      [W / 2 + w / 2 - 12, top + 12],
+      [W / 2 - w / 2 + 12, top + h - 18],
+      [W / 2 + w / 2 - 12, top + h - 18],
+    ])
+      g.fillCircle(x, yy, 8);
+  }
   // Две верёвки: вывеска висит на гвоздях.
   g.lineStyle(6, 0x3b2a1e, 1);
   g.lineBetween(W / 2 - w / 3, top - 90, W / 2 - w / 3, top + 6);

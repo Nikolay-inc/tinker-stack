@@ -2,6 +2,7 @@
 // Валюты в интерфейсе — только значками ({coin}, {bolt}, {star} в строках i18n).
 
 import Phaser from 'phaser';
+import { ART, artKey, hasArt } from './art';
 import { drawStar } from './draw';
 import { C, FONT } from './theme';
 
@@ -40,6 +41,27 @@ export function drawBolt(g: G, x: number, y: number, r: number) {
   g.fillEllipse(x - r * 0.32, y - r * 0.4, r * 0.36, r * 0.2);
 }
 
+// Значки картинками (этап 10Б.4): ui/coin, ui/bolt, ui/star, ui/star_empty; без картинок — графика в коде.
+export type IconKind = 'coin' | 'bolt' | 'star' | 'starEmpty';
+
+const ICON_ART: Record<IconKind, string> = { coin: ART.ui.coin, bolt: ART.ui.bolt, star: ART.ui.star, starEmpty: ART.ui.starEmpty };
+/** Во сколько радиусов высота картинки: монета и болт в коде — круг радиуса r, звезда — чуть крупнее. */
+const ICON_H: Record<IconKind, number> = { coin: 2.3, bolt: 2.3, star: 2.4, starEmpty: 2.4 };
+
+/** Значок с центром (x, y) и «радиусом» r — картинка или графика в коде того же размера. */
+export function iconObj(scene: Phaser.Scene, kind: IconKind, x: number, y: number, r: number): Phaser.GameObjects.Image | Phaser.GameObjects.Graphics {
+  const name = ICON_ART[kind];
+  if (hasArt(scene, name)) {
+    const img = scene.add.image(x, y, artKey(name));
+    return img.setScale((r * ICON_H[kind]) / img.height);
+  }
+  const g = scene.add.graphics().setPosition(x, y);
+  if (kind === 'coin') drawCoin(g, 0, 0, r);
+  else if (kind === 'bolt') drawBolt(g, 0, 0, r);
+  else drawStar(g, 0, 0, r * 1.05, kind === 'star' ? C.star : C.starEmpty);
+  return g;
+}
+
 const TOKEN = /(\{coin\}|\{bolt\}|\{star\})/;
 
 /**
@@ -51,12 +73,11 @@ export function richText(scene: Phaser.Scene, x: number, y: number, str: string,
   const c = scene.add.container(x, y);
   const r = size * 0.42;
   // glue — значок не уходит на новую строку отдельно от слова перед ним.
-  const items: { obj: Phaser.GameObjects.Text | G; w: number; space: boolean; glue?: boolean }[] = [];
+  const items: { obj: Phaser.GameObjects.Text | Phaser.GameObjects.Container; w: number; space: boolean; glue?: boolean }[] = [];
   for (const part of str.split(TOKEN).filter(Boolean)) {
     if (TOKEN.test(part)) {
-      const g = scene.add.graphics();
-      if (part === '{star}') drawStar(g, r, 0, r * 1.05, C.star);
-      else (part === '{coin}' ? drawCoin : drawBolt)(g, r, 0, r);
+      // Значок — в своём контейнере: его левый край там, куда встаёт слово.
+      const g = scene.add.container(0, 0, [iconObj(scene, part === '{star}' ? 'star' : part === '{coin}' ? 'coin' : 'bolt', r, 0, r)]);
       items.push({ obj: g, w: r * 2.2 + size * 0.12, space: false, glue: true });
       continue;
     }

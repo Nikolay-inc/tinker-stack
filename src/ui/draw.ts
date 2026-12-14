@@ -13,6 +13,7 @@ import { decorLayout, type Rect } from './decorLayout';
 import { drawPadlock, LOCK_TEX } from './lockView';
 import { drawSprayGun, GUN_TEX, gunKey } from './paintView';
 import { CHEST_TEX, drawToolChest } from './narrowView';
+import { artKey, hasArt } from './art';
 
 export { PIECE_TEX };
 
@@ -62,6 +63,8 @@ export function createTextures(scene: Phaser.Scene) {
   canvasTex(scene, 'car', CAR_W, CAR_H, (ctx) => drawCar(ctx, 0, 0, 1));
   canvasTex(scene, 'hand', 150, 190, drawHand);
   canvasTex(scene, 'piece-box', PIECE_TEX, PIECE_TEX, drawBox);
+  // Открытый ящик — крышка, которая отлетает при открытии (в коде — тот же ящик; картинкой — crate_open, artLevel.ts).
+  canvasTex(scene, 'piece-box-open', PIECE_TEX, PIECE_TEX, drawBox);
   canvasTex(scene, 'lock-pad', LOCK_TEX.w, LOCK_TEX.h, drawPadlock);
   canvasTex(scene, 'narrow-chest', CHEST_TEX.w, CHEST_TEX.h, drawToolChest);
   COLORS.forEach((c, i) => canvasTex(scene, gunKey(i), GUN_TEX.w, GUN_TEX.h, (ctx) => drawSprayGun(ctx, c)));
@@ -560,6 +563,11 @@ export interface ButtonOpts {
   label?: string;
   fontSize?: number;
   primary?: boolean;
+  /**
+   * Рисованная иконка (этап 10Б.2, имя картинки из art.ts): кнопка — стальная плашка с заклёпками (основная — жёлтая),
+   * иконка — картинка. Картинки нет или режим `code` — прежняя деревянная кнопка с иконкой icon.
+   */
+  art?: string;
   /** Самая большая ширина кнопки (по умолчанию — ширина экрана с полями): длиннее — подпись в 2 строки и мельче. */
   maxW?: number;
   onClick: () => void;
@@ -573,9 +581,11 @@ export interface ButtonOpts {
 export class Button extends Phaser.GameObjects.Container {
   private bg: G;
   private iconG: G;
+  private artImg?: Phaser.GameObjects.Image;
   private labelT?: Phaser.GameObjects.Text;
   private badgeC?: Phaser.GameObjects.Container;
   private enabledState = true;
+  private steel = false;
   /** Ширина, заданная при создании: кнопка не бывает уже, но растёт под содержимое. */
   private minW: number;
   /** Масштаб, заданный раскладкой (layoutRow), — к нему возвращается пульсация. */
@@ -592,6 +602,12 @@ export class Button extends Phaser.GameObjects.Container {
     this.bg = scene.add.graphics();
     this.iconG = scene.add.graphics();
     this.add([this.bg, this.iconG]);
+    if (opts.art && hasArt(scene, opts.art)) {
+      this.artImg = scene.add.image(0, -3, artKey(opts.art));
+      const k = (opts.h * 0.66) / Math.max(this.artImg.width, this.artImg.height);
+      this.artImg.setScale(k);
+      this.add(this.artImg);
+    }
     if (opts.label) {
       this.labelT = scene.add
         .text(0, -3, opts.label, {
@@ -658,17 +674,27 @@ export class Button extends Phaser.GameObjects.Container {
     }
     const g = this.bg;
     g.clear();
-    const top = primary ? C.primary : C.buttonTop;
-    const edge = primary ? C.primaryDark : C.buttonEdge;
+    if (this.artImg) {
+      this.drawSteel(w, h);
+      this.iconG.clear();
+      this.artImg.setAlpha(this.enabledState ? 1 : 0.45);
+      if (this.badgeC) this.badgeC.setPosition(w / 2 - 18, -h / 2 + 14);
+      return;
+    }
     const alpha = this.enabledState ? 1 : 0.45;
-    g.fillStyle(0x000000, 0.3 * alpha);
-    g.fillRoundedRect(-w / 2 + 2, -h / 2 + 10, w, h, h * 0.3);
-    g.fillStyle(edge, alpha);
-    g.fillRoundedRect(-w / 2, -h / 2 + 6, w, h, h * 0.3);
-    g.fillStyle(top, alpha);
-    g.fillRoundedRect(-w / 2, -h / 2, w, h - 4, h * 0.3);
-    g.fillStyle(0xffffff, 0.14 * alpha);
-    g.fillRoundedRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.28, h * 0.14);
+    if (this.steel) this.drawSteel(w, h, true);
+    else {
+      const top = primary ? C.primary : C.buttonTop;
+      const edge = primary ? C.primaryDark : C.buttonEdge;
+      g.fillStyle(0x000000, 0.3 * alpha);
+      g.fillRoundedRect(-w / 2 + 2, -h / 2 + 10, w, h, h * 0.3);
+      g.fillStyle(edge, alpha);
+      g.fillRoundedRect(-w / 2, -h / 2 + 6, w, h, h * 0.3);
+      g.fillStyle(top, alpha);
+      g.fillRoundedRect(-w / 2, -h / 2, w, h - 4, h * 0.3);
+      g.fillStyle(0xffffff, 0.14 * alpha);
+      g.fillRoundedRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.28, h * 0.14);
+    }
     this.iconG.clear();
     if (icon) {
       drawIcon(this.iconG, icon, h * 0.62, primary ? 0x3a1d05 : 0xfff4dc);
@@ -687,6 +713,40 @@ export class Button extends Phaser.GameObjects.Container {
     if (this.badgeC) this.badgeC.setPosition(w / 2 - 18, -h / 2 + 14);
   }
 
+  /** Стальная плашка с заклёпками (основная — жёлтая), как в образце экрана уровня. */
+  private drawSteel(w: number, h: number, dark = false) {
+    const g = this.bg;
+    const a = this.enabledState ? 1 : 0.5;
+    const r = h * 0.16;
+    // dark — кнопка с подписью в стальном окне: светлый текст на тёмной стали читается лучше.
+    const [face, edge, hi] = this.opts.primary ? [0xf2c11d, 0x9a7406, 0xfff0a0] : dark ? [0x4f585f, 0x23282c, 0xa9b2b9] : [0x8b949c, 0x3c4247, 0xd4dadf];
+    g.fillStyle(0x000000, 0.35 * a);
+    g.fillRoundedRect(-w / 2 + 3, -h / 2 + 10, w, h, r);
+    g.fillStyle(0x23272a, a);
+    g.fillRoundedRect(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8, r + 3);
+    g.fillStyle(edge, a);
+    g.fillRoundedRect(-w / 2, -h / 2 + 5, w, h - 5, r);
+    g.fillStyle(face, a);
+    g.fillRoundedRect(-w / 2, -h / 2, w, h - 9, r);
+    g.fillStyle(hi, 0.35 * a);
+    g.fillRoundedRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.16, h * 0.08);
+    // Заклёпки по углам.
+    for (const [x, y] of [[-w / 2 + 14, -h / 2 + 14], [w / 2 - 14, -h / 2 + 14], [-w / 2 + 14, h / 2 - 22], [w / 2 - 14, h / 2 - 22]]) {
+      g.fillStyle(0x2a2d30, 0.6 * a);
+      g.fillCircle(x + 1, y + 1.5, 5.5);
+      g.fillStyle(0xdfe3e6, a);
+      g.fillCircle(x, y, 5);
+    }
+  }
+
+  /** Стальная кнопка (окна в рисованной графике, этап 10Б.5): основная — жёлтая, остальные — тёмная сталь. */
+  setSteel(v: boolean) {
+    if (v === this.steel) return this;
+    this.steel = v;
+    this.redraw();
+    return this;
+  }
+
   setEnabled(v: boolean) {
     if (v === this.enabledState) return this;
     this.enabledState = v;
@@ -698,8 +758,10 @@ export class Button extends Phaser.GameObjects.Container {
     return this.enabledState;
   }
 
-  setIcon(icon: IconName) {
+  /** Иконка кнопки; у кнопки с картинкой (art) — меняет и картинку (имя из art.ts), если она загружена. */
+  setIcon(icon: IconName, art?: string) {
     this.opts.icon = icon;
+    if (this.artImg && art && hasArt(this.scene, art)) this.artImg.setTexture(artKey(art));
     this.redraw();
     return this;
   }
