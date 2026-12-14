@@ -13,7 +13,7 @@ import { decorLayout, type Rect } from './decorLayout';
 import { drawPadlock, LOCK_TEX } from './lockView';
 import { drawSprayGun, GUN_TEX, gunKey } from './paintView';
 import { CHEST_TEX, drawToolChest } from './narrowView';
-import { artKey, hasArt } from './art';
+import { artKey, artOn, hasArt } from './art';
 
 export { PIECE_TEX };
 
@@ -585,7 +585,8 @@ export class Button extends Phaser.GameObjects.Container {
   private labelT?: Phaser.GameObjects.Text;
   private badgeC?: Phaser.GameObjects.Container;
   private enabledState = true;
-  private steel = false;
+  /** Стальная кнопка: в рисованной графике (10Б) — все кнопки, как на экране уровня; в графике в коде — дерево. */
+  private steel = artOn();
   /** Ширина, заданная при создании: кнопка не бывает уже, но растёт под содержимое. */
   private minW: number;
   /** Масштаб, заданный раскладкой (layoutRow), — к нему возвращается пульсация. */

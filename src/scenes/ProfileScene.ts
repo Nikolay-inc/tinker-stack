@@ -15,6 +15,7 @@ import { openAuthDialog } from '../ui/AuthDialog';
 import { isVibrationOn, setVibration } from '../haptics';
 import { Button, drawIcon, drawStar, layoutRow, text, type IconName } from '../ui/draw';
 import { addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
+import { drawSteelPill, steelWindows } from '../ui/steelPlate';
 import { Modal } from '../ui/Modal';
 import { showNameDialog } from '../ui/NameDialog';
 import { addRaccoonBadge } from '../ui/raccoon';
@@ -140,12 +141,16 @@ export class ProfileScene extends Phaser.Scene {
   private summaryCard(x: number, y: number, w: number, value: string, label: string, star: boolean) {
     const h = 170;
     const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.3);
-    g.fillRoundedRect(x - w / 2, y - h / 2 + 8, w, h, 28);
-    g.fillStyle(C.panel, 0.95);
-    g.fillRoundedRect(x - w / 2, y - h / 2, w, h, 28);
-    g.lineStyle(4, C.panelEdge, 1);
-    g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 28);
+    // Рисованная графика (10Б): утопленная стальная табличка; иначе — прежняя панель.
+    if (steelWindows()) drawSteelPill(g, x - w / 2, y - h / 2, w, h, 'inset');
+    else {
+      g.fillStyle(0x000000, 0.3);
+      g.fillRoundedRect(x - w / 2, y - h / 2 + 8, w, h, 28);
+      g.fillStyle(C.panel, 0.95);
+      g.fillRoundedRect(x - w / 2, y - h / 2, w, h, 28);
+      g.lineStyle(4, C.panelEdge, 1);
+      g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 28);
+    }
     const v = text(this, x, y - 22, value, 58, C.text, true, { w: w - 70 });
     if (star) {
       v.setX(x + 22);

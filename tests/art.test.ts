@@ -20,19 +20,21 @@ describe('рисованная графика (этап 10Б.1)', () => {
     expect(pickMode('?level=3&art=1', some)).toEqual({ mode: 'art' });
   });
 
-  it('фоны уровней, двор и машины не грузятся на старте', () => {
+  it('фоны уровней (кроме «Гаража»), двор и машины не грузятся на старте', () => {
     const list = [
       { p: 'bg/level_garage.png', b: 500 },
       { p: 'bg/level_factory.png', b: 500 },
       { p: 'map/track_garage.png', b: 300 },
       { p: 'pieces/nut_red.png', b: 20 },
     ];
-    expect(isLazy(ART.levelBg('garage'))).toBe(true);
+    // Фон «Гаража» — и фон экранов с вкладками: грузится сразу.
+    expect(isLazy(ART.levelBg('garage'))).toBe(false);
+    expect(isLazy(ART.levelBg('factory'))).toBe(true);
     expect(isLazy(ART.yard)).toBe(true);
     expect(isLazy(ART.car('sedan', true))).toBe(true);
     expect(isLazy(ART.piece('r', 1))).toBe(false);
-    expect(preloadList(list).map((f) => f.p)).toEqual(['map/track_garage.png', 'pieces/nut_red.png']);
-    expect(totalBytes(preloadList(list))).toBe(320);
+    expect(preloadList(list).map((f) => f.p)).toEqual(['bg/level_garage.png', 'map/track_garage.png', 'pieces/nut_red.png']);
+    expect(totalBytes(preloadList(list))).toBe(820);
   });
 
   it('плагин находит картинки рекурсивно, без образца экрана и описания', () => {

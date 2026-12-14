@@ -2,7 +2,9 @@
 // счётчики валют (значки и richText — src/ui/currency.ts), шапка (профиль, кошелёк, «Войти»), нижняя панель вкладок
 // «Трасса / Мастерская / Магазин / Профиль» и заглушка пустой вкладки.
 
-import { drawSteelPlate, steelWindows } from './steelPlate';
+import { drawSteelBar, drawSteelPill, drawSteelPlate, steelRivet, steelWindows } from './steelPlate';
+import { addLevelBackground } from './artLevel';
+import { keepFitted, type ViewRect } from './viewport';
 import { ordersReadyCount } from '../orders';
 import { FACE_TEX, faceKey, myAvatar } from './raccoon';
 import Phaser from 'phaser';
@@ -82,10 +84,13 @@ export function addWallet(scene: Phaser.Scene, x: number, y: number, depth = 21)
     const total = 48 + coinT.width + 50 + 48 + boltT.width;
     let cx = x - total / 2;
     g.clear();
-    g.fillStyle(0x000000, 0.32);
-    g.fillRoundedRect(cx - 24, y - 34, total + 48, 68, 34);
-    g.lineStyle(3, C.brassDark, 0.8);
-    g.strokeRoundedRect(cx - 24, y - 34, total + 48, 68, 34);
+    if (steelWindows()) drawSteelPill(g, cx - 24, y - 34, total + 48, 68, 'inset');
+    else {
+      g.fillStyle(0x000000, 0.32);
+      g.fillRoundedRect(cx - 24, y - 34, total + 48, 68, 34);
+      g.lineStyle(3, C.brassDark, 0.8);
+      g.strokeRoundedRect(cx - 24, y - 34, total + 48, 68, 34);
+    }
     coinI.setX(cx + 20);
     coinT.setX(cx + 48);
     cx += 48 + coinT.width + 50;
@@ -151,6 +156,20 @@ function drawTabIcon(g: G, key: Tab, s: number, color: number) {
  * рисует графикой без размеров, например вывеска «скоро»).
  */
 export function addTabBackground(scene: Phaser.Scene, topY: number, rowY: number, extra: Rect[] = []) {
+  // Рисованная графика (10Б): тот же фон гаража, что у уровней «Гаража» (лампа, перфопанель, часы уже нарисованы).
+  if (steelWindows() && addLevelBackground(scene, 'garage', TAB_BG_DIM, TAB_BG_LIFT)) {
+    // Под шапкой — тень сверху: нарисованная лампа фона не спорит с заголовком и кошельком.
+    const shade = scene.add.graphics().setDepth(-98);
+    const paint = (v: ViewRect) => {
+      shade.clear();
+      shade.fillStyle(0x120b06, 0.7);
+      shade.fillRect(v.x, v.y, v.w, topY + 70 - v.y);
+      shade.fillGradientStyle(0x120b06, 0x120b06, 0x120b06, 0x120b06, 0.7, 0.7, 0, 0);
+      shade.fillRect(v.x, topY + 70, v.w, 260);
+    };
+    paint(keepFitted(scene, paint));
+    return;
+  }
   const ui: Rect[] = [...extra];
   for (const o of scene.children.list) {
     const obj = o as Phaser.GameObjects.GameObject & { getBounds?: () => Phaser.Geom.Rectangle; depth?: number; visible?: boolean };
@@ -169,6 +188,11 @@ export function addTabBackground(scene: Phaser.Scene, topY: number, rowY: number
   });
 }
 
+/** Затемнение рисованного фона экранов с вкладками: интерфейса больше, чем на уровне, — фон тише. */
+export const TAB_BG_DIM = 0.4;
+/** Фон экранов с вкладками поднят на 12 % высоты: нарисованная лампа — под шапкой, а не за заголовком. */
+export const TAB_BG_LIFT = 0.12;
+
 /** Высота нижней панели вкладок (от её центра — по 85 вверх и вниз, плюс заливка до низа экрана). */
 export const TAB_BAR_HALF = 85;
 
@@ -179,6 +203,12 @@ export const TAB_BAR_HALF = 85;
 export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key: Tab) => void) {
   const bar = scene.add.container(0, 0).setDepth(30);
   const bg = scene.add.graphics();
+  // Рисованная графика (10Б): стальной лист с уголком и заклёпками, активная вкладка — жёлтая стальная плашка.
+  const steel = steelWindows();
+  if (steel) {
+    drawSteelBar(bg, -W, y - TAB_BAR_HALF, W * 3, H);
+    for (let x = 30; x < W; x += W / 8) steelRivet(bg, x, y - TAB_BAR_HALF + 11, 5.5);
+  } else {
   bg.fillStyle(0x000000, 0.35);
   bg.fillRect(-W, y - TAB_BAR_HALF - 10, W * 3, 10);
   bg.fillStyle(0x2a1b11, 0.98);
@@ -189,22 +219,26 @@ export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key:
   bg.fillRect(-W, y - TAB_BAR_HALF, W * 3, 3);
   bg.fillStyle(C.brass, 1);
   for (let x = 30; x < W; x += W / 8) bg.fillCircle(x, y - TAB_BAR_HALF + 5, 5);
+  }
   bar.add(bg);
   const step = W / TABS.length;
   TABS.forEach((tab, i) => {
     const x = step * (i + 0.5);
     const on = tab.key === active;
     const g = scene.add.graphics();
-    if (on) {
+    if (on && steel) drawSteelPill(g, x - step / 2 + 18, y - 62, step - 36, 128, 'yellow');
+    else if (on) {
       g.fillStyle(C.primary, 0.18);
       g.fillRoundedRect(x - step / 2 + 14, y - 70, step - 28, 142, 32);
       g.lineStyle(3, C.primary, 0.6);
       g.strokeRoundedRect(x - step / 2 + 14, y - 70, step - 28, 142, 32);
     }
     const ig = scene.add.graphics().setPosition(x, y - 18);
-    drawTabIcon(ig, tab.key, 64, on ? C.primary : 0xe0c49c);
+    const iconColor = steel ? (on ? 0x3a1d05 : 0xd4dadf) : on ? C.primary : 0xe0c49c;
+    drawTabIcon(ig, tab.key, 64, iconColor);
     // Подпись сжимается по ширине вкладки (как кнопки), с зазором до соседних — на длинных языках не налезает.
-    const label = text(scene, x, y + 44, tab.label(), 34, on ? '#ff9f43' : C.textDim, true, { w: step - 34, lines: 1 });
+    const labelColor = steel ? (on ? '#3a1d05' : '#c9d0d6') : on ? '#ff9f43' : C.textDim;
+    const label = text(scene, x, y + 44, tab.label(), 34, labelColor, true, { w: step - 34, lines: 1 });
     const zone = scene.add.zone(x, y, step, 170).setInteractive({ useHandCursor: true });
     let pressed = false;
     zone.on('pointerdown', () => (pressed = true));

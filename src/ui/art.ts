@@ -95,10 +95,10 @@ export function pickMode(search: string, list: readonly ArtFile[]): { mode: ArtM
 }
 
 /**
- * Не на старте: фон уровня — только на уровне своего мира, двор мастерской и машины мечты — при входе туда
+ * Не на старте: фон уровня — только на уровне своего мира (фон «Гаража» — сразу: он же фон экранов с вкладками), двор мастерской и машины мечты — при входе туда
  * (около 1,7 МБ из 4,2 МБ: на медленной сети экран загрузки короче почти вдвое).
  */
-export const isLazy = (name: string) => name.startsWith('bg/level_') || name.startsWith('workshop/') || name.startsWith('cars/');
+export const isLazy = (name: string) => (name.startsWith('bg/level_') && name !== 'bg/level_garage') || name.startsWith('workshop/') || name.startsWith('cars/');
 
 /** Что грузить на экране загрузки: всё, кроме догружаемого (isLazy). */
 export const preloadList = (list: readonly ArtFile[]) => list.filter((f) => !isLazy(artName(f.p)));

@@ -191,14 +191,15 @@ export function applyPieceArt(scene: Phaser.Scene) {
 export const BG_DIM = 0.25;
 
 /** Фон мира на весь экран (по размеру видимой области, без полос) с затемнением; нет картинки — false. */
-export function addLevelBackground(scene: Phaser.Scene, world: WorldId): boolean {
+/** lift — доля высоты экрана, на которую фон поднят вверх (лампа уходит под шапку экранов с вкладками). */
+export function addLevelBackground(scene: Phaser.Scene, world: WorldId, dimAlpha = BG_DIM, lift = 0): boolean {
   const name = ART.levelBg(world);
   if (!hasArt(scene, name)) return false;
   const bg = scene.add.image(0, 0, artKey(name)).setDepth(-100);
-  const dim = scene.add.rectangle(0, 0, 10, 10, 0x000000, BG_DIM).setDepth(-99);
+  const dim = scene.add.rectangle(0, 0, 10, 10, 0x000000, dimAlpha).setDepth(-99);
   const cover = (v: { cx: number; cy: number; w: number; h: number }) => {
-    const k = Math.max(v.w / bg.width, v.h / bg.height);
-    bg.setPosition(v.cx, v.cy).setScale(k);
+    const k = Math.max(v.w / bg.width, (v.h * (1 + lift)) / bg.height);
+    bg.setPosition(v.cx, v.cy - (v.h * lift) / 2).setScale(k);
     dim.setPosition(v.cx, v.cy).setSize(v.w + 8, v.h + 8);
   };
   cover(keepFitted(scene, cover));

@@ -17,6 +17,7 @@ import { richText } from '../ui/currency';
 import { Button, drawIcon, drawStar, HAND_TIP, layoutRow, text } from '../ui/draw';
 import { createMapTextures } from '../ui/mapScenery';
 import { addComingSoon, addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
+import { drawSteelFrame, drawSteelPill, steelWindows } from '../ui/steelPlate';
 import type { Modal } from '../ui/Modal';
 import { C, W } from '../ui/theme';
 import { showTour } from '../ui/tour';
@@ -252,12 +253,21 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const h = 56;
     const x0 = W / 2 - w / 2;
     const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.45);
-    g.fillRoundedRect(x0, y - h / 2, w, h, h / 2);
-    g.fillStyle(0xffb347, 0.85);
-    g.fillRoundedRect(x0, y - h / 2, Math.max(h, (w * rep.into) / rep.step), h, h / 2);
-    g.lineStyle(3, C.brassDark, 0.9);
-    g.strokeRoundedRect(x0, y - h / 2, w, h, h / 2);
+    if (steelWindows()) {
+      // Рисованная графика (10Б): утопленная стальная шкала, заполнение — жёлтая сталь.
+      drawSteelPill(g, x0, y - h / 2, w, h, 'inset');
+      g.fillStyle(0xc99a10, 1);
+      g.fillRoundedRect(x0 + 3, y - h / 2 + 3, Math.max(h - 6, ((w - 6) * rep.into) / rep.step), h - 6, 18);
+      g.fillStyle(0xf2c11d, 1);
+      g.fillRoundedRect(x0 + 3, y - h / 2 + 3, Math.max(h - 6, ((w - 6) * rep.into) / rep.step), h - 14, 18);
+    } else {
+      g.fillStyle(0x000000, 0.45);
+      g.fillRoundedRect(x0, y - h / 2, w, h, h / 2);
+      g.fillStyle(0xffb347, 0.85);
+      g.fillRoundedRect(x0, y - h / 2, Math.max(h, (w * rep.into) / rep.step), h, h / 2);
+      g.lineStyle(3, C.brassDark, 0.9);
+      g.strokeRoundedRect(x0, y - h / 2, w, h, h / 2);
+    }
     const star = this.add.graphics();
     drawStar(star, x0 + 34, y, 20, C.star);
     const label = uiText(this, x0 + 66, y, t('ws_rep', { n: rep.level }), { w: w - 230, lines: 1, size: TYPE.caption, color: '#ffffff', originX: 0, align: 'left' }).setShadow(0, 2, '#000', 4, true, true);
@@ -307,7 +317,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const rt = richText(this, 0, 0, label, TYPE.body - 4, can ? '#3a1d05' : C.textDim, true, W - 260);
     const w = Math.min(W - 120, rt.width + 90);
     const g = this.add.graphics();
-    if (can) {
+    if (steelWindows()) drawSteelPill(g, -w / 2, -GOAL_H / 2, w, GOAL_H, can ? 'yellow' : 'dark');
+    else if (can) {
       g.fillStyle(C.primaryDark, 1);
       g.fillRoundedRect(-w / 2, -GOAL_H / 2 + 6, w, GOAL_H, GOAL_H / 2);
       g.fillStyle(C.primary, 1);
@@ -415,8 +426,11 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     }
     // Края карты мягко уходят в фон.
     const frame = this.add.graphics();
-    frame.lineStyle(6, C.brassDark, 0.8);
-    frame.strokeRoundedRect(0, -ext, MAP_W, this.Y.h + 2 * ext, 18);
+    if (steelWindows()) drawSteelFrame(frame, 0, -ext, MAP_W, this.Y.h + 2 * ext);
+    else {
+      frame.lineStyle(6, C.brassDark, 0.8);
+      frame.strokeRoundedRect(0, -ext, MAP_W, this.Y.h + 2 * ext, 18);
+    }
     this.Y.roads.forEach((r, i) => {
       const step = Math.min(3, v.w.roads[`${this.district}:${i}`] ?? 0);
       // На дворе-картинке грунтовая дорога уже нарисована землёй — покрытие появляется с первой ступени.

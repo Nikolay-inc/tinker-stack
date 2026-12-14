@@ -1,6 +1,7 @@
 // Трасса в рисованной графике (этап 10Б.4) — чистые функции без Phaser, с тестом (tests/artTrack.test.ts).
-// Фон мира — картинка map/track_<мир> (864×1536) с нарисованной извилистой дорогой; она повторяется по вертикали
-// от нижнего края участка мира. Боксы уровней стоят на нарисованной дороге: x кружка берётся с её осевой линии,
+// Фон мира — картинка map/track_<мир> (864×1536) с нарисованной извилистой дорогой; из неё склеивается бесшовная
+// плитка (trackLoop.ts: перекрытие LOOP_X по ширине и LOOP_Y по высоте), плитки идут вверх от нижнего края участка
+// мира и по бокам для широкого экрана. Боксы уровней стоят на нарисованной дороге: x кружка берётся с её осевой линии,
 // y — прежний (mapLayout), поэтому прокрутка, ворота и тесты раскладки не меняются.
 
 import type { MapLayout, Zone } from './mapLayout';
@@ -8,9 +9,17 @@ import { W } from './theme';
 
 /** Размер картинки фона трассы. */
 export const TRACK_SRC = { w: 864, h: 1536 };
-/** Картинка растянута на ширину поля 1080: плитка — 1080 × 1920 единиц раскладки. */
+/** Картинка растянута на ширину поля 1080 (масштаб 1,25). */
 export const TRACK_SCALE = W / TRACK_SRC.w;
-export const TRACK_TILE = TRACK_SRC.h * TRACK_SCALE;
+/** Перекрытие краёв при склейке плитки (пикселей картинки): по ширине и по высоте. */
+export const LOOP_X = 96;
+export const LOOP_Y = 320;
+/** Плитка в пикселях картинки и в единицах раскладки (по высоте — шаг повтора 1520, по ширине — 960). */
+export const TILE_SRC = { w: TRACK_SRC.w - LOOP_X, h: TRACK_SRC.h - LOOP_Y };
+export const TRACK_TILE = TILE_SRC.h * TRACK_SCALE;
+export const TRACK_TILE_W = TILE_SRC.w * TRACK_SCALE;
+/** Сдвиг плитки по ширине (loopX): столбец картинки x — столбец плитки x − TILE_SHIFT. */
+export const TILE_SHIFT = Math.floor(LOOP_X / 2);
 
 /**
  * Осевая линия нарисованной дороги: [y, x] в пикселях картинки сверху вниз (сняты вручную по краям дороги).
@@ -74,6 +83,32 @@ export function roadSrcX(zone: Zone, py: number): number {
   return x0 + ((y - y0) / (y1 - y0 || 1)) * (x1 - x0);
 }
 
+/**
+ * Строка перекрытия, где нарисованная дорога нижнего края (строки TILE_SRC.h + r) и верхнего (строки r) совпадает
+ * по x: здесь разрез склейки проходит через дорогу (loopY держит его там), и ось дороги переходит с одного края на
+ * другой без скачка.
+ */
+export function roadCutRow(zone: Zone): number {
+  let best = LOOP_Y / 2;
+  let diff = Infinity;
+  for (let r = 16; r < LOOP_Y - 16; r++) {
+    const d = Math.abs(roadSrcX(zone, TILE_SRC.h + r) - roadSrcX(zone, r));
+    if (d < diff) (diff = d), (best = r);
+  }
+  return best;
+}
+
+/** Держать ли разрез на дороге: только если дорога краёв где-то совпадает (у «Свалки» края расходятся на ~37 px). */
+export function roadCutMatches(zone: Zone): boolean {
+  const r = roadCutRow(zone);
+  return Math.abs(roadSrcX(zone, TILE_SRC.h + r) - roadSrcX(zone, r)) < 12;
+}
+
+/** x оси дороги (в пикселях картинки) на строке py плитки: в верхней полосе перекрытия над разрезом — нижний край. */
+export function tileRoadSrcX(zone: Zone, py: number): number {
+  return py < roadCutRow(zone) ? roadSrcX(zone, TILE_SRC.h + py) : roadSrcX(zone, py);
+}
+
 /** Участок мира на карте: нижний и верхний край (y растёт вниз). */
 export interface TrackBand {
   zone: Zone;
@@ -91,8 +126,8 @@ export function trackBands(layout: MapLayout, zones: readonly Zone[]): TrackBand
 export function trackRoadX(band: TrackBand, y: number): number {
   const d = band.bottom - y;
   const inTile = d - Math.floor(d / TRACK_TILE) * TRACK_TILE;
-  const py = (1 - inTile / TRACK_TILE) * TRACK_SRC.h;
-  return W / 2 + (roadSrcX(band.zone, py) - TRACK_SRC.w / 2) * TRACK_SCALE;
+  const py = (1 - inTile / TRACK_TILE) * TILE_SRC.h;
+  return W / 2 + (tileRoadSrcX(band.zone, py) - TRACK_SRC.w / 2) * TRACK_SCALE;
 }
 
 /** Участок, в котором лежит y (на воротах — нижний). */

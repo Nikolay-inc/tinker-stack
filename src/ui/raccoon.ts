@@ -6,6 +6,7 @@ import Phaser from 'phaser';
 import { avatarById, AVATARS, type Avatar } from '../core/avatars';
 import { SaveService } from '../save/SaveService';
 import { roundRect, shade, steel, type Ctx } from './paint';
+import { steelWindows } from './steelPlate';
 
 export const RACCOON_W = 200;
 export const RACCOON_H = 260;
@@ -322,7 +323,12 @@ export function addRaccoonBadge(scene: Phaser.Scene, x: number, y: number, r: nu
   g.fillCircle(0, r * 0.08, r);
   g.fillStyle(0xf3e3c3, 1);
   g.fillCircle(0, 0, r);
-  g.lineStyle(Math.max(4, r * 0.08), opts.selected ? 0xffb347 : 0x8a6a40, 1);
+  // Ободок: в рисованной графике (10Б) — стальное кольцо (выбранный — жёлтая сталь), иначе — латунь.
+  if (steelWindows()) {
+    g.lineStyle(Math.max(6, r * 0.12), 0x23272a, 1);
+    g.strokeCircle(0, 0, r + 2);
+    g.lineStyle(Math.max(4, r * 0.08), opts.selected ? 0xf2c11d : 0x8b949c, 1);
+  } else g.lineStyle(Math.max(4, r * 0.08), opts.selected ? 0xffb347 : 0x8a6a40, 1);
   g.strokeCircle(0, 0, r);
   const img = scene.add.image(0, r * 0.02, faceKey(id)).setScale((r * 1.9) / FACE_TEX);
   c.add([g, img]);

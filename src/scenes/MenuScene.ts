@@ -48,7 +48,8 @@ import { createMapTextures, GROUND_TILE, groundKey, LIGHT_AT, propKey } from '..
 import { WORLD_SIZE } from '../levels/worlds';
 import { ART, artKey, hasArt, loadArt } from '../ui/art';
 import { applyWorkshopArt } from '../ui/artWorkshop';
-import { artMapLayout, TRACK_SCALE, TRACK_SRC, TRACK_TILE, type TrackBand } from '../ui/artTrack';
+import { artMapLayout, LOOP_X, LOOP_Y, roadCutMatches, roadCutRow, roadSrcX, TILE_SHIFT, TILE_SRC, TRACK_SCALE, TRACK_TILE, TRACK_TILE_W, type TrackBand } from '../ui/artTrack';
+import { loopX, loopY } from '../ui/trackLoop';
 import { raccoonArt } from '../ui/artRaccoon';
 import { iconObj } from '../ui/currency';
 import { pushBack } from '../backNav';
@@ -62,6 +63,10 @@ export function goTab(scene: Phaser.Scene, key: Tab) {
 const ROAD_W = 190;
 const CURB_W = 214;
 const HUD_BG = 0x1d130c;
+/** Сколько строк плитки мира заходит на мир ниже и тает (переход на границе миров), в пикселях картинки. */
+const FADE_SRC = 300;
+/** «Играть» и кнопка смены — над панелью вкладок с зазором (низ кнопки — на 70 выше её верхней кромки). */
+const PLAY_UP = 145;
 
 type Cullable = { obj: Phaser.GameObjects.GameObject & { setVisible: (v: boolean) => unknown }; y0: number; y1: number };
 
@@ -117,7 +122,7 @@ export class MenuScene extends Phaser.Scene {
 
     // Карта прокручивается между шапкой и кнопкой «Играть».
     this.hudTop = topY + 150;
-    this.hudBottom = rowY - 250;
+    this.hudBottom = rowY - 285;
     this.buildMap(p);
 
     // Подложки шапки и низа: карта уходит под них с мягким краем.
@@ -130,11 +135,22 @@ export class MenuScene extends Phaser.Scene {
       hud.fillGradientStyle(HUD_BG, HUD_BG, HUD_BG, HUD_BG, 1, 1, 0, 0);
       hud.fillRect(v.x, headEnd, v.w, 60);
       // Низ: сплошная подложка чуть выше «Играть» и мягкое затемнение над ней — кружки уходят под кнопку.
-      const footStart = rowY - 195;
+      const footStart = rowY - 230;
       hud.fillGradientStyle(HUD_BG, HUD_BG, HUD_BG, HUD_BG, 0, 0, 0.96, 0.96);
       hud.fillRect(v.x, footStart - 170, v.w, 170);
       hud.fillStyle(HUD_BG, 0.96);
       hud.fillRect(v.x, footStart, v.w, v.y + v.h - footStart);
+      // Широкий экран: продолжение трассы по бокам от поля притушено — взгляд держится на дороге с уровнями.
+      if (this.art && v.x < 0) {
+        const fade = Math.min(-v.x, 240);
+        hud.fillGradientStyle(HUD_BG, HUD_BG, HUD_BG, HUD_BG, 0.65, 0, 0.65, 0);
+        hud.fillRect(-fade, v.y, fade, v.h);
+        hud.fillGradientStyle(HUD_BG, HUD_BG, HUD_BG, HUD_BG, 0, 0.65, 0, 0.65);
+        hud.fillRect(W, v.y, fade, v.h);
+        hud.fillStyle(HUD_BG, 0.65);
+        hud.fillRect(v.x, v.y, -fade - v.x, v.h);
+        hud.fillRect(W + fade, v.y, v.x + v.w - W - fade, v.h);
+      }
     };
     paintHud(currentView(this));
     const onResize = () =>
@@ -167,12 +183,12 @@ export class MenuScene extends Phaser.Scene {
       if (LEVELS.every((l) => (p.stars[l.id] ?? 0) > 0 || p.skipped[l.id])) return this.showInfo(t('soon_levels_title'), t('soon_levels_text'));
       this.play(this.current);
     };
-    new Button(this, W / 2, rowY - 110, { w: 420, h: 136, icon: 'play', label: t('map_play'), primary: true, fontSize: 54, onClick: playNext }).setDepth(21);
+    new Button(this, W / 2, rowY - PLAY_UP, { w: 420, h: 136, icon: 'play', label: t('map_play'), primary: true, fontSize: 54, onClick: playNext }).setDepth(21);
     // «Смена из 14 заказов» (этап 9.3): после обучения — кнопка-планшет справа от «Играть»; заказ дня не закрыт — пульсирует.
     const shiftX = W / 2 + 330;
     if (shiftUnlocked()) {
       const open = shiftAvailable();
-      const sb = new Button(this, shiftX, rowY - 110, {
+      const sb = new Button(this, shiftX, rowY - PLAY_UP, {
         w: 136,
         h: 136,
         icon: 'clipboard',
@@ -225,7 +241,7 @@ export class MenuScene extends Phaser.Scene {
 
     if (!tipSeen('tabs')) this.time.delayedCall(700, () => this.showTabsTip(barY));
     // Смена открылась — один раз енот показывает кнопку (не вместе с другими окнами: знакомство с валютами — раньше).
-    else if (shiftUnlocked() && tipSeen('currency') && !tipSeen('shift')) showTour(this, 'shift', [{ x: shiftX, y: rowY - 110, text: t('tour_shift') }], 700);
+    else if (shiftUnlocked() && tipSeen('currency') && !tipSeen('shift')) showTour(this, 'shift', [{ x: shiftX, y: rowY - PLAY_UP, text: t('tour_shift') }], 700);
     // Обучение пройдено — один раз знакомим с валютами (дальше они только значками). Не вместе с подсказкой вкладок.
     else if (tutorialDone() && !tipSeen('currency')) {
       this.time.delayedCall(600, () => {
@@ -276,7 +292,7 @@ export class MenuScene extends Phaser.Scene {
       const art = artMapLayout(this.layout, WORLDS.map((w) => w.id as Zone));
       this.layout = art;
       this.gateX = art.gateX;
-      art.bands.forEach((band) => this.drawTrackBand(band));
+      art.bands.forEach((band, i) => this.drawTrackBand(band, i === 0));
       // Швы — поверх всех плиток (плитки следующего участка иначе закрыли бы затемнение снизу).
       for (const [y, half, alpha] of this.seams) this.seam(y, half, alpha);
     } else this.buildCodeMap();
@@ -308,23 +324,64 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /**
-   * Участок мира картинкой: плитки map/track_<мир> вверх от нижнего края участка (верхняя обрезана по краю),
-   * по бокам — зеркальные копии для широкого экрана. Швы плиток прикрыты затемнением, граница миров — сильнее.
+   * Бесшовная плитка мира (trackLoop.ts) — склеивается из картинки один раз за запуск, дальше лежит в текстурах:
+   * `track_loop_<мир>` и `track_fade_<мир>` — её нижние строки, тающие вниз (переход на границе миров).
    */
-  private drawTrackBand(band: TrackBand) {
-    const key = artKey(ART.track(band.zone));
+  private loopTexture(zone: Zone): { tile: string; fade: string } {
+    const tile = `track_loop_${zone}`;
+    const fade = `track_fade_${zone}`;
+    if (this.textures.exists(tile)) return { tile, fade };
+    const img = this.textures.get(artKey(ART.track(zone))).getSourceImage() as HTMLImageElement;
+    const src = document.createElement('canvas');
+    src.width = img.width;
+    src.height = img.height;
+    const sctx = src.getContext('2d', { willReadFrequently: true })!;
+    sctx.drawImage(img, 0, 0);
+    const raw = sctx.getImageData(0, 0, img.width, img.height);
+    const row = roadCutRow(zone);
+    const xc = roadSrcX(zone, row) - TILE_SHIFT;
+    const hint = roadCutMatches(zone) ? { x0: xc - 70, x1: xc + 70, row } : undefined;
+    const { tile: px } = loopY(loopX({ data: raw.data, width: img.width, height: img.height }, LOOP_X), LOOP_Y, hint);
+    const tex = this.textures.createCanvas(tile, px.width, px.height)!;
+    const id = tex.context.createImageData(px.width, px.height);
+    id.data.set(px.data);
+    tex.context.putImageData(id, 0, 0);
+    tex.refresh();
+    // Нижний край мира выше заходит на мир ниже и тает: верхние строки плитки (продолжение вниз) с прозрачностью.
+    const f = FADE_SRC;
+    const ft = this.textures.createCanvas(fade, px.width, f)!;
+    ft.context.drawImage(tex.getSourceImage() as HTMLCanvasElement, 0, 0, px.width, f, 0, 0, px.width, f);
+    const grad = ft.context.createLinearGradient(0, 0, 0, f);
+    grad.addColorStop(0, 'rgba(0,0,0,1)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ft.context.globalCompositeOperation = 'destination-in';
+    ft.context.fillStyle = grad;
+    ft.context.fillRect(0, 0, px.width, f);
+    ft.refresh();
+    return { tile, fade };
+  }
+
+  /**
+   * Участок мира картинкой: бесшовные плитки вверх от нижнего края участка (верхняя обрезана по краю) и по бокам для
+   * широкого экрана — без зеркал и затемнений. Над воротами нижний край мира мягко тает поверх мира ниже.
+   */
+  private drawTrackBand(band: TrackBand, first: boolean) {
+    const { tile, fade } = this.loopTexture(band.zone);
+    const xs = [-2, -1, 0, 1, 2].map((k) => W / 2 + k * TRACK_TILE_W);
     for (let y1 = band.bottom; y1 > band.top; y1 -= TRACK_TILE) {
       const y0 = Math.max(band.top, y1 - TRACK_TILE);
       const cropTop = (y0 - (y1 - TRACK_TILE)) / TRACK_SCALE;
-      for (const dx of [-1, 0, 1]) {
-        const img = this.add.image(W / 2 + dx * W, y1, key).setOrigin(0.5, 1).setScale(TRACK_SCALE).setFlipX(dx !== 0);
-        img.setCrop(0, cropTop, TRACK_SRC.w, TRACK_SRC.h - cropTop);
+      for (const x of xs) {
+        const img = this.add.image(x, y1, tile).setOrigin(0.5, 1).setScale(TRACK_SCALE);
+        img.setCrop(0, cropTop, TILE_SRC.w, TILE_SRC.h - cropTop);
         this.addCulled(img, y0, y1);
       }
-      // Шов плиток внутри участка — мягкое затемнение.
-      if (y0 > band.top) this.seams.push([y0, 160, 0.6]);
     }
-    this.seams.push([band.top, 300, 0.92]);
+    if (first) return;
+    const fh = FADE_SRC * TRACK_SCALE;
+    for (const x of xs) this.addCulled(this.add.image(x, band.bottom, fade).setOrigin(0.5, 0).setScale(TRACK_SCALE), band.bottom, band.bottom + fh);
+    // Граница миров — лёгкая тень у ворот, без чёрной полосы.
+    this.seams.push([band.bottom, 220, 0.35]);
   }
 
   /** Затемнение поперёк карты на высоте y: сильнее всего на шве, к краям полосы — в ноль. */

@@ -6,6 +6,9 @@ import { sfx } from '../audio';
 import { Account } from '../cloud/account';
 import { fmtTime, loadLog, loadProgress, progressSummary, resetAll, statsText, summarize } from '../storage';
 import { addBackground, Button, text } from '../ui/draw';
+import { addLevelBackground } from '../ui/artLevel';
+import { TAB_BG_DIM, TAB_BG_LIFT } from '../ui/meta';
+import { steelWindows } from '../ui/steelPlate';
 import { richText } from '../ui/currency';
 import { isolateFromGame } from '../ui/domIsolation';
 import { stretchLayout } from '../ui/viewport';
@@ -28,7 +31,8 @@ export class StatsScene extends Phaser.Scene {
     // Высокий экран: «Назад» и заголовок — к верху безопасной зоны, кнопки — к низу.
     const b = stretchLayout(this, 200);
     // Лист с таблицей почти во всю ширину — декору места нет (прячется).
-    addBackground(this, { field: () => ({ left: W / 2 - 480, right: W / 2 + 480 }) });
+    // Рисованная графика (10Б) — фон гаража, как у экранов с вкладками; иначе — стена в коде.
+    if (!(steelWindows() && addLevelBackground(this, 'garage', TAB_BG_DIM, TAB_BG_LIFT))) addBackground(this, { field: () => ({ left: W / 2 - 480, right: W / 2 + 480 }) });
     this.cameras.main.fadeIn(200, 34, 21, 13);
 
     new Button(this, 90, b.top + 100, { w: 120, h: 120, icon: 'back', onClick: () => this.back() });

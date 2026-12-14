@@ -1,6 +1,6 @@
 // Трасса картинками (этап 10Б.4): кружки на нарисованной дороге, y прежний, x — в пределах дороги картинки.
 import { describe, expect, it } from 'vitest';
-import { artMapLayout, bandAt, roadSrcX, trackBands, trackRoadX, TRACK_ROAD, TRACK_SRC, TRACK_TILE } from '../src/ui/artTrack';
+import { artMapLayout, bandAt, roadCutMatches, roadCutRow, roadSrcX, tileRoadSrcX, TILE_SRC, trackBands, trackRoadX, TRACK_ROAD, TRACK_SRC, TRACK_TILE } from '../src/ui/artTrack';
 import { mapLayout, type Zone } from '../src/ui/mapLayout';
 import { W } from '../src/ui/theme';
 
@@ -43,5 +43,19 @@ describe('трасса картинками', () => {
     const band = trackBands(layout, ZONES)[0];
     const y = band.bottom - 500;
     expect(trackRoadX(band, y - TRACK_TILE)).toBeCloseTo(trackRoadX(band, y));
+  });
+});
+
+describe('склейка плитки трассы', () => {
+  it('ось дороги на шве плитки непрерывна: снизу плитки и сверху следующей x почти тот же', () => {
+    for (const z of ZONES) {
+      // Низ плитки (строка TILE_SRC.h − 1) продолжается верхом следующей (строка 0) — это одна и та же дорога.
+      expect(Math.abs(tileRoadSrcX(z, TILE_SRC.h - 1) - tileRoadSrcX(z, 0))).toBeLessThan(4);
+      // На разрезе перекрытия x нижнего и верхнего края совпадают («Свалка» — нет: там разрез ищет место сам).
+      const r = roadCutRow(z);
+      const d = Math.abs(roadSrcX(z, TILE_SRC.h + r) - roadSrcX(z, r));
+      expect(roadCutMatches(z)).toBe(d < 12);
+      expect(d).toBeLessThan(z === 'scrapyard' ? 40 : 12);
+    }
   });
 });
