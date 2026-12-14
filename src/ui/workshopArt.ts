@@ -8,6 +8,7 @@ import Phaser from 'phaser';
 import { ART_H, ART_W } from './workshopLayout';
 import { CAR_OF, type DistrictId } from '../core/workshopData';
 import { drawDirtTile, drawFenceTile, drawPickup, SCRAPYARD_ART } from './scrapyardArt';
+import { drawFactoryFloorTile, drawFactoryWallTile, drawRacer, FACTORY_ART } from './factoryArt';
 import { bricks, carWheel, cinderBlock, glow, groundShadow, hazard, metalPanel, neon, rng, roundRect, shade, steel, tyre, tyreFlat, type Ctx } from './paint';
 
 /** Текстуры рисуются вдвое крупнее (окно постройки показывает их крупно). */
@@ -511,6 +512,7 @@ export const BUILDING_ART: Record<string, Draw> = {
   storage,
   'neon-sign': neonSign,
   ...SCRAPYARD_ART,
+  ...FACTORY_ART,
 };
 export const hasArt = (id: string) => id in BUILDING_ART;
 
@@ -661,6 +663,9 @@ export function createYardTextures(scene: Phaser.Scene) {
   // «Свалка» (этап 8.3): утоптанная земля и забор из гофролиста.
   tile(scene, 'ws_dirt', 256, 256, (ctx) => drawDirtTile(ctx, (n, colors, rMin, rMax, seed) => speckle(ctx, 256, n, colors, rMin, rMax, seed)));
   tile(scene, 'ws_fence', 256, 128, drawFenceTile);
+  // «Завод» (этап 10.3): бетонный пол цеха с разметкой и стена цеха из гофролиста с окнами.
+  tile(scene, 'ws_factory_floor', 256, 256, (ctx) => drawFactoryFloorTile(ctx, (n, colors, rMin, rMax, seed) => speckle(ctx, 256, n, colors, rMin, rMax, seed)));
+  tile(scene, 'ws_factory_wall', 256, 128, drawFactoryWallTile);
   tile(scene, 'ws_wall', 256, 128, (ctx) => {
     bricks(ctx, 0, 0, 256, 128, 32, 16, ['#5e2f20', '#673424', '#56291c', '#6f3a28'], '#331a10', 21);
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
@@ -1190,6 +1195,7 @@ export function createCarTextures(scene: Phaser.Scene, d: string, width = 300) {
     const ctx = t.getContext();
     ctx.scale(k, k);
     if (CAR_OF[d as DistrictId] === 'pickup') drawPickup(ctx, s);
+    else if (CAR_OF[d as DistrictId] === 'racer') drawRacer(ctx, s);
     else drawDreamCar(ctx, s);
     t.refresh();
   }
