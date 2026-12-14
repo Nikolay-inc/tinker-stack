@@ -340,6 +340,7 @@
   "level.9": "Five Colors",
   "level.90": "Final Rush",
   "level_title": "Level {n}",
+  "loading": "Hauling parts from the stockroom…",
   "lock_stuck": "This shelf is locked — build {n, plural, one {# more wheel} other {# more wheels}} to open it",
   "login": "Log in",
   "map_play": "Play",

@@ -50,6 +50,7 @@ import { hint, solvableFrom, solve, TOOL_STATES } from '../core/solver';
 import type { Action, Effects, Level, OrderItem, State } from '../core/types';
 import { allOrder } from '../core/level';
 import { isChallenge, LEVELS, worldOfNum } from '../levels/index';
+import { ART, checkLoaded, queueArt } from '../ui/art';
 import { grantChallenge } from '../workshopStore';
 import { showChallengeReward } from '../ui/workshopPanels';
 import { shouldAskName } from '../profile';
@@ -236,6 +237,13 @@ export class GameScene extends Phaser.Scene {
     // Заказ дня (этап 9.3): «Заново» (retry) остаётся в заказе дня, новый запуск без флага — обычный уровень.
     if (data.daily) this.daily = shiftPick();
     else if (!data.retry) this.daily = null;
+  }
+
+  /** Фон уровня своего мира (этап 10Б.1) грузится здесь, а не на экране загрузки; не загрузился — графика в коде. */
+  preload() {
+    const level = this.daily ? this.daily.level : LEVELS[this.levelIndex];
+    const queued = queueArt(this, [ART.levelBg(worldOfNum(level.id).id)]);
+    if (queued.length) this.load.once('complete', () => checkLoaded(this, queued));
   }
 
   create() {

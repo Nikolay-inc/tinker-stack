@@ -1,0 +1,178 @@
+// Рисованная графика (этап 10Б): картинки из public/art/ поверх графики в коде.
+//
+// Список файлов — `virtual:art-manifest` (scripts/artPlugin.ts): игра знает только то, что реально лежит в папке.
+// Ключ текстуры — `art:` + путь без расширения («art:pieces/nut_red»), имена — папка/имя файла из public/art/README.md.
+// Режим: `art` — картинки, `code` — прежняя графика в коде. `?art=code` включает её для сравнения; если хоть одна
+// картинка не загрузилась — игра сама переходит на графику в коде и пишет в лог `art_fallback` (смешанного вида нет).
+// Где картинки нет совсем (районы «Свалка» и «Завод», руины, клиенты, узкая полка) — всегда графика в коде.
+
+import type Phaser from 'phaser';
+import files from 'virtual:art-manifest';
+import type { WorldId } from '../levels/worlds';
+import { logEvent } from '../storage';
+
+export interface ArtFile {
+  /** Путь от public/art/ с расширением. */
+  p: string;
+  /** Размер, байт. */
+  b: number;
+}
+
+export type ArtMode = 'art' | 'code';
+/** Почему графика в коде: флаг в адресе, картинок нет, картинка не загрузилась. */
+export type ArtReason = 'flag' | 'empty' | 'load_error';
+
+const EXT = /\.(png|webp|jpe?g)$/i;
+
+/** Имя картинки (папка/имя без расширения) по пути файла. */
+export const artName = (path: string) => path.replace(EXT, '');
+/** Ключ текстуры картинки. */
+export const artKey = (name: string) => `art:${name}`;
+
+// ── Имена картинок по папкам (public/art/README.md) ───────────────────────────────────────────────────────────
+
+/** Цвет детали в имени файла. */
+export const ART_COLOR: Record<string, string> = { r: 'red', b: 'blue', y: 'yellow', g: 'green', p: 'purple' };
+/** Уровень детали в имени файла: 1 — гайка, 2 — шестерёнка, 3 — колесо. */
+export const ART_RANK = ['', 'nut', 'gear', 'wheel'] as const;
+/** Позы енота. */
+export const RACCOON_POSES = ['idle', 'point', 'think', 'cheer', 'thumbs_up', 'surprised'] as const;
+export type RaccoonPose = (typeof RACCOON_POSES)[number];
+/** Постройки «Гаража» в мастерской (у остальных районов картинок нет). */
+export const GARAGE_BUILDINGS = ['workbench', 'lift', 'tire_station', 'welding', 'compressor', 'shelves', 'paint_corner', 'cabin', 'shed', 'neon_sign'] as const;
+
+export const ART = {
+  /** Фон уровня мира — грузится на уровне, только своего мира. */
+  levelBg: (w: WorldId) => `bg/level_${w}`,
+  /** Фон трассы на участке мира. */
+  track: (w: WorldId) => `map/track_${w}`,
+  rack: { postL: 'rack/post_steel_l', postR: 'rack/post_steel_r', shelf: 'rack/shelf_steel', tag: 'rack/tag_yellow' },
+  piece: (color: string, rank: number, rust = false) => `pieces/${ART_RANK[rank]}_${ART_COLOR[color]}${rust ? '_rust' : ''}`,
+  crate: (open: boolean) => `pieces/crate_${open ? 'open' : 'closed'}`,
+  lock: (open: boolean) => `pieces/lock_${open ? 'open' : 'closed'}`,
+  grease: 'pieces/grease',
+  magnet: 'pieces/magnet',
+  paintGun: 'pieces/paint_gun',
+  props: { clipboard: 'props/clipboard', speedometer: 'props/speedometer' },
+  ui: { undo: 'ui/undo', hint: 'ui/hint', coin: 'ui/coin', bolt: 'ui/bolt', star: 'ui/star', starEmpty: 'ui/star_empty', gift: 'ui/gift' },
+  box: { locked: 'track/box_locked', open: 'track/box_open', done: 'track/box_done', challenge: 'track/box_challenge' },
+  gate: { closed: 'track/gate_closed', boom: 'track/gate_open_boom', pillar: 'track/gate_open_pillar' },
+  raccoon: (pose: RaccoonPose) => `raccoon/${pose}`,
+  /** Машина мечты: начало (у гоночной — голая рама) и финал. */
+  car: (kind: 'sedan' | 'pickup' | 'racer', done: boolean) => `cars/${kind}_${done ? 'restored' : kind === 'racer' ? 'frame' : 'wreck'}`,
+  yard: 'workshop/garage/yard',
+  building: (id: string) => `workshop/garage/${id}`,
+};
+
+/** Все имена, которых ждёт игра (проверка набора картинок: tests/art.test.ts). */
+export function expectedArt(): string[] {
+  const worlds: WorldId[] = ['garage', 'scrapyard', 'factory'];
+  const out = [
+    ...worlds.flatMap((w) => [ART.levelBg(w), ART.track(w)]),
+    ...Object.values(ART.rack),
+    // Ржавыми бывают гайки и шестерёнки (ржавое колесо — графика в коде).
+    ...Object.keys(ART_COLOR).flatMap((c) => [ART.piece(c, 1), ART.piece(c, 2), ART.piece(c, 3), ART.piece(c, 1, true), ART.piece(c, 2, true)]),
+    ART.crate(false), ART.crate(true), ART.lock(false), ART.lock(true), ART.grease, ART.magnet, ART.paintGun,
+    ...Object.values(ART.props),
+    ...Object.values(ART.ui),
+    ...Object.values(ART.box),
+    ...Object.values(ART.gate),
+    ...RACCOON_POSES.map(ART.raccoon),
+    ...(['sedan', 'pickup', 'racer'] as const).flatMap((k) => [ART.car(k, false), ART.car(k, true)]),
+    ART.yard,
+    ...GARAGE_BUILDINGS.map(ART.building),
+  ];
+  return [...new Set(out)];
+}
+
+// ── Чистые правила (тест tests/art.test.ts) ────────────────────────────────────────────────────────────────────
+
+/** Режим при запуске: `?art=code` — графика в коде; картинок нет — тоже. */
+export function pickMode(search: string, list: readonly ArtFile[]): { mode: ArtMode; reason?: ArtReason } {
+  if (new URLSearchParams(search).get('art') === 'code') return { mode: 'code', reason: 'flag' };
+  if (list.length === 0) return { mode: 'code', reason: 'empty' };
+  return { mode: 'art' };
+}
+
+/**
+ * Не на старте: фон уровня — только на уровне своего мира, двор мастерской и машины мечты — при входе туда
+ * (около 1,7 МБ из 4,2 МБ: на медленной сети экран загрузки короче почти вдвое).
+ */
+export const isLazy = (name: string) => name.startsWith('bg/level_') || name.startsWith('workshop/') || name.startsWith('cars/');
+
+/** Что грузить на экране загрузки: всё, кроме догружаемого (isLazy). */
+export const preloadList = (list: readonly ArtFile[]) => list.filter((f) => !isLazy(artName(f.p)));
+
+/** Сколько байт. */
+export const totalBytes = (list: readonly ArtFile[]) => list.reduce((s, f) => s + f.b, 0);
+
+// ── Состояние ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+const byName = new Map(files.map((f) => [artName(f.p), f]));
+let state = pickMode(typeof location === 'undefined' ? '' : location.search, files);
+
+/** Картинки включены (не `?art=code`, есть файлы, ничего не упало при загрузке). */
+export const artOn = () => state.mode === 'art';
+export const artMode = () => state;
+/** Есть ли такая картинка в наборе (без учёта режима). */
+export const artExists = (name: string) => byName.has(name);
+/** Рисовать ли этот элемент картинкой: режим `art`, файл есть и уже загружен. */
+export const hasArt = (scene: Phaser.Scene, name: string) => artOn() && byName.has(name) && scene.textures.exists(artKey(name));
+
+/** Адрес файла (с base сборки: /tinker-stack/ на Pages, ./ в приложении). */
+export const artUrl = (path: string) => `${import.meta.env.BASE_URL}art/${path}`;
+
+const fallbackHooks: (() => void)[] = [];
+/** Что сделать при откате (например, перерисовать кодом текстуры, уже заменённые картинками). */
+export function onArtFallback(fn: () => void) {
+  fallbackHooks.push(fn);
+}
+
+/** Картинка не загрузилась — дальше вся игра в графике в коде, в лог — что не загрузилось. */
+export function fallBack(file: string) {
+  if (state.mode === 'code') return;
+  state = { mode: 'code', reason: 'load_error' };
+  console.warn(`[art] failed to load ${file}, falling back to code graphics`);
+  logEvent({ ev: 'art_fallback', id: file });
+  for (const fn of fallbackHooks) fn();
+}
+
+/** Поставить в очередь загрузчика сцены картинки по именам (нет в наборе или уже загружено — пропускает). */
+export function queueArt(scene: Phaser.Scene, names: readonly string[]): ArtFile[] {
+  if (!artOn()) return [];
+  const queued: ArtFile[] = [];
+  for (const name of names) {
+    const f = byName.get(name);
+    if (!f || scene.textures.exists(artKey(name))) continue;
+    scene.load.image(artKey(name), artUrl(f.p));
+    queued.push(f);
+  }
+  return queued;
+}
+
+/**
+ * После загрузки: все ли картинки стали текстурами. Не скачалась или не раскодировалась (Phaser на битую картинку
+ * события ошибки не шлёт) — откат на графику в коде и запись в лог.
+ */
+export function checkLoaded(scene: Phaser.Scene, queued: readonly ArtFile[]): boolean {
+  const lost = queued.find((f) => !scene.textures.exists(artKey(artName(f.p))));
+  if (lost) fallBack(artName(lost.p));
+  return !lost;
+}
+
+/** Догрузить картинки из `create` (например, фон мира на уровне); готово — промис выполняется. */
+export function loadArt(scene: Phaser.Scene, names: readonly string[]): Promise<void> {
+  const queued = queueArt(scene, names);
+  if (queued.length === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    scene.load.once('complete', () => {
+      checkLoaded(scene, queued);
+      resolve();
+    });
+    if (!scene.load.isLoading()) scene.load.start();
+  });
+}
+
+/** Набор картинок экрана загрузки (без догружаемого). */
+export const preloadNames = () => preloadList(files).map((f) => artName(f.p));
+export const ART_FILES: readonly ArtFile[] = files;

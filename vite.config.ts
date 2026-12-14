@@ -2,6 +2,7 @@
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
+import { artManifest } from './scripts/artPlugin';
 
 // Версия — из package.json, сборка — число коммитов (растёт с каждым коммитом в main; без git — 0).
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
@@ -19,6 +20,8 @@ export default defineConfig(({ command, isPreview, mode }) => ({
   // На GitHub Pages игра живёт по адресу /tinker-stack/; dev-сервер — в корне, vite preview — как на Pages.
   // Приложение (Capacitor, режим app): относительные пути — файлы лежат внутри APK.
   base: mode === 'app' ? './' : command === 'build' || isPreview ? '/tinker-stack/' : '/',
+  // Список картинок public/art/ для загрузки (этап 10Б.1, src/ui/art.ts).
+  plugins: [artManifest()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_BUILD__: mode === 'app' ? appBuild : build,

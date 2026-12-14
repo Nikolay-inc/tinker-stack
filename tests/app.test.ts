@@ -102,6 +102,7 @@ describe('«Назад» на Android', () => {
     expect(backAction(['ScrapyardIntro'], 0, false)).toEqual({ kind: 'ignore' });
     expect(backAction(['FactoryIntro'], 0, false)).toEqual({ kind: 'ignore' });
     expect(backAction(['Boot'], 0, false)).toEqual({ kind: 'ignore' });
+    expect(backAction(['Preload'], 0, false)).toEqual({ kind: 'ignore' });
   });
 
   it('окна закрываются сверху вниз, снятое окно не закрывается', () => {

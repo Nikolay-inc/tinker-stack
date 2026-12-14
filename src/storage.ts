@@ -180,6 +180,7 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   daily_reward: 'награда дня',
   shift_win: 'заказ дня',
   order_claim: 'заказ клиента',
+  art_fallback: 'картинка не загрузилась — графика в коде',
 };
 
 export function eventLine(e: LogEvent): string {
@@ -197,6 +198,7 @@ export function eventLine(e: LogEvent): string {
     e.ease && (e.ease === 'shelf' ? '+1 полка' : e.ease === 'step1' || e.ease === 'step2' ? `шаг ${e.ease.slice(4)}, лимит +${e.added ?? 0}` : `+${e.added ?? 3} хода`),
     e.coins !== undefined && `+${e.coins} монет, +${e.bolts ?? 0} болтов`,
     e.method,
+    e.ev === 'art_fallback' && e.id,
     e.what && `${e.what} ${e.id ?? ''}${e.step !== undefined ? ` ступень ${e.step}` : ''}${e.price ? ` −${e.price} ${e.currency === 'coins' ? 'монет' : 'болтов'}` : ''}`,
   ]
     .filter(Boolean)

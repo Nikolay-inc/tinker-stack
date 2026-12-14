@@ -75,7 +75,9 @@ export type EventType =
   | 'hint_bought'
   | 'daily_reward'
   | 'shift_win'
-  | 'order_claim';
+  | 'order_claim'
+  /** Картинка не загрузилась — игра перешла на графику в коде (этап 10Б.1), id — имя картинки. */
+  | 'art_fallback';
 
 export interface LogEvent {
   /** Время события, ISO. */
