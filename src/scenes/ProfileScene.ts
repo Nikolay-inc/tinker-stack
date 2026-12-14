@@ -6,7 +6,7 @@ import Phaser from 'phaser';
 import { getMusicVolume, getSfxVolume, isMusicOn, isMuted, setMusicOn, setMusicVolume, setMuted, setSfxVolume, sfx } from '../audio';
 import { Account } from '../cloud/account';
 import { AVATARS, isAvatarUnlocked } from '../core/avatars';
-import { sendFeedback } from '../feedback';
+import { openPrivacy, sendFeedback } from '../feedback';
 import { LANGS, setLocale, systemLang, t, type Lang } from '../i18n';
 import { displayName, getProfile, levelsPassed, ownedSkins, setAvatar, totalStars } from '../profile';
 import { openedRules } from '../rules';
@@ -269,12 +269,14 @@ export class ProfileScene extends Phaser.Scene {
   private showPrivacy() {
     sfx.tap();
     const m = new Modal(this, { w: 920 });
-    m.title(t('privacy_title'), TYPE.title);
+    m.title(t('privacy_title'), TYPE.title * 0.85);
     m.text(t('privacy_local'), TYPE.body, C.textDim, 4);
     m.text(t('privacy_cloud'), TYPE.body, C.textDim, 5);
     m.text(t('privacy_none'), TYPE.body, C.textDim, 3);
     m.text(t('privacy_delete'), TYPE.body, C.textDim, 4);
-    m.buttons([new Button(this, 0, 0, { w: 300, h: 110, label: t('done'), primary: true, onClick: () => m.close() })]);
+    // Полная политика (RU/EN) — страница privacy.html (этап 10А.3).
+    const full = new Button(this, 0, 0, { w: 300, h: 110, label: t('privacy_full'), onClick: () => openPrivacy() });
+    m.buttons([full, new Button(this, 0, 0, { w: 300, h: 110, label: t('done'), primary: true, onClick: () => m.close() })]);
     m.open();
   }
 

@@ -1,5 +1,7 @@
-// Приложение Android (этап 10А.2): сохранение в Preferences, «Назад», вибрация.
+// Приложение Android (этапы 10А.2–10А.3): сохранение в Preferences, «Назад», вибрация, политика конфиденциальности.
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { privacyUrl, SUPPORT_EMAIL } from '../src/feedback';
 import { backAction, openWindows, popBack, pushBack } from '../src/backNav';
 import { haptics, isVibrationOn, setVibration, WEB_PATTERNS } from '../src/haptics';
 import { createPreferencesBackend, type PrefsApi } from '../src/save/preferencesBackend';
@@ -151,5 +153,27 @@ describe('Вибрация', () => {
     const len = (p: number | number[]) => (Array.isArray(p) ? p.reduce((a, b) => a + b, 0) : p);
     expect(len(WEB_PATTERNS.place)).toBeLessThan(len(WEB_PATTERNS.error));
     expect(len(WEB_PATTERNS.error)).toBeLessThan(len(WEB_PATTERNS.win));
+  });
+});
+
+describe('Политика конфиденциальности и поддержка (этап 10А.3)', () => {
+  const html = readFileSync('site/privacy.html', 'utf8');
+
+  it('на странице — почта поддержки игры, разделы RU и EN, удаление аккаунта', () => {
+    expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);
+    expect(html).toContain('id="ru"');
+    expect(html).toContain('id="en"');
+    expect(html).toContain('id="delete"');
+    expect(html).toMatch(/Удалить аккаунт/);
+    expect(html).toMatch(/Delete account/);
+  });
+
+  it('страница не обещает того, чего в игре нет: про рекламу и аналитику — только «нет»', () => {
+    expect(html).toMatch(/нет рекламы, покупок, аналитики/);
+    expect(html).not.toMatch(/AdMob|Firebase|Sentry|RevenueCat/);
+  });
+
+  it('в веб-версии политика открывается из своей сборки', () => {
+    expect(privacyUrl()).toMatch(/privacy\.html$/);
   });
 });

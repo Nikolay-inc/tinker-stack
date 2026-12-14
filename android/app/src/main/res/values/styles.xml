@@ -19,10 +19,10 @@
     </style>
 
     <!-- Заставка — SplashScreen API (Android 12+; на старых — через androidx core-splashscreen): фон цвета игры
-         и значок приложения. Прячет её игра после первого кадра (SplashScreen.hide в src/main.ts). -->
+         и значок приложения кругом (splash_icon, scripts/make-icons.ts). Прячет её игра после первого кадра (SplashScreen.hide в src/main.ts). -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/tinker_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

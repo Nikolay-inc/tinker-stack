@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 // Версия — из package.json, сборка — число коммитов (растёт с каждым коммитом в main; без git — 0).
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
@@ -12,12 +12,34 @@ try {
   /* нет git — сборка 0 */
 }
 
+/**
+ * Страница политики конфиденциальности (этап 10А.3, по образцу Glowtrail): site/privacy.html → privacy.html в сборке
+ * и в dev-сервере. Почта поддержки записана в самой странице (та же, что SUPPORT_EMAIL в src/feedback.ts — сверяет тест).
+ */
+function privacyPage(): Plugin {
+  const render = () => readFileSync('site/privacy.html', 'utf8');
+  return {
+    name: 'privacy-page',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'privacy.html', source: render() });
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url?.split('?')[0].endsWith('/privacy.html')) return next();
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(render());
+      });
+    },
+  };
+}
+
 // Приложение (npm run build:app, режим app): номер сборки — versionCode из app-build.json (scripts/app-version.ts).
 const appBuild = existsSync('app-build.json') ? (JSON.parse(readFileSync('app-build.json', 'utf8')) as { build: number }).build : 0;
 
 export default defineConfig(({ command, isPreview, mode }) => ({
   // На GitHub Pages игра живёт по адресу /tinker-stack/; dev-сервер — в корне, vite preview — как на Pages.
   // Приложение (Capacitor, режим app): относительные пути — файлы лежат внутри APK.
+  plugins: [privacyPage()],
   base: mode === 'app' ? './' : command === 'build' || isPreview ? '/tinker-stack/' : '/',
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),

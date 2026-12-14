@@ -10,6 +10,7 @@
     "cap:sync": "npm run build:app && cap sync android",
     "cap:android": "npm run cap:sync && cap open android",
     "version:bump": "vite-node scripts/app-version.ts",
+    "icons": "vite-node scripts/make-icons.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "verify": "vite-node scripts/verify.ts",
@@ -31,6 +32,7 @@
     "phaser": "^3.90.0"
   },
   "devDependencies": {
+    "@capacitor/assets": "3.0.5",
     "@capacitor/cli": "7.6.10",
     "@types/node": "^20.19.43",
     "typescript": "^5.9.3",
