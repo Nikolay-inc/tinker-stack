@@ -169,9 +169,9 @@ describe('Политика конфиденциальности и поддер�
     expect(html).toMatch(/Delete account/);
   });
 
-  it('страница не обещает того, чего в игре нет: про рекламу и аналитику — только «нет»', () => {
-    expect(html).toMatch(/нет рекламы, покупок, аналитики/);
-    expect(html).not.toMatch(/AdMob|Firebase|Sentry|RevenueCat/);
+  it('реклама и покупки описаны (AdMob, RevenueCat, Google Play, согласие), аналитики и отчётов об ошибках нет', () => {
+    for (const w of ['AdMob', 'RevenueCat', 'Настройки рекламы', 'Ad settings', 'рекламный ID', 'advertising ID', 'Аналитики и отчётов об ошибках нет', 'no analytics and no crash reporting']) expect(html).toContain(w);
+    expect(html).not.toMatch(/нет рекламы, покупок|no ads, no purchases|Firebase|Sentry/);
   });
 
   it('в веб-версии политика открывается из своей сборки', () => {

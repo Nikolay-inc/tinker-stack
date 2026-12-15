@@ -1,0 +1,272 @@
+// Покупки в интерфейсе (этап 11.1, перенесено из Glowtrail): витрина «Покупки» в магазине, окно стартового набора,
+// «Докупить» монеты, «Восстановить покупки». Цены — только из стора (RevenueCat), уже в валюте игрока; пока стор
+// не ответил — «…». Товаров в сторе нет (ещё не созданы в Play Console) или список ещё грузится — покупок в интерфейсе
+// нет вовсе (monetization/index: purchasesShown, restoreShown, productForSale, buyCoinsOffered). Элементы с реальной
+// ценой — с именем `money:<товар>`, кнопка восстановления — `restore`. В веб-версии покупок нет: витрина показывает
+// товары с пометкой «доступно в приложении».
+
+import Phaser from 'phaser';
+import { sfx } from '../audio';
+import { PRODUCT_GRANTS, type ProductKey } from '../core/shop';
+import { fmt, t } from '../i18n';
+import { buy, cachedProducts, loadProducts, logStoreView, noAdsOwned, productForSale, purchasesShown, restorePurchases, restoreShown, starterAvailable, storeSupported, type BuyResult } from '../monetization/index';
+import { drawCoin, richText } from './currency';
+import { Button, drawIcon, type IconName } from './draw';
+import { toast } from './meta';
+import { Modal } from './Modal';
+import { drawSteelPlate, steelWindows } from './steelPlate';
+import { C, W } from './theme';
+import { uiText } from './UIText';
+import { TYPE } from './typo';
+
+/** Цена товара из стора (кэш) или «…», пока не загрузилась. */
+export const priceOf = (key: ProductKey) => cachedProducts().find((p) => p.key === key)?.price ?? '…';
+
+/** Подпись товара: что даёт покупка (значки валют — {coin}). */
+export function productLabel(key: ProductKey): string {
+  const g = PRODUCT_GRANTS[key];
+  if (key === 'noads') return t('store_noads');
+  if (key === 'starter') return t('starter_title');
+  if (g.hints) return t('store_hints', { n: g.hints });
+  return t('store_coins', { n: fmt(g.coins ?? 0) });
+}
+
+const ICON: Record<ProductKey, IconName | 'coin'> = { noads: 'shield', starter: 'gift', hints_10: 'bulb', hints_30: 'bulb', coins_s: 'coin', coins_l: 'coin' };
+
+/** Купить с сообщением о результате; onDone — после успешной покупки (обновить экран). */
+export async function purchase(scene: Phaser.Scene, key: ProductKey, onDone?: () => void): Promise<BuyResult> {
+  sfx.tap();
+  const r = await buy(key);
+  if (!scene.scene.isActive()) return r;
+  if (r === 'ok') {
+    sfx.win();
+    toastThen(scene, t('purchase_done', { name: productLabel(key) }), onDone);
+  } else if (r === 'failed' || r === 'unavailable') {
+    sfx.invalid();
+    toast(scene, t('purchase_failed'));
+  } else if (r === 'unsupported') toast(scene, t('store_app_only'));
+  return r;
+}
+
+/** Кнопка «Восстановить покупки» (магазин, профиль) — только если restoreShown(); имя `restore` — для проверок. */
+export function restoreButton(scene: Phaser.Scene, x: number, y: number, o: { w: number; h: number; fontSize: number; onDone?: () => void }) {
+  return new Button(scene, x, y, { w: o.w, h: o.h, icon: 'restart', label: t('restore_purchases'), fontSize: o.fontSize, onClick: () => void restoreWithToast(scene, o.onDone) }).setName('restore');
+}
+
+/** «Восстановить покупки» с сообщением. */
+export async function restoreWithToast(scene: Phaser.Scene, onDone?: () => void) {
+  sfx.tap();
+  const r = await restorePurchases();
+  if (!scene.scene.isActive()) return;
+  if (!r) return void toast(scene, t('restore_failed'));
+  if (r.noAds || r.restored > 0) toastThen(scene, t('restore_done'), onDone);
+  else toast(scene, t('restore_none'));
+}
+
+/** Сообщение и перерисовка экрана (onDone перезапускает сцену — тогда сообщение показываем уже на новой). */
+function toastThen(scene: Phaser.Scene, msg: string, onDone?: () => void) {
+  if (!onDone) return void toast(scene, msg);
+  const onCreate = () => toast(scene, msg);
+  scene.events.once(Phaser.Scenes.Events.CREATE, onCreate);
+  onDone();
+  scene.time.delayedCall(0, () => {
+    scene.events.off(Phaser.Scenes.Events.CREATE, onCreate);
+    toast(scene, msg);
+  });
+}
+
+/** Кнопка «Купить за <цена>»; цена догружается из стора, если её ещё нет. В вебе — неактивная «В приложении». */
+function priceButton(scene: Phaser.Scene, key: ProductKey, o: { w: number; h: number; fontSize: number; primary?: boolean; onClick: () => void }) {
+  const btn = new Button(scene, 0, 0, { w: o.w, h: o.h, label: storeSupported() ? priceOf(key) : t('store_in_app'), fontSize: o.fontSize, primary: o.primary ?? true, onClick: o.onClick }).setName(`money:${key}`);
+  if (!storeSupported()) btn.setEnabled(false);
+  else if (priceOf(key) === '…') void loadProducts().then(() => btn.scene && btn.setLabel(priceOf(key)));
+  return btn;
+}
+
+/** Значок товара (монета — своим рисунком). */
+function iconAt(scene: Phaser.Scene, key: ProductKey, x: number, y: number, size: number) {
+  const ic = ICON[key];
+  const g = scene.add.graphics();
+  if (ic === 'coin') drawCoin(g, x, y, size * 0.4);
+  else {
+    g.setPosition(x, y);
+    drawIcon(g, ic, size, 0xffd36b);
+  }
+  return g;
+}
+
+/**
+ * Окно стартового набора: «Без рекламы», 20 подсказок, 500 монет. source — откуда предложили (лог store_view):
+ * после победы, после «Почти!» или из магазина.
+ */
+export function showStarterOffer(scene: Phaser.Scene, source: 'win' | 'almost' | 'shop', onClose?: () => void, onBought?: () => void) {
+  logStoreView(`starter_${source}`);
+  const m = new Modal(scene, { w: 940, onClose, closable: true });
+  m.title(t('starter_title'), TYPE.title * 1.25, '#ffd36b');
+  m.text(t('starter_sub'), TYPE.body, C.textDim, 2);
+  const g = PRODUCT_GRANTS.starter;
+  const rows: { icon: IconName | 'coin'; text: string }[] = [
+    { icon: 'shield', text: t('starter_noads') },
+    { icon: 'bulb', text: t('starter_hints', { n: g.hints ?? 0 }) },
+    { icon: 'coin', text: t('starter_coins', { n: fmt(g.coins ?? 0) }) },
+  ];
+  for (const r of rows) {
+    const c = scene.add.container(0, 0);
+    const bg = scene.add.graphics();
+    bg.fillStyle(0x000000, 0.28);
+    bg.fillRoundedRect(-m.inner / 2, -48, m.inner, 96, 24);
+    c.add(bg);
+    const ix = -m.inner / 2 + 64;
+    const ig = scene.add.graphics();
+    if (r.icon === 'coin') drawCoin(ig, ix, 0, 28);
+    else {
+      ig.setPosition(ix, 0);
+      drawIcon(ig, r.icon, 70, 0xffd36b);
+    }
+    c.add(ig);
+    const tw = m.inner - 150;
+    const rt = richText(scene, 0, 0, r.text, TYPE.caption + 2, C.text, true, tw, 2);
+    rt.setX(-m.inner / 2 + 120 + rt.width / 2);
+    c.add(rt);
+    m.add(c, 96, 12);
+  }
+  m.space(10);
+  const buyBtn = priceButton(scene, 'starter', {
+    w: 520,
+    h: 130,
+    fontSize: 46,
+    onClick: () =>
+      void purchase(scene, 'starter', () => {
+        m.close(true);
+        onBought?.();
+      }),
+  });
+  m.buttons([buyBtn]);
+  if (!storeSupported()) m.text(t('store_app_only'), TYPE.caption, C.textDim, 2);
+  m.buttons([new Button(scene, 0, 0, { w: 300, h: 96, label: t('later'), fontSize: TYPE.caption, onClick: () => m.close() })]);
+  m.open();
+  return m;
+}
+
+/** «Докупить» монеты (из окна «Не хватает»): два набора с ценами из стора. */
+export function showBuyCoins(scene: Phaser.Scene, onClose?: () => void) {
+  logStoreView('not_enough');
+  const m = new Modal(scene, { w: 900, onClose, closable: true });
+  m.title(t('buy_coins_title'));
+  for (const key of ['coins_s', 'coins_l'] as const) {
+    const c = scene.add.container(0, 0);
+    const bg = scene.add.graphics();
+    bg.fillStyle(0x000000, 0.28);
+    bg.fillRoundedRect(-m.inner / 2, -60, m.inner, 120, 26);
+    c.add(bg);
+    const cg = scene.add.graphics();
+    drawCoin(cg, -m.inner / 2 + 70, 0, 32);
+    c.add(cg);
+    const btn = priceButton(scene, key, { w: 240, h: 96, fontSize: TYPE.caption, onClick: () => void purchase(scene, key, () => m.close(true)) });
+    btn.setX(m.inner / 2 - 24 - btn.buttonWidth / 2);
+    const tw = m.inner - btn.buttonWidth - 170;
+    const rt = richText(scene, 0, 0, productLabel(key), TYPE.caption + 4, C.text, true, tw, 2);
+    rt.setX(-m.inner / 2 + 125 + rt.width / 2);
+    c.add([rt, btn]);
+    m.add(c, 120, 18);
+  }
+  if (!storeSupported()) m.text(t('store_app_only'), TYPE.caption, C.textDim, 2);
+  m.open();
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// Витрина «Покупки» в магазине
+
+/** Карточка витрины: стальная плашка в рисованной графике, иначе — тёмная доска. */
+function card(scene: Phaser.Scene, x: number, y: number, w: number, h: number, accent?: number) {
+  const g = scene.add.graphics();
+  if (steelWindows()) drawSteelPlate(g, x - w / 2, y - h / 2, w, h, 30);
+  else {
+    g.fillStyle(0x000000, 0.35);
+    g.fillRoundedRect(x - w / 2, y - h / 2 + 8, w, h, 30);
+    g.fillStyle(C.panel, 1);
+    g.fillRoundedRect(x - w / 2, y - h / 2, w, h, 30);
+  }
+  if (accent !== undefined) {
+    g.lineStyle(5, accent, 1);
+    g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 30);
+  }
+  return g;
+}
+
+/**
+ * Витрина: стартовый набор (если доступен), «Без рекламы», подсказки и монеты, «Восстановить покупки». В вебе — сверху
+ * пометка «доступно в приложении», кнопки цен неактивны. Возвращает прямоугольники карточек (фон прячет декор).
+ */
+export function drawPurchases(scene: Phaser.Scene, area: { top: number; bottom: number }, refresh: () => void): Phaser.Geom.Rectangle[] {
+  const rects: Phaser.Geom.Rectangle[] = [];
+  if (!purchasesShown()) return rects;
+  const L = 70;
+  const R = W - 70;
+  const cw = R - L;
+  const app = storeSupported();
+  // Высота всех карточек: на низком экране — компактнее.
+  const tall = area.bottom - area.top;
+  const k = Math.min(1, tall / 1180);
+  const gap = 22 * k;
+  let y = area.top + 6;
+  logStoreView('shop');
+  const has = (key: ProductKey) => !app || productForSale(key);
+  if (!app) {
+    uiText(scene, W / 2, y + 30 * k, t('store_app_only'), { w: cw, lines: 2, size: TYPE.caption, color: '#ffd36b' });
+    y += 76 * k;
+  }
+  if (starterAvailable()) {
+    const h = 200 * k;
+    card(scene, W / 2, y + h / 2, cw, h, 0xffd36b);
+    rects.push(new Phaser.Geom.Rectangle(L, y, cw, h));
+    iconAt(scene, 'starter', L + 90, y + h / 2, 110 * k);
+    const tx = L + 170;
+    const btn = priceButton(scene, 'starter', { w: 220, h: 92 * k, fontSize: 34, onClick: () => showStarterOffer(scene, 'shop', undefined, refresh) });
+    btn.setPosition(R - 30 - btn.buttonWidth / 2, y + h / 2);
+    const tw = R - 60 - btn.buttonWidth - tx;
+    uiText(scene, tx, y + h * 0.27, t('starter_title'), { w: tw, size: 40, color: '#ffd36b', originX: 0, align: 'left' });
+    uiText(scene, tx, y + h * 0.43, t('starter_short', { n: PRODUCT_GRANTS.starter.hints ?? 0, coins: fmt(PRODUCT_GRANTS.starter.coins ?? 0) }), { w: tw, h: h * 0.5, lines: 3, size: 26, color: C.textDim, bold: false, originX: 0, originY: 0, align: 'left' });
+    y += h + gap;
+  }
+  if (has('noads') || noAdsOwned()) {
+    const h = 160 * k;
+    card(scene, W / 2, y + h / 2, cw, h);
+    rects.push(new Phaser.Geom.Rectangle(L, y, cw, h));
+    iconAt(scene, 'noads', L + 90, y + h / 2, 84 * k);
+    const tx = L + 170;
+    let bw = 220;
+    if (noAdsOwned()) uiText(scene, R - 140, y + h / 2, t('store_owned'), { w: 220, size: 32, color: '#8ef0c8' });
+    else {
+      const btn = priceButton(scene, 'noads', { w: 220, h: 92 * k, fontSize: 34, onClick: () => void purchase(scene, 'noads', refresh) });
+      btn.setPosition(R - 30 - btn.buttonWidth / 2, y + h / 2);
+      bw = btn.buttonWidth;
+    }
+    const tw = R - 60 - bw - tx;
+    uiText(scene, tx, y + h * 0.28, t('store_noads'), { w: tw, size: 38, originX: 0, align: 'left' });
+    uiText(scene, tx, y + h * 0.46, t('store_noads_descr'), { w: tw, h: h * 0.48, lines: 2, size: 24, color: C.textDim, bold: false, originX: 0, originY: 0, align: 'left' });
+    y += h + gap;
+  }
+  const half = (cw - 24) / 2;
+  for (const pair of [['hints_10', 'hints_30'], ['coins_s', 'coins_l']] as const) {
+    const h = 240 * k;
+    if (!pair.some(has)) continue;
+    pair.forEach((key, i) => {
+      if (!has(key)) return;
+      const cx = L + half / 2 + i * (half + 24);
+      card(scene, cx, y + h / 2, half, h);
+      rects.push(new Phaser.Geom.Rectangle(cx - half / 2, y, half, h));
+      iconAt(scene, key, cx, y + h * 0.22, 64 * k);
+      richText(scene, cx, y + h * 0.46, productLabel(key), TYPE.caption + 2, C.text, true, half - 30, 1);
+      const btn = priceButton(scene, key, { w: half - 70, h: 80 * k, fontSize: 32, onClick: () => void purchase(scene, key, refresh) });
+      btn.setPosition(cx, y + h - 56 * k);
+    });
+    y += h + gap;
+  }
+  if (restoreShown()) {
+    const b = restoreButton(scene, W / 2, Math.min(y + 50 * k, area.bottom - 50), { w: 520, h: 92 * k, fontSize: 32, onDone: refresh });
+    rects.push(b.getBounds());
+  }
+  return rects;
+}

@@ -41,11 +41,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- AdMob (этап 11.1): ID приложения — ADMOB_ANDROID_APP_ID в .env.app (app/build.gradle), пока нет — тестовый ID Google. -->
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />
     </application>
 
-    <!-- Только интернет (облачное сохранение). Рекламы и покупок нет: рекламный ID и платёжные разрешения не нужны —
-         убираем, если их принесёт какая-нибудь библиотека (проверяет npm run android:check). -->
+    <!-- Интернет (облачное сохранение, реклама), рекламный ID (AdMob, этап 11.1) и покупки Google Play (RevenueCat).
+         Лишние разрешения библиотек ловит npm run android:check. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
-    <uses-permission android:name="com.android.vending.BILLING" tools:node="remove" />
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+    <uses-permission android:name="com.android.vending.BILLING" />
 </manifest>

@@ -9,6 +9,8 @@ import { t } from '../i18n';
 import { LEVELS } from '../levels/index';
 import { logEvent, loadProgress } from '../storage';
 import { Button } from './draw';
+import { buyCoinsOffered } from '../monetization/index';
+import { showBuyCoins } from './storeUi';
 import { richText } from './currency';
 import { Modal } from './Modal';
 import { C } from './theme';
@@ -96,6 +98,8 @@ export function showNotEnough(scene: Phaser.Scene, kind: 'coins' | 'bolts', need
   const title = richText(scene, 0, 0, t(kind === 'coins' ? 'not_enough_coins' : 'not_enough_bolts', { n: need }), 52, '#ff9a8a', true, m.titleW);
   m.add(title, title.height);
   addEarnHints(scene, m, kind);
+  // «Докупить монеты» (этап 11.1): в приложении — если в сторе есть наборы монет; в вебе окно скажет «в приложении».
+  if (kind === 'coins' && buyCoinsOffered()) m.buttons([new Button(scene, 0, 0, { w: 520, h: 104, icon: 'cart', label: t('buy_coins'), fontSize: 34, onClick: () => (m.close(true), showBuyCoins(scene)) })]);
   m.open();
   return m;
 }

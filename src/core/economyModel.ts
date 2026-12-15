@@ -6,6 +6,7 @@
 
 import { DAILY_POINTS, DAILY_REWARDS as DAILY_ORDER_REWARDS, WEEKLY_COINS, WEEKLY_POINTS } from './orders';
 import { MILESTONE_REWARD, SHIFT_COINS, type Milestone } from './shift';
+import { AD_DEFAULTS } from '../monetization/rules';
 import { DAILY } from './calendar';
 import { BOLTS_PER_STAR, COINS_PER_STAR, FIRST_WIN_COINS, REPLAY_COINS } from './economy';
 import { buildingBoltsAt, CHALLENGE_ROAD_COINS, DECOR_SLOTS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, REP_TIERS, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
@@ -139,7 +140,13 @@ export interface SimResult {
 /** Дней «добирать» не дольше — дальше считаем, что игрок не дойдёт. */
 export const TAIL_MAX_DAYS = 400;
 
-export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Prices = PRICES): SimResult {
+/**
+ * opts.ads — «смотрит все ролики» (этап 11.1, по образцу Glowtrail): каждый день удваивает монеты первых побед
+ * (первое прохождение и улучшение результата; за повтор ×2 не предлагается) — до rewarded_double_daily (3);
+ * подсказка и «+5 ходов» за ролик монет не дают. Обычные профили роликов не смотрят — кривые и цели бесплатного игрока не меняются.
+ */
+export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Prices = PRICES, opts: { ads?: boolean } = {}): SimResult {
+  const adsPerDay = opts.ads ? AD_DEFAULTS.rewarded_double_daily : 0;
   const n = levels.length;
   const first = starsFor(levels, p.stars);
   const cap = starsFor(levels, p.maxStars).map((c, i) => Math.max(c, first[i]));
@@ -238,6 +245,16 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
     coins += c;
     coinsTotal += c;
   };
+  // «×2 монеты» за ролик в окне победы (этап 11.1): только у профиля «смотрит все ролики». Покупки за деньги
+  // в модели не считаем (необязательны).
+  let doublesLeft = 0;
+  const winCoins = (c: number) => {
+    earnCoins(c);
+    if (c > 0 && doublesLeft > 0) {
+      doublesLeft--;
+      earnCoins(c);
+    }
+  };
   const replays: Record<number, number> = {};
   const chapters: ChapterSummary[] = [];
   // Награда дня (этап 9.2): игрок заходит каждый день — календарь идёт по кругу; редкий енот 7-го дня
@@ -276,7 +293,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
         const t = levelMinutes(levels[improve], p);
         left -= t;
         minute += t;
-        earnCoins(COINS_PER_STAR * (cap[improve] - stars[improve]));
+        winCoins(COINS_PER_STAR * (cap[improve] - stars[improve]));
         stars[improve] = cap[improve];
       } else {
         if (!passed.length) break;
@@ -292,6 +309,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   };
 
   while (done < n) {
+    doublesLeft = adsPerDay;
     claimCalendar();
     // Заказы вчерашнего дня забираются при следующем заходе в мастерскую.
     claimOrders();
@@ -301,7 +319,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
       left -= t;
       minute += t;
       stars[done] = first[done];
-      earnCoins(FIRST_WIN_COINS + COINS_PER_STAR * first[done]);
+      winCoins(FIRST_WIN_COINS + COINS_PER_STAR * first[done]);
       done++;
       // Испытание: шаг самой простой дороги сразу (все готовы — монеты) и ожидающий тюнинг (этап 6.4).
       if (levels[done - 1].challenge) {
@@ -341,6 +359,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   // Добираем, пока не наступят все вехи (скины — тоже, хотя в «хвост» не входят).
   if (extra > 0) {
     for (let k = 1; k <= TAIL_MAX_DAYS && Object.values(milestones).some((v) => v === null); k++) {
+      doublesLeft = adsPerDay;
       claimCalendar();
       claimShift();
       claimOrders();
@@ -371,6 +390,21 @@ export const GOALS = {
   /** «Хвост» среднего с 15 мин в день: не меньше 14 дней и не дольше 45. */
   tail: [14, 45] as const,
 };
+
+/** Дни до «всё куплено» (90 уровней + «хвост»); null — не добрал за предел. */
+export function progressDays(r: SimResult): number | null {
+  return r.tailDays === null ? null : r.chapters[r.chapters.length - 1].day + r.tailDays;
+}
+
+/** На сколько процентов «смотрит все ролики» быстрее бесплатного (дни бесплатного / дни с роликами − 1). */
+export function adSpeedup(free: SimResult, ads: SimResult): number | null {
+  const a = progressDays(free);
+  const b = progressDays(ads);
+  return a === null || b === null || b === 0 ? null : (a / b - 1) * 100;
+}
+
+/** Цель профиля «смотрит все ролики» (средний, 15 мин в день): быстрее бесплатного на 25–35 %, но не вдвое (как в Glowtrail). */
+export const ALL_ADS_SPEEDUP = { min: 25, max: 35 } as const;
 
 /** Нарушенные цели (пусто — всё выполнено). */
 export function checkGoals(runs: SimResult[]): string[] {

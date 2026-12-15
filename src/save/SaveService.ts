@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -77,7 +77,22 @@ export type EventType =
   | 'shift_win'
   | 'order_claim'
   /** Картинка не загрузилась — игра перешла на графику в коде (этап 10Б.1), id — имя картинки. */
-  | 'art_fallback';
+  | 'art_fallback'
+  // Реклама и покупки (этап 11.1, имена — как в Glowtrail).
+  | 'ad_offer_show'
+  | 'ad_unavailable'
+  | 'ad_reward'
+  | 'reward_claim'
+  | 'ad_interstitial'
+  | 'store_view'
+  | 'store_unavailable'
+  | 'purchase_start'
+  | 'purchase_done'
+  | 'purchase_fail'
+  | 'restore'
+  | 'starter_offer'
+  | 'currency_earn'
+  | 'privacy_options';
 
 export interface LogEvent {
   /** Время события, ISO. */
@@ -115,6 +130,14 @@ export interface LogEvent {
   step?: number;
   price?: number;
   currency?: 'coins' | 'bolts';
+  /** Реклама (этап 11.1): место ролика, причина «нет ролика», источник (магазин, предложение), товар, итог, количество. */
+  place?: string;
+  error?: string;
+  source?: string;
+  product?: string;
+  value?: string;
+  amount?: number;
+  item?: string;
 }
 
 export interface SaveData {
@@ -261,6 +284,8 @@ function normalizeLog(raw: unknown): LogEvent[] {
  * v10 — economy.orders: заказы клиентов и очки репутации за них; у старого игрока — пусто.
  * v11 — progress.vibration: вибрация (по умолчанию включена).
  * v9 — economy.shift: «Смена из 14 заказов» (закрытые дни, награды, заказ дня); у старого игрока — пусто.
+ * v12 — economy.shop: покупки и реклама (этап 11.1: «Без рекламы», стартовый набор, транзакции, счётчики роликов);
+ *      у старого игрока — ничего не куплено (normalizeEconomy).
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();

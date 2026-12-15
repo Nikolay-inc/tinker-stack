@@ -175,7 +175,9 @@ export type IconName =
   | 'clipboard'
   | 'tag'
   | 'vibrate'
-  | 'novibrate';
+  | 'novibrate'
+  | 'video'
+  | 'cart';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -416,6 +418,28 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
       g.fillStyle(color, 1);
       g.fillRoundedRect(-s * 0.12, -s * 0.38, s * 0.24, s * 0.12, s * 0.04);
       break;
+    case 'video': {
+      // Ролик (этап 11.1): экран с кнопкой «пуск».
+      g.fillRoundedRect(-s * 0.36, -s * 0.26, s * 0.72, s * 0.52, s * 0.1);
+      g.fillStyle(0x000000, 0.45);
+      g.fillTriangle(-s * 0.08, -s * 0.14, -s * 0.08, s * 0.14, s * 0.16, 0);
+      break;
+    }
+    case 'cart': {
+      // Тележка (покупки, этап 11.1).
+      g.lineStyle(s * 0.08, color, 1);
+      g.beginPath();
+      g.moveTo(-s * 0.4, -s * 0.3);
+      g.lineTo(-s * 0.26, -s * 0.3);
+      g.lineTo(-s * 0.16, s * 0.12);
+      g.lineTo(s * 0.3, s * 0.12);
+      g.lineTo(s * 0.38, -s * 0.16);
+      g.lineTo(-s * 0.22, -s * 0.16);
+      g.strokePath();
+      g.fillCircle(-s * 0.1, s * 0.27, s * 0.07);
+      g.fillCircle(s * 0.24, s * 0.27, s * 0.07);
+      break;
+    }
     case 'gift': {
       // Коробка с лентой и бантом.
       g.fillRect(-s * 0.3, -s * 0.06, s * 0.6, s * 0.36);
@@ -635,6 +659,8 @@ export class Button extends Phaser.GameObjects.Container {
       if (!this.enabledState || !pressed) return;
       pressed = false;
       this.opts.onClick();
+      // Для тех, кто подписан на нажатие снаружи (кнопка ролика, ui/adButton.ts).
+      this.emit('tap');
     });
     scene.add.existing(this);
   }

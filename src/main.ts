@@ -19,6 +19,7 @@ import { C, H, W } from './ui/theme';
 import { refreshScaleOnRotate } from './ui/viewport';
 import { recordPlayDay } from './profile';
 import { initAudio } from './audio';
+import { onAccount, startAds, startStore } from './monetization/index';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { isNative } from './platform';
 import { Preferences } from '@capacitor/preferences';
@@ -136,6 +137,19 @@ async function boot() {
   });
   // Заставку прячем, когда первая сцена уже нарисовалась.
   if (isNative()) game.events.once('poststep', hideSplash);
+  // Реклама и покупки (этап 11.1): после первого кадра — форма согласия Google (если нужна) и SDK; стор — с id аккаунта.
+  // В веб-версии без ?ads=fake / ?store=fake (только в разработке) рекламы и покупок нет — вызовы ничего не делают.
+  game.events.once('poststep', () => {
+    void startAds().catch((e) => console.warn('[ads]', e));
+    void startStore(Account.user?.id ?? null).catch((e) => console.warn('[store]', e));
+  });
+  let accountId = Account.user?.id ?? null;
+  Account.on((e) => {
+    const id = Account.user?.id ?? null;
+    if (e.type !== 'changed' || id === accountId) return;
+    accountId = id;
+    void onAccount(id).catch((err) => console.warn('[store]', err));
+  });
   // Для отладки в консоли браузера во время разработки.
   if (import.meta.env.DEV) (window as unknown as { game: Phaser.Game }).game = game;
 }

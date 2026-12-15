@@ -1,12 +1,14 @@
 // npm run android:check — проверка Android-проекта перед загрузкой в Google Play (этап 10А.4, по образцу Glowtrail):
-// targetSdk и compileSdk 36, minSdk 24+, категория «игра», портрет, predictive back, только интернет (AD_ID и BILLING
-// вычеркнуты — рекламы и покупок нет), версия и номер сборки больше прошлого AAB, upload key вне git, адаптивная
-// иконка с монохромным слоем, заставка; в собранном AAB — подпись и собранный манифест.
+// targetSdk и compileSdk 36, minSdk 24+, категория «игра», портрет, predictive back, интернет, рекламный ID, BILLING и ID
+// приложения AdMob (этап 11.1), версия и номер сборки больше прошлого AAB, upload key вне git, адаптивная иконка
+// с монохромным слоем, заставка; в собранном AAB — подпись и собранный манифест. Боевые ID рекламы и ключ RevenueCat —
+// предупреждения (без них — тестовые объявления Google и покупок нет).
 
 import { execFileSync, execSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildNumberProblems, gradleExt, manifestProblems, mergedManifestProblems, MIN_SDK } from './android-checks';
+import { loadEnv } from 'vite';
+import { buildNumberProblems, gradleExt, manifestProblems, mergedManifestProblems, MIN_SDK, monetizationWarnings } from './android-checks';
 
 const errors: string[] = [];
 const ok = (cond: boolean, msg: string) => (cond ? console.log(`✓ ${msg}`) : errors.push(msg));
@@ -26,7 +28,7 @@ const minSdk = Number(gradleExt(vars, 'minSdkVersion'));
 ok(minSdk >= MIN_SDK, `minSdk ${minSdk} (Play требует ${MIN_SDK}+)`);
 const agp = /com\.android\.tools\.build:gradle:(\d+)\.(\d+)/.exec(rootGradle);
 ok(!!agp && (Number(agp[1]) > 8 || (Number(agp[1]) === 8 && Number(agp[2]) >= 9)), `Android Gradle Plugin ${agp ? `${agp[1]}.${agp[2]}` : '?'} (нужен 8.9+ для SDK 36 и 16 КБ)`);
-list(manifestProblems(read('android/app/src/main/AndroidManifest.xml')), 'манифест: «игра», портрет, predictive back, интернет, без AD_ID и BILLING');
+list(manifestProblems(read('android/app/src/main/AndroidManifest.xml')), 'манифест: «игра», портрет, predictive back, интернет, AD_ID, BILLING, ID приложения AdMob');
 
 // Версия: Gradle читает её сам (app/build.gradle → package.json, app-build.json).
 ok(appGradle.includes("'package.json'") && appGradle.includes("'app-build.json'"), `versionName ${pkg.version} из package.json, versionCode из app-build.json`);
@@ -64,6 +66,14 @@ else {
   if (existsSync(merged)) list(mergedManifestProblems(read(merged)), 'собранный манифест: minSdk, targetSdk 36, «игра», только нужные разрешения');
   else errors.push('нет собранного манифеста release — npm run android:bundle');
 }
+
+// Реклама и покупки: боевые ID и ключи — предупреждения.
+const env = { ...loadEnv('app', process.cwd(), ''), ...process.env } as Record<string, string | undefined>;
+const assets = 'android/app/src/main/assets/public/assets';
+const bundle = existsSync(assets) ? readdirSync(assets).filter((f) => f.endsWith('.js')).map((f) => read(join(assets, f))).join('\n') : undefined;
+const warns = monetizationWarnings(env, bundle);
+if (warns.length) console.warn(`\n! Реклама и покупки (не мешает закрытому тесту):\n${warns.map((w) => `  - ${w}`).join('\n')}`);
+else console.log('✓ реклама и покупки: боевые ID AdMob и ключ RevenueCat');
 
 if (errors.length) {
   console.error(`\n✗ Не готово:\n${errors.map((e) => `  - ${e}`).join('\n')}`);

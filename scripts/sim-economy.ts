@@ -5,7 +5,8 @@
 // ≥ 85% восстановленных и улучшенных построек района к концу главы, слабый — ≥ 75%; первая покупка ≤ 20 мин;
 // пауза между покупками в первый час ≤ 8 мин; «хвост» среднего с 15 мин в день — 14–45 дней.
 
-import { checkGoals, EXTRA_MINUTES, GOALS, PROFILES, priceTable, simulate, type ModelLevel, type SimResult } from '../src/core/economyModel';
+import { adSpeedup, ALL_ADS_SPEEDUP, checkGoals, EXTRA_MINUTES, GOALS, PROFILES, priceTable, progressDays, simulate, type ModelLevel, type SimResult } from '../src/core/economyModel';
+import { AD_DEFAULTS } from '../src/monetization/rules';
 import { SKIN_PRICES, UPGRADE_ORDER, UPGRADE_PRICES, REPUTATION_BOLTS, REPUTATION_STEP } from '../src/core/workshopData';
 import { CURVE } from '../src/levels/curve';
 import { isChallenge } from '../src/levels/worlds';
@@ -52,7 +53,21 @@ table(
   runs.map((r) => [NAMES[r.profile], r.extra, dd(r.milestones.tuning), dd(r.milestones.roads), dd(r.milestones.decor), dd(r.milestones.upgrades), dd(r.milestones.skins), r.extra ? dd(r.tailDays) : '—', r.coinsTotal, r.boltsTotal]),
 );
 
+// «Смотрит все ролики» (этап 11.1): удваивает монеты первых побед дня (до rewarded_double_daily) — тот же игрок без роликов.
+console.log(`\n«Смотрит все ролики»: ×2 монеты за ролик в окне победы — до ${AD_DEFAULTS.rewarded_double_daily} в день; подсказка и «+5 ходов» монет не дают. Дни до «всё куплено» (90 уровней + хвост); цель среднего с ${EXTRA_MINUTES} мин — быстрее на ${ALL_ADS_SPEEDUP.min}–${ALL_ADS_SPEEDUP.max} %:\n`);
+const adsRuns = PROFILES.map((p) => ({ p, free: runs.find((r) => r.profile === p.id && r.extra === EXTRA_MINUTES)!, ads: simulate(levels, p, EXTRA_MINUTES, undefined, { ads: true }) }));
+table(
+  ['Профиль', 'Без роликов', 'С роликами', 'Быстрее', 'Хвост с роликами', 'Монет всего'],
+  adsRuns.map((x) => {
+    const sp = adSpeedup(x.free, x.ads);
+    return [NAMES[x.p.id], dd(progressDays(x.free)), dd(progressDays(x.ads)), sp === null ? '—' : `${Math.round(sp)} %`, dd(x.ads.tailDays), x.ads.coinsTotal];
+  }),
+);
+
 const problems = checkGoals(runs);
+const avgAds = adsRuns.find((x) => x.p.id === 'average')!;
+const speed = adSpeedup(avgAds.free, avgAds.ads);
+if (speed === null || speed < ALL_ADS_SPEEDUP.min || speed > ALL_ADS_SPEEDUP.max) problems.push(`«смотрит все ролики» (средний, ${EXTRA_MINUTES} мин): быстрее на ${speed === null ? '—' : Math.round(speed)} % (нужно ${ALL_ADS_SPEEDUP.min}–${ALL_ADS_SPEEDUP.max} %)`);
 if (problems.length) {
   console.error(`\n✗ Цели экономики не выполнены:\n${problems.map((x) => `  - ${x}`).join('\n')}`);
   process.exit(1);

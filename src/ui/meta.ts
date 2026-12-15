@@ -353,3 +353,22 @@ export function addComingSoon(scene: Phaser.Scene, cy: number, tab: Tab, title: 
 }
 
 export { drawBolt, drawCoin, richText };
+
+/**
+ * Короткое сообщение внизу видимой области (этап 11.1: итог покупки, «ролик не показался»): тёмная плашка поверх
+ * окон, тает через 2 с. y — своя высота (единицы раскладки).
+ */
+export function toast(scene: Phaser.Scene, str: string, y?: number) {
+  // Нижний край видимой области — по камере (worldView считается только перед отрисовкой, в create его ещё нет).
+  const cam = scene.cameras.main;
+  const viewH = cam.height / cam.zoom;
+  const bottom = cam.scrollY + cam.height * cam.originY + viewH * (1 - cam.originY);
+  const c = scene.add.container(W / 2, y ?? bottom - 360).setDepth(300);
+  const label = uiText(scene, 0, 0, str, { w: W - 220, lines: 2, size: TYPE.body, color: C.text });
+  const g = scene.add.graphics();
+  g.fillStyle(0x120a05, 0.92);
+  g.fillRoundedRect(-label.width / 2 - 40, -label.height / 2 - 26, label.width + 80, label.height + 52, 30);
+  c.add([g, label]);
+  scene.tweens.add({ targets: c, alpha: 0, delay: 2200, duration: 300, onComplete: () => c.destroy() });
+  return c;
+}

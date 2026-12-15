@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkGoals, EXTRA_MINUTES, GOALS, levelMinutes, PROFILES, simulate, starsFor, type ModelLevel } from '../src/core/economyModel';
+import { adSpeedup, ALL_ADS_SPEEDUP, checkGoals, EXTRA_MINUTES, GOALS, levelMinutes, PROFILES, simulate, starsFor, type ModelLevel } from '../src/core/economyModel';
 import { buildingBolts, PRICES } from '../src/core/workshopData';
 import { CURVE } from '../src/levels/curve';
 import { isChallenge } from '../src/levels/worlds';
@@ -12,6 +12,14 @@ describe('модель экономики (npm run sim-economy)', () => {
     expect(checkGoals(runs)).toEqual([]);
     const avg15 = runs.find((r) => r.profile === 'average' && r.extra === EXTRA_MINUTES)!;
     expect(avg15.tailDays).toBeGreaterThanOrEqual(GOALS.tail[0]);
+  });
+
+  it('«смотрит все ролики» (×2 монеты, этап 11.1): средний с 15 мин быстрее бесплатного на 25–35 %, но не вдвое', () => {
+    const avg = PROFILES.find((p) => p.id === 'average')!;
+    const free = runs.find((r) => r.profile === 'average' && r.extra === EXTRA_MINUTES)!;
+    const sp = adSpeedup(free, simulate(levels, avg, EXTRA_MINUTES, undefined, { ads: true }))!;
+    expect(sp).toBeGreaterThanOrEqual(ALL_ADS_SPEEDUP.min);
+    expect(sp).toBeLessThanOrEqual(ALL_ADS_SPEEDUP.max);
   });
 
   it('уровни не блокируются: каждый профиль проходит все 3 главы', () => {

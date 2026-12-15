@@ -9,6 +9,25 @@ def appVersion = new JsonSlurper().parse(new File(projectRoot, 'package.json')).
 def appBuildFile = new File(projectRoot, 'app-build.json')
 def appBuild = appBuildFile.exists() ? (new JsonSlurper().parse(appBuildFile).build as int) : 1
 
+// Переменная сборки приложения — как у Vite в режиме app: окружение, затем .env.app.local, .env.app, .env.local, .env.
+def appEnv = { String key ->
+    def fromEnv = System.getenv(key)
+    if (fromEnv?.trim()) return fromEnv.trim()
+    for (name in ['.env.app.local', '.env.app', '.env.local', '.env']) {
+        def f = new File(projectRoot, name)
+        if (!f.exists()) continue
+        def line = f.readLines('UTF-8').find { it.startsWith("${key}=") }
+        def value = line?.substring(key.length() + 1)?.trim()?.replaceAll(/^["']|["']$/, '')
+        if (value) return value
+    }
+    return ''
+}
+
+// ID приложения AdMob (meta-data com.google.android.gms.ads.APPLICATION_ID, этап 11.1): боевой — ADMOB_ANDROID_APP_ID
+// в .env.app (ca-app-pub-…~…); пока его нет — официальный тестовый ID Google. Блоки — VITE_ADMOB_ANDROID_* (src/monetization/config.ts).
+def googleTestAdmobApp = 'ca-app-pub-3940256099942544~3347511713'
+def admobAppId = appEnv('ADMOB_ANDROID_APP_ID') ?: googleTestAdmobApp
+
 // Подпись для Google Play — upload key: android/keystore.properties (storeFile, storePassword, keyAlias, keyPassword)
 // и сам ключ android/keystore/tinkerstack-upload.jks — оба в .gitignore (npm run android:bundle, этап 10А.4).
 def keystorePropsFile = rootProject.file('keystore.properties')
@@ -25,6 +44,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode appBuild
         versionName appVersion
+        manifestPlaceholders = [admobAppId: admobAppId]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

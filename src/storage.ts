@@ -181,6 +181,20 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   shift_win: 'заказ дня',
   order_claim: 'заказ клиента',
   art_fallback: 'картинка не загрузилась — графика в коде',
+  ad_offer_show: 'предложен ролик',
+  ad_unavailable: 'ролика нет',
+  ad_reward: 'досмотрел ролик',
+  reward_claim: 'награда без ролика',
+  ad_interstitial: 'межуровневая реклама',
+  store_view: 'открыл покупки',
+  store_unavailable: 'товаров в сторе нет',
+  purchase_start: 'покупка начата',
+  purchase_done: 'покупка',
+  purchase_fail: 'покупка не прошла',
+  restore: 'восстановление покупок',
+  starter_offer: 'предложен стартовый набор',
+  currency_earn: 'начислено',
+  privacy_options: 'настройки рекламы',
 };
 
 export function eventLine(e: LogEvent): string {

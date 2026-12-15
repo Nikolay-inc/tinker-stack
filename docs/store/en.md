@@ -37,4 +37,4 @@ PLAY YOUR WAY
 • Cloud save: continue on another device
 • English, Russian and Ukrainian
 
-No ads and no in-app purchases.
+Free to play. Reward videos only when you choose; the shop offers coin and hint packs and No Ads.

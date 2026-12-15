@@ -35,7 +35,11 @@ import {
   topGroup,
   unstashCount,
 } from '../core/game';
-import { balance, boostersOf, FREE_HINTS_PER_DAY, HINT_PRICE } from '../core/economy';
+import { balance, boostersOf, earn, FREE_HINTS_PER_DAY, HINT_PRICE } from '../core/economy';
+import { onLevelWin, rewardedReady, starterOfferAfterAlmost, starterOfferAfterWin } from '../monetization/index';
+import { EXTRA_MOVES as AD_EXTRA_MOVES, extraMovesOffer } from '../monetization/rules';
+import { interstitialThen, rewardedButton, rewardedRichButton } from '../ui/adButton';
+import { showStarterOffer } from '../ui/storeUi';
 import { buyHintNow, hintsFree, hintsLeft, spendHint } from '../hints';
 import { showNotEnough } from '../ui/notEnough';
 import { richText } from '../ui/currency';
@@ -120,7 +124,8 @@ export class GameScene extends Phaser.Scene {
   private limit: number | null = null;
   /** Лимит для звёзд: с облегчением, но без «+5 ходов». */
   private starLimit: number | null = null;
-  private extraUsed = false;
+  /** Сколько раз за попытку взято «+5 ходов»: первый — бесплатно, второй — за ролик (этап 11.1). */
+  private extraUsed = 0;
   private ease: 'step1' | 'step2' | 'shelf' | 'moves' | null = null;
   /** Повтор уровня («Заново» или после поражения): без карточки цели — бланк коротко подсвечивается, играть сразу. */
   private retry = false;
@@ -149,6 +154,8 @@ export class GameScene extends Phaser.Scene {
   private attempt = 0;
   private startTime = 0;
   private ended = false;
+  /** Уже уходим из окна победы (межуровневая реклама или переход) — повторные нажатия не считаются. */
+  private leaving = false;
   private busy = false;
   private selected: number | null = null;
   private magnetArmed = false;
@@ -276,9 +283,10 @@ export class GameScene extends Phaser.Scene {
     if (!this.state.shelves.some(hasObstacle) && !hasLocks(this.state)) this.state = { ...this.state, keys: 0 };
     this.starLimit = this.limit;
     this.history = [];
-    this.extraUsed = false;
+    this.extraUsed = 0;
     this.undos = 0;
     this.ended = false;
+    this.leaving = false;
     this.busy = false;
     this.selected = null;
     this.magnetArmed = false;
@@ -1917,6 +1925,22 @@ export class GameScene extends Phaser.Scene {
       }),
       new Button(this, 0, 0, { w: 300, h: 120, label: t('close'), onClick: () => this.closeOverlay() }),
     ]);
+    // Подсказка за ролик (этап 11.1): одна в запас — и сразу показываем её.
+    const ad = rewardedButton(this, 0, 0, {
+      place: 'hint',
+      label: t('hint_ad'),
+      w: 640,
+      h: 110,
+      level: this.logId || undefined,
+      onReward: () => {
+        SaveService.update((d) => void (d.economy.hints.bank += 1));
+        sfx.star(1);
+        this.closeOverlay();
+        this.refreshHud();
+        this.onHint();
+      },
+    });
+    if (ad) m.buttons([ad]);
     m.open();
   }
 
@@ -2713,6 +2737,8 @@ export class GameScene extends Phaser.Scene {
     if (this.shiftReward) this.ordersDone.push(...orderEvent({ type: 'shift' }));
     // Испытание (10, 20, 30 мира) — один раз шаг дороги в мастерской и бесплатный тюнинг на выбор.
     this.challengeGift = !this.daily && isChallenge(this.level.id) ? grantChallenge(String(this.level.id)) : null;
+    // Реклама: счётчик уровней до межуровневой (заказ дня и обучение не считаются).
+    if (!this.daily) onLevelWin(this.level.id, this.level.id <= 10);
     logEvent({
       ev: 'win',
       level: this.logId,
@@ -2785,7 +2811,8 @@ export class GameScene extends Phaser.Scene {
         v: it.n,
         duration: Math.min(700, 120 + it.n * 25),
         delay: delay + i * 220,
-        onUpdate: () => it.label.setText(t('plus_n', { n: Math.round(counter.v) })),
+        // окно могли закрыть раньше (стартовый набор, реклама) — надпись уже удалена
+        onUpdate: () => it.label.active && it.label.setText(t('plus_n', { n: Math.round(counter.v) })),
       });
       this.tweens.add({ targets: it.ig, angle: { from: -25, to: 0 }, duration: 500, delay: delay + i * 220, ease: 'Back.easeOut' });
     });
@@ -2868,6 +2895,28 @@ export class GameScene extends Phaser.Scene {
     }
     m.add(row, 200, SPACE.gap * 2);
     this.addRewardRow(m, 250 + stars * 260 + 200);
+    // ×2 монеты за ролик (этап 11.1): за первое прохождение, улучшение результата и заказ дня — не за повтор
+    // (так сходится модель экономики: «смотрит все ролики» быстрее на 25–35 %, npm run sim-economy).
+    const coins = this.reward.coins;
+    if (coins > 0 && this.reward.kind !== 'replay') {
+      const ad = rewardedRichButton(this, 0, 0, {
+        place: 'double_coins',
+        rich: t('double_coins_ad', { n: coins }),
+        w: 560,
+        h: 104,
+        fontSize: 40,
+        level: this.logId || undefined,
+        onReward: () => {
+          SaveService.update((d) => {
+            d.economy = earn(d.economy, 'coins', coins);
+            d.log.push({ t: new Date().toISOString(), ev: 'currency_earn', currency: 'coins', amount: coins, source: 'double_coins', level: this.logId });
+          });
+          sfx.star(2);
+          this.showToast(t('double_coins_done', { n: coins }));
+        },
+      });
+      if (ad) m.buttons([ad], 24);
+    }
     // Заказ дня: сколько дней смены закрыто и награды порогов.
     const sr = this.shiftReward;
     if (sr) {
@@ -2921,10 +2970,28 @@ export class GameScene extends Phaser.Scene {
       showNameDialog({ withAvatars: true, secondary: 'skip', onClose: () => this.scene.isActive() && this.leaveWin(go) });
       return;
     }
-    if (!shouldAskForAccount(SaveService.load(), { signedIn: Account.user !== null, configured: Account.configured })) return go();
+    if (!shouldAskForAccount(SaveService.load(), { signedIn: Account.user !== null, configured: Account.configured })) return this.betweenLevels(go);
     markAccountAsked();
     this.closeOverlay();
     openAuthDialog('register', { intro: { title: t('prompt_title'), text: t('prompt_text') }, later: true, onClose: () => this.scene.isActive() && go() });
+  }
+
+  /**
+   * Между уровнями (этап 11.1): после уровня 20 — иногда предложение стартового набора (тогда без рекламы), иначе —
+   * межуровневая реклама по правилам (с 15-го, раз в 3 уровня, не на обучении и уровнях знакомства), затем переход.
+   */
+  private betweenLevels(go: () => void) {
+    if (this.leaving) return;
+    this.leaving = true;
+    if (this.daily) return go();
+    if (starterOfferAfterWin(this.level.id)) {
+      this.closeOverlay();
+      showStarterOffer(this, 'win', () => this.scene.isActive() && go());
+      return;
+    }
+    const next = LEVELS[this.levelIndex + 1];
+    const intro = this.level.intro.length > 0 || (!!next && next.intro.length > 0);
+    interstitialThen({ levelNum: this.level.id, tutorial: this.level.id <= 10, intro }, () => this.scene.isActive() && go());
   }
 
   /** «Почти!» — тупик или кончились ходы. Попытка ещё не проиграна: можно отменить ход или взять +5. */
@@ -2934,7 +3001,9 @@ export class GameScene extends Phaser.Scene {
     this.setMagnetArmed(false);
     sfx.lose();
     const streakIfLost = lossStreak(this.level.id) + 1;
-    const canExtra = reason === 'moves' && !this.extraUsed;
+    // «+5 ходов»: первый раз за попытку — бесплатно, второй — за ролик (если ролик есть).
+    const extraOffer = reason === 'moves' ? extraMovesOffer({ usedInAttempt: this.extraUsed, adReady: rewardedReady('extra_moves') }) : null;
+    const canExtra = extraOffer !== null;
     const canSkip = !this.daily && streakIfLost >= SKIP_AFTER && this.levelIndex < LEVELS.length - 1;
     const m = this.modal(t('almost_title'));
     m.text(reason === 'moves' ? t('almost_moves') : t('almost_stuck'), TYPE.body, C.textDim, 2);
@@ -2965,26 +3034,21 @@ export class GameScene extends Phaser.Scene {
     );
     m.text(t('almost_progress', { done: prog.done, total: prog.total }), TYPE.body, C.text, 1, true);
 
-    if (canExtra) {
-      m.buttons([
-        new Button(this, 0, 0, {
-          w: 600,
-          h: 130,
-          icon: 'plus',
-          label: t('extra_moves', { n: EXTRA_MOVES }),
-          primary: true,
-          onClick: () => {
-            this.extraUsed = true;
-            this.limit = (this.limit ?? 0) + EXTRA_MOVES;
-            logEvent({ ev: 'extra_moves', level: this.logId, attempt: this.attempt, moves: this.state.moves, added: EXTRA_MOVES });
-            sfx.merge(2);
-            this.closeOverlay();
-            this.refreshHud();
-            this.bumpMoves();
-            this.tutorialStep();
-          },
-        }),
-      ]);
+    const takeExtra = (ad: boolean) => {
+      this.extraUsed++;
+      this.limit = (this.limit ?? 0) + EXTRA_MOVES;
+      logEvent({ ev: 'extra_moves', level: this.logId, attempt: this.attempt, moves: this.state.moves, added: EXTRA_MOVES, ...(ad ? { place: 'extra_moves' } : {}) });
+      sfx.merge(2);
+      this.closeOverlay();
+      this.refreshHud();
+      this.bumpMoves();
+      this.tutorialStep();
+    };
+    if (extraOffer === 'free') {
+      m.buttons([new Button(this, 0, 0, { w: 600, h: 130, icon: 'plus', label: t('extra_moves', { n: EXTRA_MOVES }), primary: true, onClick: () => takeExtra(false) })]);
+    } else if (extraOffer === 'ad') {
+      const ad = rewardedButton(this, 0, 0, { place: 'extra_moves', label: t('extra_moves_ad', { n: AD_EXTRA_MOVES }), w: 600, h: 130, primary: true, level: this.logId || undefined, onReward: () => takeExtra(true) });
+      if (ad) m.buttons([ad]);
     }
     if (canExtra && this.level.intro.includes('limit')) m.text(t('intro_extra_moves', { n: EXTRA_MOVES }), TYPE.caption, C.textDim, 2);
     m.buttons([new Button(this, 0, 0, { w: 600, h: 120, icon: 'undo', label: t('btn_undo_move'), primary: !canExtra, onClick: () => this.undo() })]);
@@ -3010,6 +3074,12 @@ export class GameScene extends Phaser.Scene {
     }
     m.open();
     this.peekRaccoon(m, 'surprised');
+    // Второе «Почти!» за день — предложить стартовый набор (не чаще раза в 3 дня, не больше 3 раз).
+    if (starterOfferAfterAlmost(!this.daily)) {
+      this.time.delayedCall(1200, () => {
+        if (this.overlay === m && !m.isClosed) showStarterOffer(this, 'almost');
+      });
+    }
   }
 
   /** Игрок признал поражение (заново / пропустить): пишем в лог и серию. */

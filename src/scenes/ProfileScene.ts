@@ -3,6 +3,7 @@
 // «Как играть», язык, «Написать в поддержку», «Конфиденциальность», версия и ID игрока.
 
 import Phaser from 'phaser';
+import { privacyOptionsAvailable, showPrivacyOptions } from '../monetization/index';
 import { getMusicVolume, getSfxVolume, isMusicOn, isMuted, setMusicOn, setMusicVolume, setMuted, setSfxVolume, sfx } from '../audio';
 import { Account } from '../cloud/account';
 import { AVATARS, isAvatarUnlocked } from '../core/avatars';
@@ -280,6 +281,8 @@ export class ProfileScene extends Phaser.Scene {
     m.text(t('privacy_none'), TYPE.body, C.textDim, 3);
     m.text(t('privacy_delete'), TYPE.body, C.textDim, 4);
     // Полная политика (RU/EN) — страница privacy.html (этап 10А.3).
+    // Форма согласия Google (UMP) — снова по кнопке, если она доступна (ЕЭЗ, Великобритания, Швейцария; этап 11.1).
+    if (privacyOptionsAvailable()) m.buttons([new Button(this, 0, 0, { w: 520, h: 104, icon: 'shield', label: t('ads_settings'), fontSize: 32, onClick: () => (m.close(), void showPrivacyOptions()) })]);
     const full = new Button(this, 0, 0, { w: 300, h: 110, label: t('privacy_full'), onClick: () => openPrivacy() });
     m.buttons([full, new Button(this, 0, 0, { w: 300, h: 110, label: t('done'), primary: true, onClick: () => m.close() })]);
     m.open();
