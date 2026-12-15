@@ -7,7 +7,7 @@
 
 import { adSpeedup, ALL_ADS_SPEEDUP, checkGoals, EXTRA_MINUTES, GOALS, PROFILES, priceTable, progressDays, simulate, type ModelLevel, type SimResult } from '../src/core/economyModel';
 import { AD_DEFAULTS } from '../src/monetization/rules';
-import { SKIN_PRICES, UPGRADE_ORDER, UPGRADE_PRICES, REPUTATION_BOLTS, REPUTATION_STEP } from '../src/core/workshopData';
+import { PRICES, UPGRADE_ORDER, UPGRADE_PRICES, REPUTATION_BOLTS, REPUTATION_STEP } from '../src/core/workshopData';
 import { CURVE } from '../src/levels/curve';
 import { isChallenge } from '../src/levels/worlds';
 
@@ -29,7 +29,7 @@ table(
   priceTable().map((r) => [r.district, `${r.restore} болт.`, `${r.upgrade} болт.`, `${r.tuning} болт.`, `${r.roads} мон.`, `${r.decor} мон.`]),
 );
 console.log(`\nРепутация: каждые ${REPUTATION_STEP} ступеней построек и украшений — +${REPUTATION_BOLTS} болтов.`);
-console.log(`Прокачка: ${UPGRADE_ORDER.map((u) => `${u.id} ${u.level} — ${UPGRADE_PRICES[u.id][u.level - 1]}`).join(', ')} мон.; скины: ${SKIN_PRICES.join(', ')} мон.`);
+console.log(`Прокачка: ${UPGRADE_ORDER.map((u) => `${u.id} ${u.level} — ${UPGRADE_PRICES[u.id][u.level - 1]}`).join(', ')} мон.; скины: ${PRICES.skins.join(', ')} мон., ${PRICES.skinBolts.join(', ')} болтов`);
 
 const runs: SimResult[] = [];
 for (const extra of [0, EXTRA_MINUTES]) for (const p of PROFILES) runs.push(simulate(levels, p, extra));

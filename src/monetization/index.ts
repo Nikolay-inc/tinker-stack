@@ -6,6 +6,7 @@
 // purchase_*, restore) — имена событий те же, что в Glowtrail (аналитика — этап 12.2).
 
 import { earn, localDay, type Economy } from '../core/economy';
+import { grantSkin } from '../core/skins';
 import { applyEntitlements, applyTransaction, PRODUCT_GRANTS, type ProductKey, type ShopState, type ProductGrant } from '../core/shop';
 import { SaveService, type LogEvent, type SaveData } from '../save/SaveService';
 import { AD_RETRY_MS } from './config';
@@ -236,6 +237,7 @@ export function grantProduct(e: Economy, g: ProductGrant): Economy {
   let out = e;
   if (g.coins) out = earn(out, 'coins', g.coins);
   if (g.hints) out = { ...out, hints: { ...out.hints, bank: out.hints.bank + g.hints } };
+  if (g.item) out = grantSkin(out, g.item);
   return out;
 }
 

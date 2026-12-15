@@ -9,6 +9,8 @@ import { ART, artKey, GARAGE_BUILDINGS, hasArt, onArtFallback } from './art';
 import { ART_RES, buildingKey, drawBuildingCode, drawCarCode, dreamCarKey, DREAM_H, DREAM_W, roadKey, ruin } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
 import { glow, hazard, type Ctx } from './paint';
+import { paintCar } from './skinArt';
+import { equipped } from '../skinStore';
 
 const DISTRICTS: readonly DistrictId[] = ['garage', 'scrapyard', 'factory'];
 /** Код постройки «Гаража» → имя картинки (по порядку восстановления). */
@@ -145,6 +147,7 @@ export function applyWorkshopArt(scene: Phaser.Scene) {
     for (let s = 0; s <= 8; s++) {
       const t = canvasTex(scene, dreamCarKey(d, s), w, h);
       drawCarArt(t.getContext(), w, h, img(scene, ART.car(kind, false)), img(scene, ART.car(kind, true)), s);
+      if (d === 'garage') paintCar(t.getContext(), w, h, equipped('car'));
       t.refresh();
     }
   }
@@ -169,9 +172,30 @@ export function applyWorkshopArt(scene: Phaser.Scene) {
         if (!(t instanceof Phaser.Textures.CanvasTexture)) continue;
         t.getContext().clearRect(0, 0, t.width, t.height);
         drawCarCode(t.getContext(), d, s, t.width / DREAM_W);
+        if (d === 'garage') paintCar(t.getContext(), t.width, t.height, equipped('car'));
         t.refresh();
       }
   });
+}
+
+/**
+ * Скин машины (этап 11.2): седан «Гаража» перерисовывается заново (картинкой, если она загружена, иначе кодом) в
+ * покраске надетого скина. Текстур ещё нет (мастерскую не открывали) — ничего: их покрасят при создании.
+ */
+export function repaintGarageCar(scene: Phaser.Scene) {
+  const kind = carKind('garage');
+  const art = hasArt(scene, ART.car(kind, false)) && hasArt(scene, ART.car(kind, true));
+  const tex = scene.game.textures;
+  for (let s = 0; s <= 8; s++) {
+    const t = tex.get(dreamCarKey('garage', s));
+    if (!(t instanceof Phaser.Textures.CanvasTexture)) continue;
+    const ctx = t.getContext();
+    ctx.clearRect(0, 0, t.width, t.height);
+    if (art) drawCarArt(ctx, t.width, t.height, img(scene, ART.car(kind, false)), img(scene, ART.car(kind, true)), s);
+    else drawCarCode(ctx, 'garage', s, t.width / DREAM_W);
+    paintCar(ctx, t.width, t.height, equipped('car'));
+    t.refresh();
+  }
 }
 
 /**

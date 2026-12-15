@@ -10,6 +10,8 @@ import { CAR_OF, type DistrictId } from '../core/workshopData';
 import { drawDirtTile, drawFenceTile, drawPickup, SCRAPYARD_ART } from './scrapyardArt';
 import { drawFactoryFloorTile, drawFactoryWallTile, drawRacer, FACTORY_ART } from './factoryArt';
 import { bricks, carWheel, cinderBlock, glow, groundShadow, hazard, metalPanel, neon, rng, roundRect, shade, steel, tyre, tyreFlat, type Ctx } from './paint';
+import { paintCar } from './skinArt';
+import { equipped } from '../skinStore';
 
 /** Текстуры рисуются вдвое крупнее (окно постройки показывает их крупно). */
 export const ART_RES = 2;
@@ -1198,6 +1200,8 @@ export function createCarTextures(scene: Phaser.Scene, d: string, width = 300) {
     if (scene.textures.exists(key)) continue;
     const t = scene.textures.createCanvas(key, Math.ceil(DREAM_W * k), Math.ceil(DREAM_H * k))!;
     drawCarCode(t.getContext(), d, s, k);
+    // Скин машины в гараже (этап 11.2) — покраска седана «Гаража».
+    if (d === 'garage') paintCar(t.getContext(), t.width, t.height, equipped('car'));
     t.refresh();
   }
 }

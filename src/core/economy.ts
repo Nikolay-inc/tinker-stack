@@ -22,6 +22,7 @@ import { defaultDaily, type DailyState } from './calendar';
 import { defaultOrders, mergeOrders, normalizeOrders, type OrdersState } from './orders';
 import { defaultShift, mergeShift, normalizeShift, type ShiftState } from './shift';
 import { defaultShop, mergeShop, normalizeShop, type ShopState } from './shop';
+import { defaultStyle, mergeStyle, normalizeStyle, type StyleState } from './skins';
 import { defaultWorkshop, mergeWorkshop, normalizeWorkshop, reputationBolts, workshopBolts, workshopCoins, type Workshop } from './workshop';
 import { UPGRADE_PRICES, UPGRADE_VALUES, UPGRADES, type UpgradeId } from './workshopData';
 
@@ -45,7 +46,7 @@ export interface Economy {
   hints: { bank: number; freeDay: string; freeUsed: number };
   /** Календарь на 7 дней (v8, src/core/calendar.ts): последний день награды и её номер. */
   daily: DailyState;
-  /** Редкие еноты, полученные не за звёзды (календарь; v8). */
+  /** Еноты, полученные не за звёзды (календарь — v8, одежда енота из магазина — этап 11.2). */
   skins: number[];
   /** «Смена из 14 заказов» (v9, src/core/shift.ts): закрытые дни, награды смен, заказ дня. */
   shift: ShiftState;
@@ -53,6 +54,8 @@ export interface Economy {
   orders: OrdersState;
   /** Покупки и реклама (v12, src/core/shop.ts): «Без рекламы», стартовый набор, транзакции, счётчики роликов. */
   shop: ShopState;
+  /** Скины (v13, src/core/skins.ts): купленные и надетые детали, стеллаж, лампа, машина (одежда енота — skins). */
+  style: StyleState;
 }
 
 /** Подсказки: запас у нового игрока, бесплатных в день, цена одной в монетах. */
@@ -72,7 +75,7 @@ export const REPLAY_COINS: readonly number[] = [6, 3, 1, 0];
 export const BOLTS_PER_STAR = 2;
 
 export function defaultEconomy(): Economy {
-  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades(), hints: { bank: START_HINTS, freeDay: '', freeUsed: 0 }, daily: defaultDaily(), skins: [], shift: defaultShift(), orders: defaultOrders(), shop: defaultShop() };
+  return { coinsEarned: 0, coinsSpent: 0, boltsBonus: 0, boltsSpent: 0, paidStars: {}, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: noUpgrades(), hints: { bank: START_HINTS, freeDay: '', freeUsed: 0 }, daily: defaultDaily(), skins: [], shift: defaultShift(), orders: defaultOrders(), shop: defaultShop(), style: defaultStyle() };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -118,6 +121,7 @@ export function normalizeEconomy(raw: unknown): Economy {
   e.shift = normalizeShift(raw.shift);
   e.orders = normalizeOrders(raw.orders);
   e.shop = normalizeShop(raw.shop);
+  e.style = normalizeStyle(raw.style);
   if (Array.isArray(raw.skins)) e.skins = [...new Set(raw.skins.filter((x): x is number => Number.isInteger(x) && x >= 0))];
   return e;
 }
@@ -150,6 +154,7 @@ export function mergeEconomy(local: Economy, cloud: Economy | null): Economy {
     shift: mergeShift(local.shift, cloud.shift),
     orders: mergeOrders(local.orders, cloud.orders),
     shop: mergeShop(local.shop, cloud.shop),
+    style: mergeStyle(local.style, cloud.style),
   };
 }
 

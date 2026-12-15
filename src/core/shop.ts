@@ -2,6 +2,8 @@
 // счётчики роликов и межуровневой рекламы, показы стартового набора. Чистые функции без Phaser и без SDK — покрыты тестами.
 // Правила частоты (когда можно показать ролик, межуровневую рекламу, стартовый набор) — src/monetization/rules.ts.
 
+import { STARTER_SKIN } from './skins';
+
 /** Счётчики рекламы — по дню (местное время YYYY-MM-DD) и время последних показов (мс с 1970). */
 export interface AdCounters {
   /** День, к которому относятся счётчики rewarded. */
@@ -106,7 +108,7 @@ export function mergeShop(a: ShopState, b: ShopState): ShopState {
 }
 
 // ---------------------------------------------------------------------------
-// Товары: что даёт каждая покупка
+// Товары: что даёт каждая покупка (вещь набора — скин неоновой лампы, этап 11.2)
 
 export type ProductKey = 'noads' | 'starter' | 'hints_10' | 'hints_30' | 'coins_s' | 'coins_l';
 
@@ -120,7 +122,7 @@ export interface ProductGrant {
 
 export const PRODUCT_GRANTS: Record<ProductKey, ProductGrant> = {
   noads: { noAds: true },
-  starter: { starter: true, noAds: true, hints: 20, coins: 500 },
+  starter: { starter: true, noAds: true, hints: 20, coins: 500, item: STARTER_SKIN },
   hints_10: { hints: 10 },
   hints_30: { hints: 30 },
   coins_s: { coins: 800 },

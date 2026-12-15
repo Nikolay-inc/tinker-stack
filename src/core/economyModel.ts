@@ -72,7 +72,7 @@ type Goal =
   | { kind: 'road'; district: DistrictId; road: number; step: number; coins: number }
   | { kind: 'decor'; district: DistrictId; slot: number; coins: number }
   | { kind: 'upgrade'; id: string; level: number; coins: number }
-  | { kind: 'skin'; index: number; coins: number };
+  | { kind: 'skin'; index: number; coins: number; bolts: number };
 
 /** Все цели района (постройки — по ступеням, дороги, украшения по одному в слоте). */
 function districtGoals(d: DistrictId, pr: Prices): Goal[] {
@@ -87,7 +87,8 @@ export function allGoals(pr: Prices = PRICES): Goal[] {
   return [
     ...DISTRICTS.flatMap((d) => districtGoals(d, pr)),
     ...UPGRADE_ORDER.map((u) => ({ kind: 'upgrade' as const, id: u.id, level: u.level, coins: pr.upgrades[u.id][u.level - 1] })),
-    ...pr.skins.map((coins, index) => ({ kind: 'skin' as const, index, coins })),
+    ...pr.skins.map((coins, index) => ({ kind: 'skin' as const, index, coins, bolts: 0 })),
+    ...pr.skinBolts.map((bolts, index) => ({ kind: 'skin' as const, index: pr.skins.length + index, coins: 0, bolts })),
   ];
 }
 
@@ -179,7 +180,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
     return true;
   };
 
-  /** Покупки «пока хватает»: болты — сначала восстановление, потом улучшение, тюнинг (дешёвое первым); монеты — дешёвое первым, скины — в последнюю очередь. */
+  /** Покупки «пока хватает»: болты — сначала восстановление, потом улучшение, тюнинг (дешёвое первым), потом скины за болты; монеты — дешёвое первым, скины — в последнюю очередь. */
   const shop = () => {
     for (let changed = true; changed; ) {
       changed = false;
@@ -199,8 +200,15 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
         boltsSpent += b.bolts;
         changed = true;
       }
+      // Скины за болты (этап 11.2) — только когда все постройки куплены: болты конечны, сначала мастерская.
+      const sb = b ? undefined : goals.filter((g): g is Extract<Goal, { kind: 'skin' }> => g.kind === 'skin' && g.bolts > 0 && ready(g)).sort((x, y) => x.bolts - y.bolts)[0];
+      if (sb && sb.bolts <= boltsEarned() - boltsSpent) {
+        bought.add(sb);
+        boltsSpent += sb.bolts;
+        changed = true;
+      }
       const c = goals
-        .filter((g) => g.kind !== 'building' && ready(g))
+        .filter((g) => g.kind !== 'building' && !(g.kind === 'skin' && g.bolts > 0) && ready(g))
         .sort((x, y) => Number(x.kind === 'skin') - Number(y.kind === 'skin') || (x as { coins: number }).coins - (y as { coins: number }).coins)[0] as { coins: number; kind: string } | undefined;
       if (c && c.coins <= coins) {
         bought.add(c as Goal);
@@ -257,13 +265,13 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   };
   const replays: Record<number, number> = {};
   const chapters: ChapterSummary[] = [];
-  // Награда дня (этап 9.2): игрок заходит каждый день — календарь идёт по кругу; редкий енот 7-го дня
-  // в первую неделю, дальше вместо него монеты. Подсказки календаря в модели не считаем (не валюта).
+  // Награда дня (этап 9.2): игрок заходит каждый день — календарь идёт по кругу; скины 7-го дня (енот «Хром»,
+  // золотая покраска — этап 11.2) — в первые недели по одному, дальше вместо них монеты. Подсказки не считаем.
   let calendarDay = 0;
   const claimCalendar = () => {
     const r = DAILY[calendarDay % 7];
     if ('coins' in r) earnCoins(r.coins);
-    else if ('skin' in r && calendarDay >= 7) earnCoins(r.orCoins);
+    else if ('skins' in r && Math.floor(calendarDay / 7) >= r.skins.length) earnCoins(r.orCoins);
     calendarDay++;
   };
   // «Смена из 14 заказов» (этап 9.3): после обучения игрок закрывает заказ дня каждый день — монеты мира

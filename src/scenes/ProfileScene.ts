@@ -7,6 +7,7 @@ import { privacyOptionsAvailable, showPrivacyOptions } from '../monetization/ind
 import { getMusicVolume, getSfxVolume, isMusicOn, isMuted, setMusicOn, setMusicVolume, setMuted, setSfxVolume, sfx } from '../audio';
 import { Account } from '../cloud/account';
 import { AVATARS, isAvatarUnlocked } from '../core/avatars';
+import { skinOfAvatar } from '../core/skins';
 import { openPrivacy, sendFeedback } from '../feedback';
 import { LANGS, setLocale, systemLang, t, type Lang } from '../i18n';
 import { displayName, getProfile, levelsPassed, ownedSkins, setAvatar, totalStars } from '../profile';
@@ -165,7 +166,7 @@ export class ProfileScene extends Phaser.Scene {
     showNameDialog({ withAvatars: false, secondary: 'cancel', onClose: () => this.scene.isActive() && this.scene.restart() });
   }
 
-  /** Выбор енота: цвет комбинезона; закрытые — за звёзды. */
+  /** Выбор енота: цвет комбинезона; закрытые — за звёзды, из календаря или из магазина (одежда, этап 11.2). */
   private showAvatars() {
     sfx.tap();
     const m = new Modal(this, { w: 900 });
@@ -180,11 +181,20 @@ export class ProfileScene extends Phaser.Scene {
         const g = this.add.graphics();
         drawIcon(g, 'lock', 44, 0xfff4dc);
         g.setPosition(0, -6);
-        c.add([g, text(this, 0, 86, a.stars < 0 ? t('avatar_calendar') : t('avatar_need', { n: a.stars }), 26, C.textDim, true, { w: 150 })]);
+        const sold = a.stars < 0 && skinOfAvatar(a.id)?.source !== 'daily';
+        c.add([g, text(this, 0, 86, sold ? t('avatar_shop') : a.stars < 0 ? t('avatar_calendar') : t('avatar_need', { n: a.stars }), 26, C.textDim, true, { w: 150 })]);
       }
       c.setSize(130, 130).setInteractive({ useHandCursor: true });
       c.on('pointerup', () => {
-        if (!open) return sfx.tap();
+        if (!open) {
+          sfx.tap();
+          // Одежда из магазина — сразу к витрине скинов.
+          if (a.stars < 0 && skinOfAvatar(a.id)?.source !== 'daily') {
+            m.close();
+            this.scene.start('Shop', { tab: 'skins', slot: 'outfit' });
+          }
+          return;
+        }
         setAvatar(a.id);
         sfx.tap();
         m.close();
@@ -192,8 +202,7 @@ export class ProfileScene extends Phaser.Scene {
       });
       return { obj: c, w: 136 };
     });
-    m.row(parts.slice(0, 4), 170, 24);
-    m.row(parts.slice(4), 170, 24);
+    for (let i = 0; i < parts.length; i += 4) m.row(parts.slice(i, i + 4), 170, 24);
     m.open();
   }
 

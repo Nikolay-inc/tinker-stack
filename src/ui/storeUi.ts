@@ -8,7 +8,8 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { PRODUCT_GRANTS, type ProductKey } from '../core/shop';
-import { fmt, t } from '../i18n';
+import { fmt, t, tk } from '../i18n';
+import { skinIcon } from './skinPreview';
 import { buy, cachedProducts, loadProducts, logStoreView, noAdsOwned, productForSale, purchasesShown, restorePurchases, restoreShown, starterAvailable, storeSupported, type BuyResult } from '../monetization/index';
 import { drawCoin, richText } from './currency';
 import { Button, drawIcon, type IconName } from './draw';
@@ -105,10 +106,11 @@ export function showStarterOffer(scene: Phaser.Scene, source: 'win' | 'almost' |
   m.title(t('starter_title'), TYPE.title * 1.25, '#ffd36b');
   m.text(t('starter_sub'), TYPE.body, C.textDim, 2);
   const g = PRODUCT_GRANTS.starter;
-  const rows: { icon: IconName | 'coin'; text: string }[] = [
+  const rows: { icon: IconName | 'coin' | 'skin'; text: string }[] = [
     { icon: 'shield', text: t('starter_noads') },
     { icon: 'bulb', text: t('starter_hints', { n: g.hints ?? 0 }) },
     { icon: 'coin', text: t('starter_coins', { n: fmt(g.coins ?? 0) }) },
+    ...(g.item ? [{ icon: 'skin' as const, text: t('starter_skin', { name: tk(`skin.${g.item}`) }) }] : []),
   ];
   for (const r of rows) {
     const c = scene.add.container(0, 0);
@@ -119,6 +121,7 @@ export function showStarterOffer(scene: Phaser.Scene, source: 'win' | 'almost' |
     const ix = -m.inner / 2 + 64;
     const ig = scene.add.graphics();
     if (r.icon === 'coin') drawCoin(ig, ix, 0, 28);
+    else if (r.icon === 'skin') c.add(skinIcon(scene, g.item!, 110).setPosition(ix, 0));
     else {
       ig.setPosition(ix, 0);
       drawIcon(ig, r.icon, 70, 0xffd36b);
@@ -179,7 +182,7 @@ export function showBuyCoins(scene: Phaser.Scene, onClose?: () => void) {
 // Витрина «Покупки» в магазине
 
 /** Карточка витрины: стальная плашка в рисованной графике, иначе — тёмная доска. */
-function card(scene: Phaser.Scene, x: number, y: number, w: number, h: number, accent?: number) {
+export function card(scene: Phaser.Scene, x: number, y: number, w: number, h: number, accent?: number) {
   const g = scene.add.graphics();
   if (steelWindows()) drawSteelPlate(g, x - w / 2, y - h / 2, w, h, 30);
   else {

@@ -15,6 +15,7 @@ import { Account } from './cloud/account';
 import { openAuthDialog, setGameInputHooks } from './ui/AuthDialog';
 import { loadProgress, logEvent } from './storage';
 import { createTextures } from './ui/draw';
+import { repaintPieces } from './ui/artLevel';
 import { C, H, W } from './ui/theme';
 import { refreshScaleOnRotate } from './ui/viewport';
 import { recordPlayDay } from './profile';
@@ -36,6 +37,8 @@ class BootScene extends Phaser.Scene {
 
   create() {
     createTextures(this);
+    // Скин деталей (этап 11.2) — на графику в коде; картинки PreloadScene перекрасит ещё раз.
+    repaintPieces(this);
     logEvent({ ev: 'session' });
     recordPlayDay();
     const p = loadProgress();

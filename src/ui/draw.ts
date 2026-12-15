@@ -14,6 +14,8 @@ import { drawPadlock, LOCK_TEX } from './lockView';
 import { drawSprayGun, GUN_TEX, gunKey } from './paintView';
 import { CHEST_TEX, drawToolChest } from './narrowView';
 import { artKey, artOn, hasArt } from './art';
+import { LAMP_LOOK, paintLampShade } from './skinArt';
+import { equipped } from '../skinStore';
 
 export { PIECE_TEX };
 
@@ -78,6 +80,17 @@ export function createTextures(scene: Phaser.Scene) {
       drawRust(ctx, COLORS.indexOf(c) * 3 + r);
     });
   }
+}
+
+/** Лампа в коде со скином: копия текстуры 'lamp' с перекрашенным абажуром. */
+function codeLampKey(scene: Phaser.Scene, skin: string): string {
+  if (!LAMP_LOOK[skin]?.shade) return 'lamp';
+  const key = `lamp#${skin}`;
+  canvasTex(scene, key, LAMP_TEX.w, LAMP_TEX.h, (ctx) => {
+    drawLamp(ctx);
+    paintLampShade(ctx, 0, 0, LAMP_TEX.w, LAMP_TEX.h, skin);
+  });
+  return key;
 }
 
 function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (ctx: Ctx) => void) {
@@ -553,10 +566,14 @@ export function addBackground(scene: Phaser.Scene, opts: BackgroundOpts = {}) {
   cover(keepFitted(scene, cover));
 
   // Лампа на шнуре чуть покачивается, конус света качается вместе с ней.
+  // Скин лампы (этап 11.2): абажур своего цвета, свет — своего (src/ui/skinArt.ts).
+  const skin = equipped('lamp');
+  const light = LAMP_LOOK[skin]?.light ?? null;
   const lamp = scene.add.container(opts.lamp?.x ?? LAMP.x, opts.lamp?.y ?? LAMP.y).setDepth(-70);
   const cone = scene.add.image(0, LAMP_TEX.bulbY - 10, 'cone').setOrigin(0.5, 0).setBlendMode(Phaser.BlendModes.ADD);
-  const glow = scene.add.image(0, LAMP_TEX.bulbY, 'glow').setTint(0xffc46b).setScale(2.4).setAlpha(0.55).setBlendMode(Phaser.BlendModes.ADD);
-  lamp.add([cone, scene.add.image(0, 0, 'lamp').setOrigin(0.5, 0), glow]);
+  if (light !== null) cone.setTint(light);
+  const glow = scene.add.image(0, LAMP_TEX.bulbY, 'glow').setTint(light ?? 0xffc46b).setScale(2.4).setAlpha(0.55).setBlendMode(Phaser.BlendModes.ADD);
+  lamp.add([cone, scene.add.image(0, 0, codeLampKey(scene, skin)).setOrigin(0.5, 0), glow]);
   lamp.setAngle(-1.6);
   scene.tweens.add({ targets: lamp, angle: 1.6, duration: 3200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   // Лёгкое мерцание лампы накаливания.

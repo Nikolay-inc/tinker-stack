@@ -9,7 +9,7 @@ export interface Avatar {
   cap: string;
   /** Комбинезон хромированный: блики поверх цвета (редкий енот). */
   chrome?: boolean;
-  /** Сколько звёзд нужно, чтобы открыть (0 — сразу; -1 — не за звёзды, только из календаря). */
+  /** Сколько звёзд нужно, чтобы открыть (0 — сразу; -1 — не за звёзды: календарь или магазин). */
   stars: number;
 }
 
@@ -22,6 +22,11 @@ export const AVATARS: readonly Avatar[] = [
   { id: 5, suit: '#d9a826', cap: '#2b2340', stars: 120 },
   // «Хром» — редкий енот 7-го дня календаря (этап 9.2).
   { id: 6, suit: '#b8c4cf', cap: '#e8513c', stars: -1, chrome: true },
+  // Одежда енота из магазина (этап 11.2, src/core/skins.ts): сварщик, гонщик, ночная смена, золотой.
+  { id: 7, suit: '#6b7a3c', cap: '#ff8a3d', stars: -1 },
+  { id: 8, suit: '#23272e', cap: '#e8513c', stars: -1 },
+  { id: 9, suit: '#1d2a5a', cap: '#5affc8', stars: -1 },
+  { id: 10, suit: '#d8a93a', cap: '#2b2340', stars: -1, chrome: true },
 ];
 
 export function avatarById(id: number): Avatar {

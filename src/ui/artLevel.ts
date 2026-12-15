@@ -14,6 +14,8 @@ import { drawPlank, drawRack } from './garage';
 import { type BoardLayout, POST, SHELF_TILT } from './layout';
 import { FONT, PIECE_COLORS } from './theme';
 import { keepFitted } from './viewport';
+import { paintLampShade, paintRack, pieceSkin, LAMP_LOOK, LAMP_ON_BG } from './skinArt';
+import { equipped } from '../skinStore';
 
 type Ctx = CanvasRenderingContext2D;
 type Img = CanvasImageSource & { width: number; height: number };
@@ -60,6 +62,8 @@ interface ArtTex {
   art: (ctx: Ctx, img: (name: string) => Img) => void;
   code: (ctx: Ctx) => void;
   size: { w: number; h: number };
+  /** Цветная деталь (обычная или ржавая) — на неё ложится отделка скина деталей (этап 11.2). */
+  color?: string;
 }
 
 const SQ = { w: PIECE_TEX, h: PIECE_TEX };
@@ -103,11 +107,12 @@ function artTextures(): ArtTex[] {
   for (const c of COLORS) {
     for (let r = 1; r <= MAX_RANK; r++) {
       const rank = r as 1 | 2 | 3;
-      out.push({ key: pieceKey(code(c, rank)), needs: [ART.piece(c, r)], size: SQ, art: (ctx, img) => drawArtPiece(ctx, img(ART.piece(c, r))), code: (ctx) => drawPiece(ctx, c, r) });
+      out.push({ key: pieceKey(code(c, rank)), color: c, needs: [ART.piece(c, r)], size: SQ, art: (ctx, img) => drawArtPiece(ctx, img(ART.piece(c, r))), code: (ctx) => drawPiece(ctx, c, r) });
       // Ржавые — только гайки и шестерёнки (ржавое колесо — кодом).
       if (r < 3)
         out.push({
           key: pieceKey(code(c, rank, true)),
+          color: c,
           needs: [ART.piece(c, r, true)],
           size: SQ,
           art: (ctx, img) => drawArtPiece(ctx, img(ART.piece(c, r, true))),
@@ -173,6 +178,7 @@ export function applyPieceArt(scene: Phaser.Scene) {
     });
     drawnFromArt.push(t);
   }
+  repaintPieces(scene);
   if (hooked) return;
   hooked = true;
   onArtFallback(() => {
@@ -182,7 +188,34 @@ export function applyPieceArt(scene: Phaser.Scene) {
         t.code(ctx);
       });
     drawnFromArt = [];
+    repaintPieces(scene);
   });
+}
+
+/**
+ * Скин деталей (этап 11.2): цветные детали перерисовываются с нуля (картинкой, если она есть, иначе кодом) и
+ * получают отделку надетого скина. Звать после создания текстур, после картинок и после смены скина.
+ */
+export function repaintPieces(scene: Phaser.Scene, skin = equipped('pieces')) {
+  const img = (name: string) => source(scene, name);
+  for (const t of artTextures()) {
+    if (!t.color) continue;
+    redraw(scene, t.key, (ctx) => {
+      ctx.clearRect(0, 0, t.size.w, t.size.h);
+      if (t.needs.every((n) => hasArt(scene, n))) t.art(ctx, img);
+      else t.code(ctx);
+      pieceSkin(ctx, t.size.w, skin, PIECE_COLORS[t.color!].base);
+    });
+  }
+}
+
+/** Деталь со скином на холсте (образец в магазине): картинка или код, затем отделка. */
+export function drawSkinnedPiece(scene: Phaser.Scene, ctx: Ctx, c: (typeof COLORS)[number], r: 1 | 2 | 3, skin: string) {
+  const t = artTextures().find((x) => x.key === pieceKey(code(c, r)))!;
+  ctx.clearRect(0, 0, PIECE_TEX, PIECE_TEX);
+  if (t.needs.every((n) => hasArt(scene, n))) t.art(ctx, (name) => source(scene, name));
+  else t.code(ctx);
+  pieceSkin(ctx, PIECE_TEX, skin, PIECE_COLORS[c].base);
 }
 
 // ── Фон уровня ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -195,15 +228,99 @@ export const BG_DIM = 0.25;
 export function addLevelBackground(scene: Phaser.Scene, world: WorldId, dimAlpha = BG_DIM, lift = 0): boolean {
   const name = ART.levelBg(world);
   if (!hasArt(scene, name)) return false;
-  const bg = scene.add.image(0, 0, artKey(name)).setDepth(-100);
+  // Скин лампы (этап 11.2): абажур перекрашен на копии фона, свет — цветное свечение у лампочки.
+  const lamp = equipped('lamp');
+  const look = LAMP_LOOK[lamp];
+  const bg = scene.add.image(0, 0, lampBgKey(scene, world, lamp)).setDepth(-100);
   const dim = scene.add.rectangle(0, 0, 10, 10, 0x000000, dimAlpha).setDepth(-99);
+  const spot = LAMP_ON_BG[world];
+  const lights = look?.light
+    ? [
+        scene.add.image(0, 0, 'glow').setTint(look.light).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.42).setDepth(-98),
+        scene.add.image(0, 0, 'glow').setTint(look.light).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.8).setDepth(-98),
+      ]
+    : [];
+  if (lights.length) scene.tweens.add({ targets: lights, alpha: '*=0.85', duration: 1700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   const cover = (v: { cx: number; cy: number; w: number; h: number }) => {
     const k = Math.max(v.w / bg.width, (v.h * (1 + lift)) / bg.height);
     bg.setPosition(v.cx, v.cy - (v.h * lift) / 2).setScale(k);
     dim.setPosition(v.cx, v.cy).setSize(v.w + 8, v.h + 8);
+    const lx = bg.x + (spot.bulbX - bg.width / 2) * k;
+    const ly = bg.y + (spot.bulbY - bg.height / 2) * k;
+    lights.forEach((l, i) => l.setPosition(lx, ly + (i ? 0 : spot.h * k * 1.2)).setScale(k * (i ? 1.4 : 7)));
   };
   cover(keepFitted(scene, cover));
   return true;
+}
+
+/** Фон мира со скином лампы: копия картинки с перекрашенным абажуром (одна на мир и скин). */
+function lampBgKey(scene: Phaser.Scene, world: WorldId, lamp: string): string {
+  const base = artKey(ART.levelBg(world));
+  if (!LAMP_LOOK[lamp]?.shade) return base;
+  const key = `${base}#${lamp}`;
+  if (scene.textures.exists(key)) return key;
+  const img = source(scene, ART.levelBg(world));
+  const t = scene.textures.createCanvas(key, img.width, img.height)!;
+  const ctx = t.getContext();
+  ctx.drawImage(img, 0, 0);
+  // Координаты лампы сняты с картинки 864 × 1536 — на другом размере пересчитываются.
+  const k = img.width / 864;
+  const r = LAMP_ON_BG[world];
+  paintLampShade(ctx, Math.round(r.x * k), Math.round(r.y * k), Math.round(r.w * k), Math.round(r.h * k), lamp);
+  t.refresh();
+  return key;
+}
+
+/** Часть стеллажа (картинка) со скином стеллажа: перекрашенная копия (одна на картинку и скин). */
+function rackKey(scene: Phaser.Scene, name: string, skin = equipped('rack')): string {
+  const base = artKey(name);
+  if (skin === 'rack-steel') return base;
+  const key = `${base}#${skin}`;
+  if (scene.textures.exists(key)) return key;
+  const img = source(scene, name);
+  const t = scene.textures.createCanvas(key, img.width, img.height)!;
+  t.getContext().drawImage(img, 0, 0);
+  paintRack(t.getContext(), img.width, img.height, skin);
+  t.refresh();
+  return key;
+}
+
+/** Образец стеллажа для магазина: кусок полки между двумя стойками (только картинками; нет — null). */
+export function rackSample(scene: Phaser.Scene, skin: string, w: number, h: number): Phaser.GameObjects.Container | null {
+  const parts = [ART.rack.postL, ART.rack.postR, ART.rack.shelf];
+  if (!parts.every((n) => hasArt(scene, n))) return null;
+  const c = scene.add.container(0, 0);
+  const pw = Math.round(w * 0.11);
+  c.add(scene.add.image(-w / 2 + pw / 2, 0, rackKey(scene, ART.rack.postL, skin)).setDisplaySize(pw, h));
+  c.add(scene.add.image(w / 2 - pw / 2, 0, rackKey(scene, ART.rack.postR, skin)).setDisplaySize(pw, h));
+  for (const y of [-h * 0.18, h * 0.3]) c.add(scene.add.image(0, y, rackKey(scene, ART.rack.shelf, skin)).setDisplaySize(w, h * 0.16));
+  return c;
+}
+
+/** Образец лампы для магазина: абажур с фона «Гаража» со скином и свет. Нет картинки — null. */
+export function lampSample(scene: Phaser.Scene, skin: string, size: number): Phaser.GameObjects.Container | null {
+  if (!hasArt(scene, ART.levelBg('garage'))) return null;
+  // Вырезка — на своём холсте: кадр, добавленный к общей текстуре фона, Phaser сделал бы её кадром по умолчанию.
+  const sample = `lamp-sample-${skin}`;
+  if (!scene.textures.exists(sample)) {
+    const src = scene.textures.get(lampBgKey(scene, 'garage', skin)).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+    const r = LAMP_ON_BG.garage;
+    const k = src.width / 864;
+    const [x, y, w, h] = [r.x, r.y, r.w, r.h].map((v) => Math.round(v * k));
+    const t = scene.textures.createCanvas(sample, w, h)!;
+    t.getContext().drawImage(src, x, y, w, h, 0, 0, w, h);
+    t.refresh();
+  }
+  const c = scene.add.container(0, 0);
+  const img = scene.add.image(0, 0, sample);
+  img.setScale(size / Math.max(img.width, img.height));
+  const light = LAMP_LOOK[skin]?.light ?? 0xffc46b;
+  // Свет — поверх, у лампочки (картинка непрозрачная).
+  const r = LAMP_ON_BG.garage;
+  const by = ((r.bulbY - r.y) / r.h - 0.5) * img.displayHeight;
+  c.add(img);
+  c.add(scene.add.image(0, by, 'glow').setTint(light).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.9).setDisplaySize(size * 0.6, size * 0.6));
+  return c;
 }
 
 // ── Стеллаж ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -235,13 +352,13 @@ export function addRack(scene: Phaser.Scene, L: BoardLayout, depth = 0, tags = t
   // Правая стойка — за местом, куда выдвигается взятая группа (pull): группа её не задевает.
   const right = L.shelves[0].right + L.pull;
   // Стойки — за полками (полки лежат на них).
-  scene.add.image(L.rackLeft + POST / 2, top, artKey(ART.rack.postL)).setOrigin(0.5, 0).setDisplaySize(postW, h).setDepth(depth);
-  scene.add.image(right + POST / 2, top, artKey(ART.rack.postR)).setOrigin(0.5, 0).setDisplaySize(postW, h).setDepth(depth);
+  scene.add.image(L.rackLeft + POST / 2, top, rackKey(scene, ART.rack.postL)).setOrigin(0.5, 0).setDisplaySize(postW, h).setDepth(depth);
+  scene.add.image(right + POST / 2, top, rackKey(scene, ART.rack.postR)).setOrigin(0.5, 0).setDisplaySize(postW, h).setDepth(depth);
   const planks = L.shelves.map((box) => {
     const w = right - box.left + POST + 8;
     // Верх полки — линия, на которой стоят детали (baseY), центр — посередине между стойками.
     return scene.add
-      .image(box.left - POST / 2 + w / 2 - 4, box.baseY, artKey(ART.rack.shelf))
+      .image(box.left - POST / 2 + w / 2 - 4, box.baseY, rackKey(scene, ART.rack.shelf))
       .setOrigin(0.5, 0.12)
       .setDisplaySize(w, sh)
       .setRotation(SHELF_TILT)

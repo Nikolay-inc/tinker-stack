@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -92,7 +92,11 @@ export type EventType =
   | 'restore'
   | 'starter_offer'
   | 'currency_earn'
-  | 'privacy_options';
+  | 'privacy_options'
+  // Скины (этап 11.2): покупка (item, currency, amount), надеть (item), получен в награду (item, source).
+  | 'skin_buy'
+  | 'skin_equip'
+  | 'skin_grant';
 
 export interface LogEvent {
   /** Время события, ISO. */
@@ -286,6 +290,7 @@ function normalizeLog(raw: unknown): LogEvent[] {
  * v9 — economy.shift: «Смена из 14 заказов» (закрытые дни, награды, заказ дня); у старого игрока — пусто.
  * v12 — economy.shop: покупки и реклама (этап 11.1: «Без рекламы», стартовый набор, транзакции, счётчики роликов);
  *      у старого игрока — ничего не куплено (normalizeEconomy).
+ * v13 — economy.style: скины деталей, стеллажа, лампы и машины (этап 11.2); у старого игрока — то, что есть сразу.
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();

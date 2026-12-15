@@ -2,6 +2,8 @@
 // экономики (npm run sim-economy, src/core/economyModel.ts); мастерская (этап 6) и бустеры (этап 7) возьмут их отсюда.
 // Цифры подобраны симуляцией под цели экономики — менять вместе с npm run sim-economy.
 
+import { skinBoltPrices, skinCoinPrices } from './skins';
+
 /** Районы мастерской: «Гараж» — сразу, «Свалка» — после уровня 30, «Завод» — после уровня 60. */
 export const DISTRICTS = ['garage', 'scrapyard', 'factory'] as const;
 export type DistrictId = (typeof DISTRICTS)[number];
@@ -121,8 +123,6 @@ export const UPGRADE_ORDER: readonly { id: UpgradeId; level: number }[] = [
   { id: 'key', level: 2 },
 ];
 
-/** Скины енота (этап 9) — цены за монеты; в «хвост» не входят, считаются отдельно. */
-export const SKIN_PRICES: readonly number[] = [60, 90, 120, 150, 200, 250, 300, 400];
 
 /** Все цены одним объектом — модель экономики принимает их параметром (подбор цен, тесты). */
 export interface Prices {
@@ -135,7 +135,9 @@ export interface Prices {
   roads: readonly number[];
   decorFirst: number;
   upgrades: Record<UpgradeId, readonly number[]>;
+  /** Скины за монеты и за болты (этап 11.2, каталог src/core/skins.ts); в «хвост» не входят, считаются отдельно. */
   skins: readonly number[];
+  skinBolts: readonly number[];
 }
 
 export const PRICES: Prices = {
@@ -148,7 +150,13 @@ export const PRICES: Prices = {
   roads: ROAD_PRICES,
   decorFirst: DECOR_FIRST_COINS,
   upgrades: UPGRADE_PRICES,
-  skins: SKIN_PRICES,
+  // Геттеры: skins.ts сам берёт CAR_STAGES отсюда — каталог читается при обращении, а не при загрузке модуля.
+  get skins() {
+    return skinCoinPrices();
+  },
+  get skinBolts() {
+    return skinBoltPrices();
+  },
 };
 
 /** Цена ступени постройки при заданных ценах. */

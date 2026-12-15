@@ -1,44 +1,91 @@
-// Вкладка «Магазин» (этап 11.1, по образцу ShopScene Glowtrail): витрина «Покупки» — стартовый набор, «Без рекламы»,
-// подсказки и монеты, «Восстановить покупки». Цены — из стора; в веб-версии — те же товары с пометкой «доступно
-// в приложении». Товаров в сторе нет (ещё не созданы) — вывеска «скоро». Скины — этап 11.2.
+// Вкладка «Магазин» (этап 11, по образцу ShopScene Glowtrail): две витрины — «Покупки» (11.1: стартовый набор,
+// «Без рекламы», подсказки и монеты, «Восстановить покупки»; в веб-версии — те же товары с пометкой «доступно в
+// приложении», стор не ответил — вывеска «скоро») и «Скины» (11.2: детали, стеллаж, лампа, машина, одежда енота).
 
 import Phaser from 'phaser';
+import type { SkinSlot } from '../core/skins';
 import { t } from '../i18n';
 import { loadProducts, purchasesShown, storeStatus } from '../monetization/index';
+import { ART, checkLoaded, queueArt } from '../ui/art';
 import { addComingSoon, addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
 import { drawPurchases } from '../ui/storeUi';
+import { drawSkins, SLOT_ORDER } from '../ui/skinShop';
 import type { Rect } from '../ui/decorLayout';
-import { text } from '../ui/draw';
+import { Button, text } from '../ui/draw';
 import { C, W } from '../ui/theme';
 import { showTour } from '../ui/tour';
 import { TYPE } from '../ui/typo';
 import { edgeRows, stretchLayout } from '../ui/viewport';
 import { goTab } from './MenuScene';
+import { sfx } from '../audio';
+
+type ShopTab = 'purchases' | 'skins';
 
 export class ShopScene extends Phaser.Scene {
+  private tab: ShopTab = 'purchases';
+  private slot: SkinSlot = 'pieces';
+  private artQueued: ReturnType<typeof queueArt> = [];
+
   constructor() {
     super('Shop');
   }
 
+  /** data.tab / data.slot — открыть сразу витрину скинов на слоте (из профиля: одежда енота). */
+  init(data: { tab?: ShopTab; slot?: SkinSlot } = {}) {
+    if (data.tab) this.tab = data.tab;
+    if (data.slot && SLOT_ORDER.includes(data.slot)) this.slot = data.slot;
+  }
+
+  preload() {
+    // Образец покраски машины — седан мечты картинкой (догружается, как в мастерской).
+    this.artQueued = queueArt(this, [ART.car('sedan', true)]);
+  }
+
   create() {
+    checkLoaded(this, this.artQueued);
     const b = stretchLayout(this);
     const { topY, rowY } = edgeRows(b);
     this.cameras.main.fadeIn(200, 34, 21, 13);
     const go = (k: Tab) => goTab(this, k);
     addHeader(this, topY, go);
-    const title = text(this, W / 2, topY + 150, t('tab_shop'), TYPE.title * 1.2, C.text, true, { w: W - 160 });
-    const refresh = () => this.scene.restart();
+    const title = text(this, W / 2, topY + 140, t('tab_shop'), TYPE.title * 1.1, C.text, true, { w: W - 160 });
+    const refresh = () => this.scene.restart({ tab: this.tab, slot: this.slot });
     const rect = (r: Phaser.Geom.Rectangle): Rect => ({ x: r.x, y: r.y, w: r.width, h: r.height });
     const avoid: Rect[] = [rect(title.getBounds())];
-    if (purchasesShown()) avoid.push(...drawPurchases(this, { top: topY + 230, bottom: rowY - 70 }, refresh).map(rect));
+    // Витрины — переключатель под заголовком.
+    const tabY = topY + 238;
+    (['purchases', 'skins'] as const).forEach((k, i) => {
+      const btn = new Button(this, W / 2 + (i ? 1 : -1) * 232, tabY, {
+        w: 440,
+        h: 92,
+        label: t(k === 'purchases' ? 'shop_tab_purchases' : 'shop_tab_skins'),
+        primary: this.tab === k,
+        fontSize: 34,
+        onClick: () => {
+          if (this.tab === k) return;
+          sfx.tap();
+          this.tab = k;
+          refresh();
+        },
+      });
+      btn.setName(`tab:${k}`);
+      avoid.push({ x: btn.x - 220, y: tabY - 46, w: 440, h: 92 });
+    });
+    const area = { top: tabY + 70, bottom: rowY - 70 };
+    if (this.tab === 'skins') {
+      avoid.push(
+        ...drawSkins(this, area, this.slot, (s) => ((this.slot = s), refresh()), refresh).map(rect),
+      );
+    } else if (purchasesShown()) avoid.push(...drawPurchases(this, area, refresh).map(rect));
     else {
-      avoid.push(addComingSoon(this, (topY + rowY) / 2, 'Shop', t('shop_soon_title'), t('shop_soon_text')));
+      avoid.push(addComingSoon(this, (area.top + area.bottom) / 2, 'Shop', t('shop_soon_title'), t('shop_soon_text')));
       // Список товаров ещё грузится — витрина появится, как только стор ответит.
       if (storeStatus() === 'loading') void loadProducts().then((list) => list.length && this.scene.isActive() && refresh());
     }
     addTabBar(this, 'Shop', rowY + 40, go);
     addTabBackground(this, topY, rowY, avoid);
-    // Первый вход — енот рассказывает, что здесь продаётся.
-    showTour(this, 'tour_shop', [{ x: W / 2, y: topY + 360, text: t('tour_shop') }]);
+    // Первый вход — енот рассказывает, что здесь продаётся; первый взгляд на скины — что это и откуда берутся.
+    if (this.tab === 'skins') showTour(this, 'tour_skins', [{ x: W / 2, y: area.top + 46, text: t('tour_skins') }]);
+    else showTour(this, 'tour_shop', [{ x: W / 2, y: tabY, text: t('tour_shop') }]);
   }
 }

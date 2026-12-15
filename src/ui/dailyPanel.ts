@@ -4,10 +4,10 @@
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { DAILY, type DailyReward } from '../core/calendar';
+import { DAILY, rewardNow, type DailyReward } from '../core/calendar';
+import { ownsSkin, skinById } from '../core/skins';
 import { claimDaily, dailyAvailable, dailyStreak } from '../daily';
-import { t } from '../i18n';
-import { setAvatar } from '../profile';
+import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { drawCoin, richText } from './currency';
 import { Button, drawIcon, text } from './draw';
@@ -15,29 +15,33 @@ import { Modal } from './Modal';
 import { addRaccoonBadge, FACE_TEX, faceKey, myAvatar } from './raccoon';
 import { C } from './theme';
 import { TYPE } from './typo';
+import { skinIcon } from './skinPreview';
+import { wearAndApply } from './skinShop';
 
-/** Подпись награды («+30 {coin}», «2 подсказки», «Енот «Хром»»). */
-export function dailyLabel(r: DailyReward): string {
-  if ('coins' in r) return t('daily_coins', { n: r.coins });
-  if ('hints' in r) return t('daily_hints', { n: r.hints });
-  return t('daily_skin');
+/** Что выдаст день: монеты, подсказки или скин календаря (первый, которого нет; все есть — монеты). */
+type Give = { coins?: number; hints?: number; skin?: string };
+
+/** Подпись награды («+30 {coin}», «2 подсказки», название скина). */
+export function dailyLabel(r: Give): string {
+  if (r.coins) return t('daily_coins', { n: r.coins });
+  if (r.hints) return t('daily_hints', { n: r.hints });
+  return r.skin ? tk(`skin.${r.skin}`) : '';
 }
 
-/** Что выдаст день: редкий енот уже есть — монеты вместо него. */
-const effective = (r: DailyReward): DailyReward => ('skin' in r && SaveService.load().economy.skins.includes(r.skin) ? { coins: r.orCoins } : r);
+const effective = (r: DailyReward): Give => rewardNow(r, (id) => ownsSkin(SaveService.load().economy, id));
 
 /** Значок награды размера s (центр 0,0). */
-function rewardIcon(scene: Phaser.Scene, r: DailyReward, s: number) {
+function rewardIcon(scene: Phaser.Scene, r: Give, s: number) {
   const c = scene.add.container(0, 0);
-  if ('coins' in r) {
+  if (r.coins) {
     const g = scene.add.graphics();
     drawCoin(g, 0, 0, s * 0.42);
     c.add(g);
-  } else if ('hints' in r) {
+  } else if (r.hints) {
     const g = scene.add.graphics();
     drawIcon(g, 'bulb', s, C.select);
     c.add(g);
-  } else c.add(addRaccoonBadge(scene, 0, 0, s * 0.46, r.skin));
+  } else if (r.skin) c.add(skinIcon(scene, r.skin, s * (skinById(r.skin)?.slot === 'car' ? 1.6 : 1.15)));
   return c;
 }
 
@@ -101,7 +105,7 @@ export function showDaily(scene: Phaser.Scene, onClose: () => void) {
         const res = claimDaily();
         sfx.win();
         const skin = res?.give.skin;
-        if (skin !== undefined) after = () => showNewSkin(scene, skin, onClose);
+        if (skin) after = () => showNewSkin(scene, skin, onClose);
       }
       m.close(true);
     },
@@ -111,12 +115,14 @@ export function showDaily(scene: Phaser.Scene, onClose: () => void) {
   return m;
 }
 
-/** Получен редкий енот: показать и предложить надеть сразу. */
-function showNewSkin(scene: Phaser.Scene, id: number, onClose: () => void) {
+/** Получен скин (календарь, награда района): показать и предложить надеть сразу. */
+export function showNewSkin(scene: Phaser.Scene, id: string, onClose: () => void, text = t('skin_new_text')) {
   const m = new Modal(scene, { w: 860, onClose });
-  m.add(addRaccoonBadge(scene, 0, 0, 110, id, { selected: true }), 230);
-  m.title(t('daily_skin'), TYPE.title);
-  m.text(t('daily_skin_text'), TYPE.body, C.textDim, 3);
+  const it = skinById(id);
+  if (it?.avatar !== undefined) m.add(addRaccoonBadge(scene, 0, 0, 110, it.avatar, { selected: true }), 230);
+  else m.add(skinIcon(scene, id, 320), 230);
+  m.title(tk(`skin.${id}`), TYPE.title);
+  m.text(text, TYPE.body, C.textDim, 3);
   m.buttons([
     new Button(scene, 0, 0, { w: 300, h: 110, label: t('daily_later'), onClick: () => m.close() }),
     new Button(scene, 0, 0, {
@@ -125,7 +131,7 @@ function showNewSkin(scene: Phaser.Scene, id: number, onClose: () => void) {
       label: t('daily_wear'),
       primary: true,
       onClick: () => {
-        setAvatar(id);
+        wearAndApply(scene, id);
         m.close();
       },
     }),

@@ -32,6 +32,9 @@ import { buildingName, carStageName, drawLampAt, showBuilding, showCar, showDeco
 import { tuningGift, workshopNow } from '../workshopStore';
 import { showTools } from '../ui/toolsPanel';
 import { goTab } from './MenuScene';
+import { SKINS } from '../core/skins';
+import { showNewSkin } from '../ui/dailyPanel';
+import { logEvent } from '../storage';
 
 /** Районы, у которых уже нарисован двор (остальные — «скоро», даже если открыты). */
 const DRAWN: readonly DistrictId[] = ['garage', 'scrapyard', 'factory'];
@@ -685,6 +688,14 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       const out = text(this, W / 2, this.mapY + cy * this.mapS - 80, t('car_out'), 52, '#ffd45a', true, { w: W - 120, lines: 2 }).setDepth(30).setShadow(0, 0, '#ff8a00', 16, true, true);
       this.tweens.add({ targets: out, alpha: { from: 0, to: 1 }, scale: { from: 0.6, to: 1 }, duration: 400, ease: 'Back.out', hold: 1300, yoyo: true, onComplete: () => out.destroy() });
     });
+    // Награда района (этап 11.2): скин за собранную машину мечты — окно «надеть сейчас?».
+    const reward = SKINS.find((x) => x.source === 'district' && x.district === this.district);
+    if (reward)
+      this.time.delayedCall(4600, () => {
+        if (!this.scene.isActive() || this.modal) return;
+        logEvent({ ev: 'skin_grant', item: reward.id, source: 'district' });
+        showNewSkin(this, reward.id, () => this.scene.isActive() && this.scene.restart({ district: this.district }), t('skin_district_text', { district: tk(`world.${this.district}`) }));
+      });
   }
 
   private openBuilding(id: string) {

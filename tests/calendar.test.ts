@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CALENDAR_SKIN, claimDailyCore, DAILY, dailyDay, defaultDaily } from '../src/core/calendar';
+import { claimDailyCore, DAILY, dailyDay, defaultDaily } from '../src/core/calendar';
+import { CALENDAR_SKINS } from '../src/core/skins';
+
+const CALENDAR_SKIN = 6;
 import { isAvatarUnlocked } from '../src/core/avatars';
 import { defaultEconomy, mergeEconomy, normalizeEconomy } from '../src/core/economy';
 import { memoryBackend, migrate, SaveService } from '../src/save/SaveService';
@@ -11,7 +14,8 @@ describe('календарь на 7 дней (этап 9.2)', () => {
     expect(DAILY).toHaveLength(7);
     expect(DAILY.filter((r) => 'coins' in r).length).toBeGreaterThan(0);
     expect(DAILY.filter((r) => 'hints' in r).length).toBeGreaterThan(0);
-    expect(DAILY[6]).toEqual({ skin: CALENDAR_SKIN, orCoins: 150 });
+    expect(DAILY[6]).toEqual({ skins: CALENDAR_SKINS, orCoins: 150 });
+    expect(CALENDAR_SKINS).toEqual(['outfit-chrome', 'car-gold']);
   });
 
   it('дни подряд — 1, 2, …, 7, снова 1; сегодня уже забрано — null; пропуск — заново', () => {
@@ -31,9 +35,10 @@ describe('календарь на 7 дней (этап 9.2)', () => {
     expect(dailyDay({ lastDay: '2026-12-31', streak: 2 }, '2027-01-01')).toBe(3);
   });
 
-  it('7-й день: енота нет — енот, есть — монеты', () => {
+  it('7-й день: скины календаря по очереди (енот, покраска), все есть — монеты', () => {
     const s = { lastDay: '2026-12-06', streak: 6 };
-    expect(claimDailyCore(s, '2026-12-07', () => false)!.give).toEqual({ skin: CALENDAR_SKIN });
+    expect(claimDailyCore(s, '2026-12-07', () => false)!.give).toEqual({ skin: 'outfit-chrome' });
+    expect(claimDailyCore(s, '2026-12-07', (id) => id === 'outfit-chrome')!.give).toEqual({ skin: 'car-gold' });
     expect(claimDailyCore(s, '2026-12-07', () => true)!.give).toEqual({ coins: 150 });
     expect(claimDailyCore({ lastDay: '2026-12-01', streak: 1 }, '2026-12-02', () => false)!.give).toEqual({ hints: 1 });
   });

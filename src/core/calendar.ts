@@ -1,11 +1,11 @@
 // Календарь на 7 дней (этап 9.2, по образцу ежедневной награды Glowtrail — DAILY / dailyDay / claimDaily):
-// каждый день игры — награда: монеты или подсказки, на 7-й — редкий енот «Хром» (уже есть — 150 монет).
+// каждый день игры — награда: монеты или подсказки, на 7-й — скин календаря по очереди (CALENDAR_SKINS: енот «Хром»,
+// потом золотая покраска машины — этап 11.2), все уже есть — 150 монет.
 // Пропустил день — календарь начинается заново; после 7-го — снова с 1-го. Чистые функции без Phaser.
 
-export type DailyReward = { coins: number } | { hints: number } | { skin: number; orCoins: number };
+import { CALENDAR_SKINS } from './skins';
 
-/** Редкий енот 7-го дня (id в AVATARS) — только из календаря. */
-export const CALENDAR_SKIN = 6;
+export type DailyReward = { coins: number } | { hints: number } | { skins: readonly string[]; orCoins: number };
 
 export const DAILY: readonly DailyReward[] = [
   { coins: 20 },
@@ -14,7 +14,7 @@ export const DAILY: readonly DailyReward[] = [
   { hints: 2 },
   { coins: 45 },
   { hints: 3 },
-  { skin: CALENDAR_SKIN, orCoins: 150 },
+  { skins: CALENDAR_SKINS, orCoins: 150 },
 ];
 
 export interface DailyState {
@@ -37,11 +37,19 @@ export function dailyDay(s: DailyState, today: string): number | null {
   return (s.streak % 7) + 1;
 }
 
-/** Забрать награду: новое состояние, день и что выдать (скин уже есть — монеты). */
-export function claimDailyCore(s: DailyState, today: string, ownsSkin: (id: number) => boolean): { daily: DailyState; day: number; reward: DailyReward; give: { coins?: number; hints?: number; skin?: number } } | null {
+/** Что на самом деле выдаст награда: скин календаря — первый, которого ещё нет; все есть — монеты. */
+export function rewardNow(r: DailyReward, ownsSkin: (id: string) => boolean): { coins?: number; hints?: number; skin?: string } {
+  if ('coins' in r) return { coins: r.coins };
+  if ('hints' in r) return { hints: r.hints };
+  const skin = r.skins.find((id) => !ownsSkin(id));
+  return skin ? { skin } : { coins: r.orCoins };
+}
+
+/** Забрать награду: новое состояние, день и что выдать (скины уже есть — монеты). */
+export function claimDailyCore(s: DailyState, today: string, ownsSkin: (id: string) => boolean): { daily: DailyState; day: number; reward: DailyReward; give: { coins?: number; hints?: number; skin?: string } } | null {
   const day = dailyDay(s, today);
   if (day === null) return null;
   const reward = DAILY[day - 1];
-  const give = 'coins' in reward ? { coins: reward.coins } : 'hints' in reward ? { hints: reward.hints } : ownsSkin(reward.skin) ? { coins: reward.orCoins } : { skin: reward.skin };
+  const give = rewardNow(reward, ownsSkin);
   return { daily: { lastDay: today, streak: day }, day, reward, give };
 }
