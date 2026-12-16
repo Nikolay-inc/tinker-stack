@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { DECOR_SLOTS, ROADS_PER_DISTRICT } from '../src/core/workshopData';
-import { ART_YARD, artRect, badgeRect, carBadgeRect, carRect, CODE_YARD, lampRect, MAP_W, overlap, signRect, slotRect, type Rect, type YardLayout } from '../src/ui/workshopLayout';
+import { ART_YARD, artRect, artYardOf, badgeRect, carBadgeRect, carRect, CODE_YARD, lampRect, MAP_W, overlap, signRect, slotRect, type Rect, type YardLayout } from '../src/ui/workshopLayout';
 
-// Двор в коде и двор «Гаража» картинкой (этап 10Б.5). У двора картинкой рисунки построек могут заходить друг за друга
-// (рисуются сзади вперёд), остальное — как в коде.
+// Двор в коде и дворы картинкой: «Гараж» (этап 10Б.5), «Свалка» и «Завод» (10В.0, площадки — pads.json). У двора
+// картинкой рисунки построек могут заходить друг за друга (рисуются сзади вперёд), остальное — как в коде.
 describe.each([
   ['в коде', CODE_YARD, false],
-  ['картинкой', ART_YARD, true],
+  ['«Гараж» картинкой', ART_YARD, true],
+  ['«Свалка» картинкой', artYardOf('scrapyard'), true],
+  ['«Завод» картинкой', artYardOf('factory'), true],
 ] as [string, YardLayout, boolean][])('раскладка района мастерской (%s)', (_name, Y, artsMayOverlap) => {
   const { spots: SPOTS, roads: ROADS, slots: SLOTS, signs: ROAD_SIGNS, lamps: ROAD_LAMPS, carPad: CAR_PAD } = Y;
   const MAP_H = Y.h;

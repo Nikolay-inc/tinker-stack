@@ -5,6 +5,11 @@
 //
 // Адаптивная иконка Android: фон (стеллаж) и передний слой (енот с ключом) в одном масштабе (ADAPTIVE_K), чтобы
 // енот с ключом попадал в безопасный круг при любой маске, а края фона были продолжением той же сцены.
+//
+// С 10В.0 иконка — картинка из Figma `assets/src/app_icon.png` (1024², енот с ключом у стеллажа; копия для набора —
+// public/art/brand/app_icon.webp). Она целиком — фон адаптивной иконки (видимая часть слоя — середина 66,7 %, поэтому
+// картинка ужата до FIGMA_K и края добиты её же размытой копией), передний слой пустой. Монохромный слой, favicon —
+// по-прежнему из кода. Нет файла — иконка из кода, как раньше.
 
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,6 +35,28 @@ const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${S}"
 <defs>${doc('').replace(/^<svg[^>]*><defs>/, '').replace(/<\/defs><\/svg>$/, '')}<clipPath id="round"><rect width="${S}" height="${S}" rx="224"/></clipPath></defs>
 <g clip-path="url(#round)">${rack()}${hero()}${vignette}</g>
 </svg>`;
+
+const FIGMA_ICON = `${OUT}/src/app_icon.png`;
+/** Доля слоя адаптивной иконки под картинку: видимое окно 72 из 108 dp (66,7 %) целиком внутри картинки. */
+const FIGMA_K = 0.74;
+
+/** Иконка картинкой: обычная (вся картинка), фон адаптивной (картинка на своей размытой копии), пустой передний слой, заставка. */
+async function figmaIcons() {
+  const src = sharp(FIGMA_ICON).resize(S, S).flatten({ background: BG });
+  await src.clone().png().toFile(`${OUT}/icon-only.png`);
+  const inner = Math.round(S * FIGMA_K);
+  const blur = await src.clone().blur(40).png().toBuffer();
+  const pic = await src.clone().resize(inner, inner).png().toBuffer();
+  await sharp(blur).composite([{ input: pic, gravity: 'center' }]).png().toFile(`${OUT}/icon-background.png`);
+  await sharp({ create: { width: S, height: S, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toFile(`${OUT}/icon-foreground.png`);
+  // Заставка: картинка в скруглённом квадрате на цвете игры.
+  const side = 930;
+  const mask = `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><rect width="${side}" height="${side}" rx="${side * 0.2}" fill="#fff"/></svg>`;
+  const card = await src.clone().resize(side, side).composite([{ input: Buffer.from(mask), blend: 'dest-in' }]).png().toBuffer();
+  for (const f of ['splash.png', 'splash-dark.png'])
+    await sharp({ create: { width: 2732, height: 2732, channels: 4, background: BG } }).composite([{ input: card, gravity: 'center' }]).flatten({ background: BG }).png().toFile(`${OUT}/${f}`);
+  console.log('✓', `${OUT}: иконка и заставка из ${FIGMA_ICON}`);
+}
 
 async function png(svg: string, file: string, flatten = false) {
   let img = sharp(Buffer.from(svg));
@@ -67,11 +94,14 @@ async function androidRes() {
 
 mkdirSync(`${OUT}/src`, { recursive: true });
 writeFileSync(`${OUT}/src/icon.svg`, icon);
-await png(icon, 'icon-only.png', true);
-await png(foreground, 'icon-foreground.png');
-await png(background, 'icon-background.png', true);
-await png(splash, 'splash.png', true);
-await png(splash, 'splash-dark.png', true);
+if (existsSync(FIGMA_ICON)) await figmaIcons();
+else {
+  await png(icon, 'icon-only.png', true);
+  await png(foreground, 'icon-foreground.png');
+  await png(background, 'icon-background.png', true);
+  await png(splash, 'splash.png', true);
+  await png(splash, 'splash-dark.png', true);
+}
 await androidRes();
 writeFileSync('public/favicon.svg', favicon);
 console.log('✓ public/favicon.svg');

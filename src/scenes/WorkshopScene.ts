@@ -29,8 +29,8 @@ import { showTour } from '../ui/tour';
 import { SPACE, TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
 import { currentView, edgeRows, stretchLayout } from '../ui/viewport';
-import { applyWorkshopArt, artRoadKey, artYardOn, workshopArtNames } from '../ui/artWorkshop';
-import { ART, artKey, checkLoaded, hasArt as artReady, queueArt } from '../ui/art';
+import { applyWorkshopArt, artRoadKey, artYardOn, workshopArtNames, yardArt } from '../ui/artWorkshop';
+import { artKey, checkLoaded, hasArt as artReady, queueArt } from '../ui/art';
 import {
   ART_RES,
   buildingKey,
@@ -43,7 +43,7 @@ import {
   hasArt,
   roadKey,
 } from '../ui/workshopArt';
-import { ART_H, ART_YARD, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, SIGN_H, SIGN_W, type YardLayout } from '../ui/workshopLayout';
+import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, SIGN_H, SIGN_W, type YardLayout } from '../ui/workshopLayout';
 import { buildingName, carStageName, drawLampAt, showBuilding, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
 import { tuningGift, workshopNow } from '../workshopStore';
 import { showTools } from '../ui/toolsPanel';
@@ -95,14 +95,16 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
 
   /** Раскладка двора: «Гараж» картинкой (этап 10Б.5) — свой двор, иначе — двор в коде. */
   private get Y(): YardLayout {
-    return this.district === 'garage' && artYardOn(this) ? ART_YARD : CODE_YARD;
+    // Двор картинкой (10В.3; «Свалка» и «Завод» — 10В.0): есть картинка двора, все постройки и площадки pads.json.
+    const art = artYardOf(this.district);
+    return art && artYardOn(this, this.district) ? art : CODE_YARD;
   }
 
   /** Картинки мастерской догружаются при входе (двор, постройки «Гаража», машины мечты). */
   private artQueued: ReturnType<typeof queueArt> = [];
 
   preload() {
-    this.artQueued = queueArt(this, workshopArtNames());
+    this.artQueued = queueArt(this, workshopArtNames(this.district));
   }
 
   init(data: { district?: DistrictId; edit?: boolean; gift?: boolean }) {
@@ -435,7 +437,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const left = Math.max(v.x, -W);
     const vw = Math.min(v.x + v.w, 2 * W) - left;
     const x0 = left + vw / 2;
-    if (this.Y === ART_YARD) {
+    if (this.Y !== CODE_YARD) {
       // Картинка двора закрывает всё (cover по ширине); выше экрана — прокрутка.
       const s = Math.max(vw / MAP_W, (yBot - yTop) / this.Y.h);
       const minY = Math.min(yTop, yBot - this.Y.h * s);
@@ -516,7 +518,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private drawYard(ext: { top: number; bottom: number; side: number }) {
     const map = this.map;
     const v = workshopNow();
-    const art = this.Y === ART_YARD;
+    const art = this.Y !== CODE_YARD;
     if (art) this.drawArtYard();
     else {
       // Двор в коде: стена уходит вверх под шапку, земля — вниз под кнопки и в стороны до краёв экрана.
@@ -566,9 +568,9 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     map.add(pad);
   }
 
-  /** Двор «Гаража» картинкой (10В.3): workshop/garage/yard целиком на ширину карты — фон всего экрана. */
+  /** Двор района картинкой (10В.3, 10В.0): workshop/<район>/yard целиком на ширину карты — фон всего экрана. */
   private drawArtYard() {
-    const img = this.add.image(0, 0, artKey(ART.yard)).setOrigin(0);
+    const img = this.add.image(0, 0, artKey(yardArt(this.district))).setOrigin(0);
     img.setScale(MAP_W / img.width);
     this.map.add(img);
   }

@@ -4,13 +4,15 @@
 // Ключ текстуры — `art:` + путь без расширения («art:pieces/nut_red»), имена — папка/имя файла из public/art/README.md.
 // Режим: `art` — картинки, `code` — прежняя графика в коде. `?art=code` включает её для сравнения; если хоть одна
 // картинка не загрузилась — игра сама переходит на графику в коде и пишет в лог `art_fallback` (смешанного вида нет).
-// Где картинки нет совсем (районы «Свалка» и «Завод», руины, клиенты, узкая полка) — всегда графика в коде.
+// Где картинки нет совсем (узкая полка, еноты 7–11) — всегда графика в коде.
 
 import type Phaser from 'phaser';
 import { UI_ART } from './uiSlice';
 import { DECOR, decorName } from './trackArt';
 import files from 'virtual:art-manifest';
 import type { WorldId } from '../levels/worlds';
+import { BUILDINGS, type DistrictId } from '../core/workshopData';
+import { CLIENTS, type ClientId } from '../core/orders';
 import { logEvent } from '../storage';
 
 export interface ArtFile {
@@ -40,8 +42,11 @@ export const ART_RANK = ['', 'nut', 'gear', 'wheel'] as const;
 /** Позы енота. */
 export const RACCOON_POSES = ['idle', 'point', 'think', 'cheer', 'thumbs_up', 'surprised'] as const;
 export type RaccoonPose = (typeof RACCOON_POSES)[number];
-/** Постройки «Гаража» в мастерской (у остальных районов картинок нет). */
+/** Постройки «Гаража» в мастерской (картинки по порядку восстановления, имена — из набора 10Б). */
 export const GARAGE_BUILDINGS = ['workbench', 'lift', 'tire_station', 'welding', 'compressor', 'shelves', 'paint_corner', 'cabin', 'shed', 'neon_sign'] as const;
+/** Имена картинок построек района по порядку восстановления: «Гараж» — свои, остальные (10В.0) — id из кода через «_». */
+export const districtArtNames = (d: DistrictId): readonly string[] => (d === 'garage' ? GARAGE_BUILDINGS : BUILDINGS[d].map((id) => id.replace(/-/g, '_')));
+const DISTRICTS: readonly DistrictId[] = ['garage', 'scrapyard', 'factory'];
 
 export const ART = {
   /** Фон уровня мира — грузится на уровне, только своего мира. */
@@ -65,10 +70,17 @@ export const ART = {
   /** Машина мечты: начало (у гоночной — голая рама) и финал. */
   car: (kind: 'sedan' | 'pickup' | 'racer', done: boolean) => `cars/${kind}_${done ? 'restored' : kind === 'racer' ? 'frame' : 'wreck'}`,
   yard: 'workshop/garage/yard',
+  /** Двор района картинкой (10В.0: «Свалка» и «Завод»), площадки — pads.json рядом. */
+  districtYard: (d: DistrictId) => `workshop/${d}/yard`,
   building: (id: string) => `workshop/garage/${id}`,
-  /** Необязательные (10В.3): постройка «Руины» и «Восстановлено» своими картинками; нет — общая картинка постройки. */
-  ruins: (id: string) => `workshop/garage/ruins/${id}`,
-  restored: (id: string) => `workshop/garage/restored/${id}`,
+  /**
+   * Постройка «Руины» и «Восстановлено» своими картинками. У «Гаража» необязательны (10В.3; нет — общая картинка
+   * постройки), у «Свалки» и «Завода» (10В.0) «Восстановлено» — основа ступеней 1–3.
+   */
+  ruins: (id: string, d: DistrictId = 'garage') => `workshop/${d}/ruins/${id}`,
+  restored: (id: string, d: DistrictId = 'garage') => `workshop/${d}/restored/${id}`,
+  /** Портрет клиента заказов (10В.0). */
+  customer: (id: ClientId) => `customers/${id}`,
 };
 
 /** Все имена, которых ждёт игра (проверка набора картинок: tests/art.test.ts). */
@@ -86,10 +98,14 @@ export function expectedArt(): string[] {
     ...Object.values(ART.gate),
     ...RACCOON_POSES.map(ART.raccoon),
     ...(['sedan', 'pickup', 'racer'] as const).flatMap((k) => [ART.car(k, false), ART.car(k, true)]),
-    // Кадры реставрации (10В.2); у седана их пока нет — он берёт развалину и собранную.
-    ...(['pickup', 'racer'] as const).flatMap((k) => Array.from({ length: 8 }, (_, i) => `cars/${k}_stage_${i + 1}`)),
+    // Кадры реставрации (10В.2; седан — 10В.0).
+    ...(['sedan', 'pickup', 'racer'] as const).flatMap((k) => Array.from({ length: 8 }, (_, i) => `cars/${k}_stage_${i + 1}`)),
     ART.yard,
     ...GARAGE_BUILDINGS.map(ART.building),
+    // Руины «Гаража», дворы и постройки «Свалки» и «Завода», клиенты (10В.0).
+    ...GARAGE_BUILDINGS.map((n) => ART.ruins(n)),
+    ...DISTRICTS.filter((d) => d !== 'garage').flatMap((d) => [ART.districtYard(d), ...districtArtNames(d).flatMap((n) => [ART.restored(n, d), ART.ruins(n, d)])]),
+    ...CLIENTS.map(ART.customer),
     // Интерфейс и аватары (10В.5), декор трассы (10В.4).
     ...Object.values(UI_ART),
     ...[1, 2, 3, 4, 5, 6].map(ART.avatar),

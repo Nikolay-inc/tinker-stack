@@ -6,6 +6,7 @@
 // проезда (дороги 0 и 1), внизу улица: левый и правый въезды (дороги 2 и 3), между ними — место машины мечты.
 
 import { pads as artPads } from 'virtual:art-manifest';
+import type { DistrictId } from '../core/workshopData';
 
 export const MAP_W = 1080;
 export const MAP_H = 1150;
@@ -151,33 +152,81 @@ const PAD_DY = 45;
 export const ART_SPOT_SCALE = 1.3;
 /** Плашка цены и ступени под постройкой на дворе картинкой: шрифт 42 — ~14,6 pt на экране 375 pt. */
 export const ART_BADGE = { w: 210, h: 62, font: 42 };
-const ART_ROADS: readonly Rect[] = [
-  { x0: 360, y0: 460, x1: 600, y1: 510 },
-  { x0: 420, y0: 960, x1: 660, y1: 1010 },
-  { x0: 30, y0: 1460, x1: 270, y1: 1510 },
-  { x0: 420, y0: 1760, x1: 660, y1: 1810 },
-];
+/** Дороги, слоты украшений и фонари двора картинкой — подобраны скриптом на свободные места площадок района. */
+export interface YardExtras {
+  roads: readonly Rect[];
+  slots: readonly (readonly [number, number])[];
+  lamps: readonly (readonly { x: number; y: number }[])[];
+}
+const GARAGE_EXTRAS: YardExtras = {
+  roads: [
+    { x0: 360, y0: 460, x1: 600, y1: 510 },
+    { x0: 420, y0: 960, x1: 660, y1: 1010 },
+    { x0: 30, y0: 1460, x1: 270, y1: 1510 },
+    { x0: 420, y0: 1760, x1: 660, y1: 1810 },
+  ],
+  slots: [
+    [30, 90], [1050, 1920], [1050, 720], [30, 1320], [360, 1920], [370, 680], [970, 90], [660, 1250],
+    [500, 210], [1050, 1470], [30, 910], [30, 1710], [400, 1540], [700, 1830], [380, 1030], [120, 420],
+    [740, 860], [930, 420], [580, 460], [1020, 1210], [280, 90], [130, 1920], [260, 1720], [60, 1120],
+  ],
+  lamps: [[{ x: 480, y: 462 }], [], [{ x: 60, y: 1462 }, { x: 150, y: 1462 }], [{ x: 450, y: 1762 }]],
+};
 
-export function artYard(p: YardPads = GARAGE_PADS): YardLayout {
+export function artYard(p: YardPads = GARAGE_PADS, extras: YardExtras = GARAGE_EXTRAS): YardLayout {
   const h = Math.round(YARD_SRC.h * YARD_K);
   const car = { x: Math.round(p.car[0] * MAP_W), base: Math.round(p.car[1] * h), w: 300, h: 150 };
   return {
     h,
     spots: p.pads.map(([fx, fy]) => ({ x: Math.round(fx * MAP_W), base: Math.round(fy * h) + PAD_DY, scale: ART_SPOT_SCALE })),
     badge: ART_BADGE,
-    roads: ART_ROADS,
+    roads: extras.roads,
     carPad: { x0: car.x - car.w / 2, y0: car.base - 20, x1: car.x + car.w / 2, y1: car.base },
     car,
     carBadge: { x: car.x + car.w / 2 - 10, y: car.base - car.h - 34, r: 30 },
-    slots: [
-      [30, 90], [1050, 1920], [1050, 720], [30, 1320], [360, 1920], [370, 680], [970, 90], [660, 1250],
-      [500, 210], [1050, 1470], [30, 910], [30, 1710], [400, 1540], [700, 1830], [380, 1030], [120, 420],
-      [740, 860], [930, 420], [580, 460], [1020, 1210], [280, 90], [130, 1920], [260, 1720], [60, 1120],
-    ].map(([x, base]) => ({ x, base })),
-    signs: ART_ROADS.map((r) => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 })),
-    lamps: [[{ x: 480, y: 462 }], [], [{ x: 60, y: 1462 }, { x: 150, y: 1462 }], [{ x: 450, y: 1762 }]],
+    slots: extras.slots.map(([x, base]) => ({ x, base })),
+    signs: extras.roads.map((r) => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 })),
+    lamps: extras.lamps,
   };
 }
 
 /** Двор «Гаража» картинкой — площадки из pads.json (плагин картинок), иначе — запасные числа. */
 export const ART_YARD: YardLayout = artYard((artPads.garage as YardPads | undefined) ?? GARAGE_PADS);
+
+// «Свалка» и «Завод» (10В.0): на картинках по 9 площадок, десятая — на свободной земле в глубине двора (pads.json).
+// Дороги, слоты и фонари — scripts/yard-extras.ts (те же правила, что в тесте; рельсы и стену цеха обходит).
+const SCRAPYARD_EXTRAS: YardExtras = {
+  roads: [
+    { x0: 720, y0: 400, x1: 960, y1: 450 },
+    { x0: 450, y0: 730, x1: 690, y1: 780 },
+    { x0: 420, y0: 1120, x1: 660, y1: 1170 },
+    { x0: 560, y0: 1520, x1: 800, y1: 1570 },
+  ],
+  slots: [
+    [180, 970], [500, 1870], [640, 700], [490, 720], [920, 1020], [620, 1500], [70, 300], [60, 1850], [740, 520], [290, 1820], [60, 1410], [30, 1060],
+    [1050, 1470], [840, 1900], [680, 1810], [1000, 1720], [1050, 330], [680, 1280], [160, 1550], [130, 1700], [370, 970], [960, 450], [440, 1280], [850, 1510],
+  ],
+  lamps: [[{ x: 920, y: 402 }], [], [], [{ x: 760, y: 1522 }]],
+};
+const FACTORY_EXTRAS: YardExtras = {
+  roads: [
+    { x0: 420, y0: 350, x1: 660, y1: 400 },
+    { x0: 120, y0: 1160, x1: 360, y1: 1210 },
+    { x0: 430, y0: 1360, x1: 670, y1: 1410 },
+    { x0: 730, y0: 1570, x1: 970, y1: 1620 },
+  ],
+  slots: [
+    [860, 1900], [370, 1380], [690, 1140], [830, 1710], [1040, 1420], [1030, 1900], [400, 580], [470, 340], [40, 350], [690, 1310], [1050, 800], [1030, 1630],
+    [690, 990], [650, 340], [690, 840], [610, 1500], [1050, 1200], [210, 1320], [680, 1760], [370, 1020], [70, 500], [1050, 960], [730, 1590], [450, 1510],
+  ],
+  lamps: [[], [{ x: 320, y: 1162 }], [{ x: 630, y: 1362 }], []],
+};
+const EXTRAS: Record<DistrictId, YardExtras> = { garage: GARAGE_EXTRAS, scrapyard: SCRAPYARD_EXTRAS, factory: FACTORY_EXTRAS };
+
+/** Двор района картинкой: «Гараж» — всегда (запасные числа), остальные — только если pads.json лежит рядом с двором. */
+export function artYardOf(d: DistrictId): YardLayout | null {
+  if (d === 'garage') return ART_YARD;
+  const p = artPads[d] as YardPads | undefined;
+  return p ? (ART_YARDS[d] ??= artYard(p, EXTRAS[d])) : null;
+}
+const ART_YARDS: Partial<Record<DistrictId, YardLayout>> = {};

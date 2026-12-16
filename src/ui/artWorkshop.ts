@@ -1,11 +1,11 @@
-// Мастерская картинками (этап 10Б.5): двор «Гаража», его постройки и машины мечты всех районов. Перерисовываются те же
+// Мастерская картинками (этап 10Б.5): дворы и постройки районов (у «Свалки» и «Завода» — с 10В.0) и машины мечты. Перерисовываются те же
 // текстуры, что рисует код (`ws_<id>_<ступень>`, `ws_car_<район>_<этап>`), поэтому сцена мастерской, окна построек
 // и машины и трасса показывают картинки без своих веток. Откат (`onArtFallback`) возвращает графику в коде.
 
 import Phaser from 'phaser';
 import { districtBuildings } from '../core/workshop';
 import { CAR_OF, type DistrictId } from '../core/workshopData';
-import { ART, artKey, GARAGE_BUILDINGS, hasArt, onArtFallback } from './art';
+import { ART, artKey, districtArtNames, GARAGE_BUILDINGS, hasArt, onArtFallback } from './art';
 import { ART_RES, buildingKey, drawBuildingCode, drawCarCode, dreamCarKey, DREAM_H, DREAM_W, roadKey, ruin } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
 import { glow, hazard, type Ctx } from './paint';
@@ -14,14 +14,25 @@ import { equipped } from '../skinStore';
 import { carFrameArt, carHasArt, carStageArt, CAR_FRAMES, frameOf, type CarKind } from './carFrames';
 
 const DISTRICTS: readonly DistrictId[] = ['garage', 'scrapyard', 'factory'];
-/** Код постройки «Гаража» → имя картинки (по порядку восстановления). */
-const garageIds = () => districtBuildings('garage').map((b) => b.id);
 const carKind = (d: DistrictId) => CAR_OF[d];
 
-/** Картинки мастерской — догружаются при входе в мастерскую (isLazy: workshop/, cars/). */
-export function workshopArtNames(): string[] {
-  return [ART.yard, ...GARAGE_BUILDINGS.flatMap((n) => [ART.building(n), ART.ruins(n), ART.restored(n)]), ...CAR_KINDS.flatMap(carArtNames)];
+/**
+ * Картинки мастерской — догружаются при входе в мастерскую (isLazy: workshop/, cars/): двор и постройки открытого
+ * района (без района — всех; смена района перезапускает сцену и догружает свой) и машины мечты всех районов.
+ */
+export function workshopArtNames(only?: DistrictId): string[] {
+  const of = (d: DistrictId) =>
+    d === 'garage'
+      ? [ART.yard, ...GARAGE_BUILDINGS.flatMap((n) => [ART.building(n), ART.ruins(n), ART.restored(n)])]
+      : [ART.districtYard(d), ...districtArtNames(d).flatMap((n) => [ART.restored(n, d), ART.ruins(n, d)])];
+  return [...(only ? [only] : DISTRICTS).flatMap(of), ...CAR_KINDS.flatMap(carArtNames)];
 }
+
+/** Основа ступеней 1–3 постройки: у «Гаража» — `restored/` или общая картинка, у остальных районов — `restored/`. */
+const basePic = (scene: Phaser.Scene, d: DistrictId, name: string) =>
+  hasArt(scene, ART.restored(name, d)) ? ART.restored(name, d) : d === 'garage' && hasArt(scene, ART.building(name)) ? ART.building(name) : null;
+/** Все 10 построек района есть картинками. */
+const buildingsReady = (scene: Phaser.Scene, d: DistrictId) => districtArtNames(d).every((n) => basePic(scene, d, n) !== null);
 
 const CAR_KINDS: readonly CarKind[] = ['sedan', 'pickup', 'racer'];
 /** Картинки машины: 8 кадров этапов (10В.2) и старые «развалина → собранная» — запасные, пока кадров нет. */
@@ -29,9 +40,11 @@ export const carArtNames = (k: CarKind) => [...Array.from({ length: CAR_FRAMES }
 /** Есть ли картинка (загружена) — для выбора кадра. */
 const loaded = (scene: Phaser.Scene) => (name: string) => hasArt(scene, name);
 
-/** Двор «Гаража» картинкой: есть двор и все 10 построек. */
-export function artYardOn(scene: Phaser.Scene): boolean {
-  return hasArt(scene, ART.yard) && GARAGE_BUILDINGS.every((n) => hasArt(scene, ART.building(n)));
+/** Имя картинки двора района. */
+export const yardArt = (d: DistrictId) => (d === 'garage' ? ART.yard : ART.districtYard(d));
+/** Двор района картинкой: есть двор и все 10 построек. */
+export function artYardOn(scene: Phaser.Scene, d: DistrictId = 'garage'): boolean {
+  return hasArt(scene, yardArt(d)) && buildingsReady(scene, d);
 }
 
 const img = (scene: Phaser.Scene, name: string) => scene.textures.get(artKey(name)).getSourceImage() as HTMLImageElement;
@@ -123,15 +136,16 @@ const done = new Set<string>();
 
 /** Перерисовать постройки «Гаража» и машины мечты картинками (после загрузки); при откате — кодом. */
 export function applyWorkshopArt(scene: Phaser.Scene) {
-  const ids = garageIds();
-  if (!done.has('buildings') && GARAGE_BUILDINGS.every((n) => hasArt(scene, ART.building(n)))) {
-    done.add('buildings');
-    ids.forEach((id, n) => {
-      const name = GARAGE_BUILDINGS[n];
-      const pic = img(scene, hasArt(scene, ART.restored(name)) ? ART.restored(name) : ART.building(name));
-      const ruins = hasArt(scene, ART.ruins(name)) ? img(scene, ART.ruins(name)) : null;
+  for (const d of DISTRICTS) {
+    if (done.has(`buildings:${d}`) || !buildingsReady(scene, d)) continue;
+    done.add(`buildings:${d}`);
+    const names = districtArtNames(d);
+    districtBuildings(d).forEach((b, n) => {
+      const name = names[n];
+      const pic = img(scene, basePic(scene, d, name)!);
+      const ruins = hasArt(scene, ART.ruins(name, d)) ? img(scene, ART.ruins(name, d)) : null;
       for (let step = 0; step <= 3; step++) {
-        const t = canvasTex(scene, buildingKey(id, step), ART_W * ART_RES, ART_H * ART_RES);
+        const t = canvasTex(scene, buildingKey(b.id, step), ART_W * ART_RES, ART_H * ART_RES);
         drawBuildingArt(t.getContext(), step === 0 && ruins ? ruins : pic, step, 31 + n * 7, step === 0 && !!ruins);
         t.refresh();
       }
@@ -158,15 +172,16 @@ export function applyWorkshopArt(scene: Phaser.Scene) {
   onArtFallback(() => {
     done.clear();
     const tex = scene.game.textures;
-    ids.forEach((id, n) => {
-      for (let step = 0; step <= 3; step++) {
-        const t = tex.get(buildingKey(id, step));
-        if (!(t instanceof Phaser.Textures.CanvasTexture)) continue;
-        t.getContext().clearRect(0, 0, t.width, t.height);
-        drawBuildingCode(t.getContext(), id, step, 31 + n * 7);
-        t.refresh();
-      }
-    });
+    for (const d of DISTRICTS)
+      districtBuildings(d).forEach(({ id }, n) => {
+        for (let step = 0; step <= 3; step++) {
+          const t = tex.get(buildingKey(id, step));
+          if (!(t instanceof Phaser.Textures.CanvasTexture)) continue;
+          t.getContext().clearRect(0, 0, t.width, t.height);
+          drawBuildingCode(t.getContext(), id, step, 31 + n * 7);
+          t.refresh();
+        }
+      });
     for (const d of DISTRICTS)
       for (let s = 0; s <= 8; s++) {
         const t = tex.get(dreamCarKey(d, s));

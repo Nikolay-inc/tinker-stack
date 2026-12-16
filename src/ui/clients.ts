@@ -1,11 +1,13 @@
 // Клиенты мастерской (этап 9.4): портреты в круге, всё на canvas. Дед с седаном (кепка-восьмиклинка, очки, седые усы),
 // курьер (кепка козырьком назад, сумка через плечо), гонщица (шлем с поднятым визором, хвост), фермер (соломенная шляпа,
 // комбинезон, румянец), сторож свалки (ушанка, ватник, фонарик). Текстуры client_<id> (CLIENT_TEX) — createClientTextures.
+// С 10В.0 — портреты картинками customers/<id> (в круглой рамке, шляпа выходит за круг), где они загружены.
 
 import Phaser from 'phaser';
 import type { ClientId } from '../core/orders';
 import { CLIENTS } from '../core/orders';
 import { shade, type Ctx } from './paint';
+import { ART, artKey, hasArt } from './art';
 
 export const CLIENT_TEX = 160;
 export const clientKey = (id: ClientId) => `client_${id}`;
@@ -174,10 +176,24 @@ export function drawClient(ctx: Ctx, size: number, id: ClientId) {
   ctx.restore();
 }
 
+/** Холст портрета вдвое плотнее размера на экране: картинка не мылится на телефоне. */
+const ART_RES = 2;
+
 export function createClientTextures(scene: Phaser.Scene) {
   for (const id of CLIENTS) {
     const key = clientKey(id);
     if (scene.textures.exists(key)) continue;
+    const name = ART.customer(id);
+    if (hasArt(scene, name)) {
+      // Картинка вписана в квадрат по высоте, по центру; масштаб текстуры — setScale(… / CLIENT_TEX) у вызова.
+      const pic = scene.textures.get(artKey(name)).getSourceImage() as HTMLImageElement;
+      const size = CLIENT_TEX * ART_RES;
+      const t = scene.textures.createCanvas(key, size, size)!;
+      const k = Math.min(size / pic.width, size / pic.height);
+      t.getContext().drawImage(pic, (size - pic.width * k) / 2, (size - pic.height * k) / 2, pic.width * k, pic.height * k);
+      t.refresh();
+      continue;
+    }
     const t = scene.textures.createCanvas(key, CLIENT_TEX, CLIENT_TEX)!;
     drawClient(t.getContext(), CLIENT_TEX, id);
     t.refresh();

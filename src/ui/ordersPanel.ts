@@ -10,7 +10,7 @@ import { REP_TIERS } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { claimOrderNow, ordersNow, repNow, takeNewTier } from '../orders';
 import { markTip, tipSeen } from '../tutorial';
-import { clientKey, CLIENT_TEX, createClientTextures } from './clients';
+import { clientKey, createClientTextures } from './clients';
 import { drawBolt, drawCoin, richText } from './currency';
 import { Button, drawIcon } from './draw';
 import { Modal } from './Modal';
@@ -42,7 +42,8 @@ function card(scene: Phaser.Scene, w: number, q: Order, onClaim: () => void) {
   const px = -w / 2 + 80;
   bg.fillStyle(0x000000, 0.3);
   bg.fillCircle(px, 4, 62);
-  const face = scene.add.image(px, 0, clientKey(q.client)).setScale(120 / CLIENT_TEX);
+  const face = scene.add.image(px, 0, clientKey(q.client));
+  face.setScale(120 / face.width);
   bg.lineStyle(4, C.brass, 1);
   bg.strokeCircle(px, 0, 61);
   c.add([bg, face]);

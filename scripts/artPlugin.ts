@@ -11,6 +11,8 @@ const RESOLVED = '\0' + ID;
 const IMAGE = /\.(png|webp|jpe?g)$/i;
 /** Не для игры: образец экрана и описание набора — в сборку не кладём. */
 const NOT_GAME = /^(preview_.*|README\d*\.md)$/i;
+/** Не для игры (10В.0): иконка приложения из Figma — исходник для `npm run icons`, не в список картинок и не в сборку. */
+const NOT_GAME_DIRS = ['brand'];
 
 /** Файлы картинок папки (рекурсивно): путь от папки через «/» и размер в байтах, по алфавиту. */
 export function scanArt(dir: string): { p: string; b: number }[] {
@@ -20,7 +22,9 @@ export function scanArt(dir: string): { p: string; b: number }[] {
     for (const name of readdirSync(d).sort()) {
       const full = join(d, name);
       const st = statSync(full);
-      if (st.isDirectory()) walk(full);
+      if (st.isDirectory()) {
+        if (d !== dir || !NOT_GAME_DIRS.includes(name)) walk(full);
+      }
       else if (IMAGE.test(name) && !NOT_GAME.test(name)) out.push({ p: relative(dir, full).split(sep).join('/'), b: st.size });
     }
   };
@@ -47,7 +51,7 @@ export function artManifest(dir = 'public/art'): Plugin {
     // Vite копирует public/ целиком — убираем из сборки (и из APK) образец экрана и описание.
     closeBundle() {
       if (!existsSync(outArt)) return;
-      for (const name of readdirSync(outArt)) if (NOT_GAME.test(name)) rmSync(join(outArt, name));
+      for (const name of readdirSync(outArt)) if (NOT_GAME.test(name) || NOT_GAME_DIRS.includes(name)) rmSync(join(outArt, name), { recursive: true });
     },
     name: 'tinker-art-manifest',
     resolveId: (id) => (id === ID ? RESOLVED : undefined),

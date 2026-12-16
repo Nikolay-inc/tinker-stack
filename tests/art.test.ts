@@ -43,6 +43,9 @@ describe('рисованная графика (этап 10Б.1)', () => {
     writeFileSync(join(dir, 'pieces', 'nut_red.png'), 'xx');
     writeFileSync(join(dir, 'preview_level.png'), 'xxxx');
     writeFileSync(join(dir, 'README.md'), '#');
+    // Иконка приложения (10В.0) — не картинка игры.
+    mkdirSync(join(dir, 'brand'));
+    writeFileSync(join(dir, 'brand', 'app_icon.webp'), 'xxx');
     expect(scanArt(dir)).toEqual([{ p: 'pieces/nut_red.png', b: 2 }]);
     expect(scanArt(join(dir, 'nope'))).toEqual([]);
   });
