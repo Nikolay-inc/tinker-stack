@@ -48,7 +48,7 @@ import { createMapTextures, GROUND_TILE, groundKey, LIGHT_AT, propKey } from '..
 import { WORLD_SIZE } from '../levels/worlds';
 import { ART, artKey, hasArt, loadArt } from '../ui/art';
 import { applyWorkshopArt, carArtNames } from '../ui/artWorkshop';
-import { BLEND, decorName, decorPlan, GROUND, groundScale, ROAD_W as ART_ROAD_W, ROAD_X, trackLayout } from '../ui/trackArt';
+import { BLEND, decorName, decorPlan, GROUND, groundScale, roadCx, ROAD_W as ART_ROAD_W, ROAD_X, trackLayout, type CurvePoint } from '../ui/trackArt';
 import { raccoonArt } from '../ui/artRaccoon';
 import { iconObj } from '../ui/currency';
 import { pushBack } from '../backNav';
@@ -84,6 +84,8 @@ export class MenuScene extends Phaser.Scene {
   private syncedOnce = false;
   /** Трасса картинками (10В.4): земля track/ground_*, прямая дорога, боксы по сторонам, декор, ворота на дороге. */
   private art = false;
+  /** Ось дороги трассы картинками (змейка между боксами); пусто — дорога прямая (рендер без WebGL). */
+  private curve: CurvePoint[] = [];
   private gateX: number[] = [];
 
   constructor() {
@@ -287,22 +289,27 @@ export class MenuScene extends Phaser.Scene {
   private buildMap(p: Progress) {
     const breaks = [WORLD_SIZE, WORLD_SIZE * 2];
     this.layout = mapLayout(SLOTS.length, breaks);
+    this.curve = [];
     this.map = this.add.container(0, 0).setDepth(0);
     createMapTextures(this);
     this.art = WORLDS.every((w) => hasArt(this, ART.ground(w.id))) && Object.values(ART.box).every((n) => hasArt(this, n));
     if (this.art) {
-      // Трасса картинками (10В.4): прямая дорога по плитке земли мира, боксы по сторонам, декор — спрайтами.
-      const art = trackLayout(this.layout);
+      // Трасса картинками (10В.4): земля плиткой мира, дорога змейкой между боксами (полоса по кривой — только
+      // WebGL, иначе прямая), боксы по сторонам, декор — спрайтами.
+      const challenge = (n: number) => SLOTS[n - 1].challenge;
+      const zigzag = this.game.renderer.type === Phaser.WEBGL;
+      const art = trackLayout(this.layout, challenge, zigzag);
       this.layout = art;
       this.gateX = art.gateX;
+      if (zigzag) this.curve = art.curve;
       const zones = WORLDS.map((w) => w.id as Zone);
       const edges = [this.layout.height + 900, ...this.layout.gates, -900];
       zones.forEach((zone, k) => this.drawGround(zone, edges[k + 1], edges[k], k > 0));
-      for (const d of decorPlan(this.layout, zones, (n) => SLOTS[n - 1].challenge)) {
+      for (const d of decorPlan(art, zones, challenge)) {
         const name = decorName(d.zone, d.name);
         if (!hasArt(this, name)) continue;
         const img = this.add.image(d.x, d.base, artKey(name)).setOrigin(0.5, 1);
-        img.setDisplaySize(d.w, d.h).setFlipX(d.side > 0 && !d.big);
+        img.setDisplaySize(d.w, d.h).setFlipX(d.side > 0);
         this.addCulled(img, d.base - d.h, d.base);
       }
     } else this.buildCodeMap();
@@ -360,23 +367,102 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /**
-   * Участок мира от y0 до y1: земля плиткой на всю ширину и прямая дорога по оси, кусками по высоте экрана
-   * (для отсечения). Над воротами (blend) земля и дорога мира выше заходят на мир ниже и тают за BLEND.
+   * Участок мира от y0 до y1: земля плиткой на всю ширину, кусками по высоте экрана (для отсечения), и дорога —
+   * змейкой по кривой (`drawCurvedRoad`) или прямая по оси. Над воротами (blend) земля и дорога мира выше заходят
+   * на мир ниже и тают за BLEND — у ворот дорога прямая, поэтому полоса перехода тоже прямая.
    */
   private drawGround(zone: Zone, y0: number, y1: number, blend: boolean) {
     const { ground, road } = this.groundTextures(zone);
     const k = groundScale(zone);
-    const strip = (yA: number, h: number, alpha?: [number, number]) => {
+    const strip = (yA: number, h: number, withRoad: boolean, alpha?: [number, number]) => {
       const g = this.add.tileSprite(-W, yA, W * 3, h, ground).setOrigin(0).setTileScale(k);
       g.setTilePosition(-W / k, yA / k);
-      const r = this.add.tileSprite(ROAD_X - ART_ROAD_W / 2, yA, ART_ROAD_W, h, road).setOrigin(0).setTileScale(k);
-      r.setTilePosition(0, yA / k);
-      if (alpha) for (const o of [g, r]) o.setAlpha(alpha[0], alpha[0], alpha[1], alpha[1]);
-      this.addCulled(g, yA, yA + h);
-      this.addCulled(r, yA, yA + h);
+      const parts = [g];
+      if (withRoad) {
+        const r = this.add.tileSprite(ROAD_X - ART_ROAD_W / 2, yA, ART_ROAD_W, h, road).setOrigin(0).setTileScale(k);
+        r.setTilePosition(0, yA / k);
+        parts.push(r);
+      }
+      for (const o of parts) {
+        if (alpha) o.setAlpha(alpha[0], alpha[0], alpha[1], alpha[1]);
+        this.addCulled(o, yA, yA + h);
+      }
     };
-    for (let y = y0; y < y1; y += 1920) strip(y, Math.min(1920, y1 - y));
-    if (blend) strip(y1, BLEND, [1, 0]);
+    const curved = this.curve.length > 0;
+    for (let y = y0; y < y1; y += 1920) strip(y, Math.min(1920, y1 - y), !curved);
+    if (curved) this.drawCurvedRoad(zone, y0, y1);
+    if (blend) strip(y1, BLEND, true, [1, 0]);
+  }
+
+  /**
+   * Дорога змейкой: полоса дороги мира (Phaser Rope — текстура вдоль точек) от y1 вверх до y0. Точки — через равные
+   * отрезки длины дороги, поэтому разметка и бордюры не тянутся на изгибах. Текстура — дорога плитки, повёрнутая
+   * вдоль и повторённая ROAD_REPEAT раз; куски по её длине стыкуются (выше y0 кусок заходит под землю мира выше).
+   */
+  private drawCurvedRoad(zone: Zone, y0: number, y1: number) {
+    const REPEAT = 4;
+    const PER = 24;
+    const { road } = this.groundTextures(zone);
+    const key = `${road}_along`;
+    const k = groundScale(zone);
+    const src = this.textures.get(road).getSourceImage() as HTMLCanvasElement;
+    const len = src.height * k;
+    if (!this.textures.exists(key)) {
+      const t = this.textures.createCanvas(key, Math.round(len * REPEAT), ART_ROAD_W)!;
+      for (let j = 0; j < REPEAT; j++) {
+        // Перестановка осей: вдоль плитки (y) — вдоль текстуры (x).
+        t.context.setTransform(0, (ART_ROAD_W / src.width), k, 0, j * len, 0);
+        t.context.drawImage(src, 0, 0);
+      }
+      t.refresh();
+    }
+    // Ось дороги снизу вверх с длиной пути.
+    const ys: number[] = [];
+    const xs: number[] = [];
+    const ss: number[] = [];
+    let acc = 0;
+    for (let y = y1; ; y -= 2) {
+      const x = roadCx(this.curve, y);
+      if (ys.length) acc += Math.hypot(x - xs[xs.length - 1], 2);
+      ys.push(y);
+      xs.push(x);
+      ss.push(acc);
+      if (y < y0 - len * REPEAT) break;
+    }
+    const at = (s: number) => {
+      let i = 0;
+      while (i < ss.length - 2 && ss[i + 1] < s) i++;
+      const f = (s - ss[i]) / (ss[i + 1] - ss[i] || 1);
+      return { x: xs[i] + (xs[i + 1] - xs[i]) * f, y: ys[i] + (ys[i + 1] - ys[i]) * f };
+    };
+    const chunk = len * REPEAT;
+    const curve = this.curve;
+    for (let s0 = 0; ; s0 += chunk) {
+      const pts = Array.from({ length: PER * REPEAT + 1 }, (_, m) => at(s0 + (m * chunk) / (PER * REPEAT)));
+      const rope = this.add.rope(0, 0, key, undefined, pts, true);
+      // Края полосы — по касательной к оси дороги, а не по соседним точкам: у Phaser на концах куска перпендикуляр
+      // считается по одному соседу, и на изгибе между кусками видна щель-клин.
+      const half = ART_ROAD_W / 2;
+      rope.updateVertices = function (this: Phaser.GameObjects.Rope) {
+        this.dirty = false;
+        pts.forEach((p, m) => {
+          const tx = roadCx(curve, p.y - 1) - roadCx(curve, p.y + 1);
+          const len = Math.hypot(tx, 2);
+          // Ось идёт вверх: касательная (tx, −2); перпендикуляр как у Phaser — (ty, −tx).
+          const px = (-2 / len) * half;
+          const py = (-tx / len) * half;
+          this.vertices[m * 4] = p.x + px;
+          this.vertices[m * 4 + 1] = p.y + py;
+          this.vertices[m * 4 + 2] = p.x - px;
+          this.vertices[m * 4 + 3] = p.y - py;
+        });
+        return this;
+      };
+      rope.dirty = true;
+      const top = Math.min(...pts.map((p) => p.y));
+      this.addCulled(rope, top - ART_ROAD_W, Math.max(...pts.map((p) => p.y)) + ART_ROAD_W);
+      if (top <= y0) break;
+    }
   }
 
   /** Енот-механик — маркер текущего уровня; рядом машина мечты «Гаража», если собрана. */

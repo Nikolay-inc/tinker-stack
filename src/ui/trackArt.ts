@@ -1,10 +1,12 @@
 // Трасса картинками (этап 10В.4) — чистые функции без Phaser, с тестом (tests/trackArt.test.ts).
 // Земля мира — плитка track/ground_<мир> с прямой дорогой посередине, бесшовная по вертикали. Из неё в сцене
 // режутся две текстуры: земля без дороги (боковая полоса плитки и её зеркало — бесшовно и по ширине) и сама дорога
-// (средняя полоса). Дорога прямая по оси экрана, боксы уровней стоят по очереди слева и справа от неё (y — прежний,
-// mapLayout). Декор — спрайты track/decor/<мир>/*, расставлены детерминированно (сид — номер ближайшего уровня).
+// (средняя полоса). Дорога вьётся змейкой (`curve`): на высоте каждого бокса уходит от него на SWING, у ворот
+// миров — прямо по оси; боксы стоят по очереди слева и справа, шаг по высоте — ART_STEP (шире, чем у трассы в
+// коде: дорога проходит между боксами, не задевая углов). Декор — спрайты track/decor/<мир>/*, расставлены
+// детерминированно (сид — номер ближайшего уровня).
 
-import { carSpot, CHALLENGE_R, NODE_R, type MapLayout, type Zone } from './mapLayout';
+import { carSpot, CHALLENGE_R, GAP, MARGIN_BOTTOM, NODE_R, STEP, type MapLayout, type Zone } from './mapLayout';
 import { W } from './theme';
 
 /** Ширина дороги на карте (единицы раскладки). */
@@ -34,8 +36,16 @@ export const groundScale = (z: Zone) => ROAD_W / (GROUND[z].road[1] - GROUND[z].
 /** Высота бокса уровня (испытание крупнее). */
 export const BOX_H = 184;
 export const CHALLENGE_BOX_H = 212;
-/** Центр бокса — сбоку от дороги: половина дороги, зазор и половина бокса. */
-export const BOX_OFF = ROAD_W / 2 + 22 + 98;
+/** Шаг между уровнями по высоте (у трассы в коде — STEP). */
+export const ART_STEP = 440;
+/** Насколько дорога на высоте бокса уходит от оси в сторону от него. */
+export const SWING = 140;
+/**
+ * Центр бокса от оси поля: на изгибе дорога не ближе 22 к боксу с табличкой звёзд (посчитано по кривой с наклоном
+ * полосы); испытание крупнее — дальше.
+ */
+export const BOX_OFF = 208;
+export const CHALLENGE_OFF = 244;
 
 export interface Rect {
   x0: number;
@@ -51,16 +61,120 @@ export function boxRect(p: { x: number; y: number }, challenge: boolean): Rect {
   return { x0: p.x - h * 0.52, x1: p.x + h * 0.52, y0: p.y - h * 0.55, y1: p.y + h * 0.45 + 46 };
 }
 
-/** Дорога на высотах y0…y1 (прямоугольник полосы). */
-export const roadRect = (y0: number, y1: number): Rect => ({ x0: ROAD_X - ROAD_W / 2, x1: ROAD_X + ROAD_W / 2, y0, y1 });
-
 /** Ворота мира на дороге (столбы, шлагбаум, табличка): прямоугольник над и под линией ворот. */
 export const gateRect = (gy: number): Rect => ({ x0: ROAD_X - 330, x1: ROAD_X + 330, y0: gy - 470, y1: gy + 205 });
 
-/** Раскладка трассы картинками: боксы по очереди слева и справа от прямой дороги (первый уровень — слева). */
-export function trackLayout(layout: MapLayout): MapLayout & { gateX: number[] } {
-  const pos = layout.pos.map((p, i) => ({ x: ROAD_X + (i % 2 === 0 ? -1 : 1) * BOX_OFF, y: p.y }));
-  return { ...layout, pos, gateX: layout.gates.map(() => ROAD_X) };
+/**
+ * Опорная точка оси дороги: в ней дорога вертикальна. Между соседними точками — S-образный переход: дуга радиуса
+ * TURN_R от каждой точки и прямая между дугами (центральная симметрия относительно середины), поэтому внутренний
+ * бордюр на изгибе не сходится в угол (радиус больше половины дороги).
+ */
+export interface CurvePoint {
+  y: number;
+  x: number;
+}
+export type TrackLayout = MapLayout & { gateX: number[]; curve: CurvePoint[] };
+
+/** Радиус дуги изгиба по оси дороги (внутренний бордюр — TURN_R − ROAD_W / 2). */
+export const TURN_R = 215;
+
+/** x на нижней половине перехода a → b (y от a.y до середины), y убывает вверх. */
+function halfTurn(a: CurvePoint, b: CurvePoint, y: number): number {
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+  const sgn = Math.sign(a.x - b.x);
+  const w = Math.abs(a.x - mx);
+  const h = Math.abs(a.y - my);
+  // Дуга не больше, чем позволяет переход (иначе касательной из середины нет).
+  const r = Math.min(TURN_R, ((w * w + h * h) / (2 * w)) * 0.98);
+  const cx = a.x - sgn * r;
+  const dx = mx - cx;
+  const dy = my - a.y;
+  const L = Math.hypot(dx, dy);
+  const th = Math.atan2(dy, dx);
+  const al = Math.acos(r / L);
+  let tx = mx;
+  let ty = my;
+  for (const s of [1, -1]) {
+    const px = cx + r * Math.cos(th + s * al);
+    const py = a.y + r * Math.sin(th + s * al);
+    if (sgn * (px - cx) > 0 && py <= a.y && py >= my) {
+      tx = px;
+      ty = py;
+    }
+  }
+  if (y >= ty) return cx + sgn * Math.sqrt(Math.max(0, r * r - (y - a.y) ** 2));
+  return tx + ((mx - tx) * (y - ty)) / (my - ty);
+}
+
+/** x оси дороги на высоте y (опорные точки — снизу вверх, y убывает); выше и ниже крайних — прямо. */
+export function roadCx(curve: readonly CurvePoint[], y: number): number {
+  if (y >= curve[0].y) return curve[0].x;
+  const last = curve[curve.length - 1];
+  if (y <= last.y) return last.x;
+  let i = 0;
+  while (curve[i + 1].y > y) i++;
+  const a = curve[i];
+  const b = curve[i + 1];
+  if (Math.abs(a.x - b.x) < 0.5) return a.x;
+  const my = (a.y + b.y) / 2;
+  return y >= my ? halfTurn(a, b, y) : a.x + b.x - halfTurn(a, b, a.y + b.y - y);
+}
+
+/** Половина ширины дороги по горизонтали на высоте y: полоса ROAD_W поперёк наклонной оси шире по x. */
+export function roadHalf(curve: readonly CurvePoint[], y: number): number {
+  const s = (roadCx(curve, y - 1) - roadCx(curve, y + 1)) / 2;
+  return (ROAD_W / 2) * Math.sqrt(1 + s * s);
+}
+
+/** Заходит ли прямоугольник (с запасом) на дорогу: проверка по высоте с шагом 8. */
+export function roadHits(curve: readonly CurvePoint[], r: Rect, pad = PAD): boolean {
+  for (let y = r.y0; ; y = Math.min(r.y1, y + 8)) {
+    const c = roadCx(curve, y);
+    const h = roadHalf(curve, y);
+    if (r.x0 < c + h + pad && r.x1 > c - h - pad) return true;
+    if (y >= r.y1) return false;
+  }
+}
+
+/** Самый левый и правый край дороги на высотах y0…y1. */
+export function roadSpanArt(curve: readonly CurvePoint[], y0: number, y1: number): { lo: number; hi: number } {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let y = y0; ; y = Math.min(y1, y + 8)) {
+    const c = roadCx(curve, y);
+    const h = roadHalf(curve, y);
+    lo = Math.min(lo, c - h);
+    hi = Math.max(hi, c + h);
+    if (y >= y1) return { lo, hi };
+  }
+}
+
+/**
+ * Раскладка трассы картинками: шаг уровней ART_STEP, боксы по очереди слева и справа (первый уровень — слева),
+ * дорога змейкой между ними (у бокса уходит от него на SWING), у ворот миров — прямо по оси. zigzag: false —
+ * прямая дорога (рендер без WebGL не рисует полосу по кривой).
+ */
+export function trackLayout(layout: MapLayout, challenge: (num: number) => boolean = () => false, zigzag = true): TrackLayout {
+  const n = layout.pos.length;
+  // Сколько ворот ниже уровня i (по прежней раскладке) — столько промежутков GAP под ним.
+  const gapsBelow = (i: number) => layout.gates.filter((g) => g > layout.pos[i].y).length;
+  const height = layout.height + (n - 1) * (ART_STEP - STEP);
+  const yOf = (i: number) => height - MARGIN_BOTTOM - i * ART_STEP - gapsBelow(i) * GAP;
+  const side = (i: number) => (i % 2 === 0 ? -1 : 1);
+  const pos = layout.pos.map((_, i) => ({ x: ROAD_X + side(i) * (challenge(i + 1) ? CHALLENGE_OFF : BOX_OFF), y: yOf(i) }));
+  const gates = layout.gates.map((g) => {
+    const b = layout.pos.findIndex((p) => p.y < g);
+    return yOf(b) + (ART_STEP + GAP) / 2;
+  });
+  const curve: CurvePoint[] = [{ y: height + 2000, x: ROAD_X }, { y: pos[0].y + ART_STEP, x: ROAD_X }];
+  pos.forEach((p, i) => {
+    const g = gates.find((gy) => gy < curve[curve.length - 1].y && gy > p.y);
+    if (g !== undefined) curve.push({ y: g + 150, x: ROAD_X }, { y: g - 150, x: ROAD_X });
+    curve.push({ y: p.y, x: zigzag ? ROAD_X - side(i) * SWING : ROAD_X });
+  });
+  curve.push({ y: pos[n - 1].y - ART_STEP, x: ROAD_X }, { y: -2000, x: ROAD_X });
+  return { height, pos, gates, gateX: gates.map(() => ROAD_X), curve };
 }
 
 /** Мир на высоте y: ниже первых ворот — первый, дальше по воротам вверх. */
@@ -155,10 +269,9 @@ function rand(seed: number) {
   };
 }
 
-/** Что занято на карте: дорога, боксы с табличками, место енота у каждого бокса, ворота. */
+/** Что занято на карте, кроме дороги (её проверяет roadHits): боксы с табличками, место енота у бокса, ворота. */
 export function trackObstacles(layout: MapLayout, challenge: (num: number) => boolean): Rect[] {
   return [
-    roadRect(-1e5, 1e5),
     ...layout.pos.map((p, i) => boxRect(p, challenge(i + 1))),
     ...layout.pos.map((_, i) => carSpot(layout, i + 1, challenge(i + 1) ? CHALLENGE_R : NODE_R).box),
     ...layout.gates.map(gateRect),
@@ -171,7 +284,7 @@ export function trackObstacles(layout: MapLayout, challenge: (num: number) => bo
  * треть, остальные — больше чем на четверть; предмет не переходит границу миров; 2–4 объекта на высоту экрана
  * с каждой стороны. Порядок — по нижнему краю (кто ниже — тот впереди, рисуется позже).
  */
-export function decorPlan(layout: MapLayout, zones: readonly Zone[], challenge: (num: number) => boolean = () => false): DecorSprite[] {
+export function decorPlan(layout: TrackLayout, zones: readonly Zone[], challenge: (num: number) => boolean = () => false): DecorSprite[] {
   const taken = trackObstacles(layout, challenge);
   const out: DecorSprite[] = [];
   const nearest = (y: number) => {
@@ -203,15 +316,16 @@ export function decorPlan(layout: MapLayout, zones: readonly Zone[], challenge: 
         const w = Math.round(kind.w * k);
         const h = Math.round(kind.h * k);
         const cut = kind.big ? w / 3 : w / 4;
-        // Между краем поля (с допустимой обрезкой) и дорогой.
-        const lo = side < 0 ? -cut + w / 2 : ROAD_X + ROAD_W / 2 + PAD + w / 2 + 1;
-        const hi = side < 0 ? ROAD_X - ROAD_W / 2 - PAD - w / 2 - 1 : W + cut - w / 2;
+        // Между краем поля (с допустимой обрезкой) и дорогой на высоте предмета.
+        const road = roadSpanArt(layout.curve, base - h, base);
+        const lo = side < 0 ? -cut + w / 2 : road.hi + PAD + w / 2 + 1;
+        const hi = side < 0 ? road.lo - PAD - w / 2 - 1 : W + cut - w / 2;
         if (hi < lo) continue;
         const x = Math.round(lo + r() * (hi - lo));
         const d: DecorSprite = { zone, name: kind.name, x, base: Math.round(base), w, h, big: !!kind.big, side };
         const rect = decorRect(d);
         if (rect.y0 < top || rect.y1 > bottom || crossesGate(rect)) continue;
-        if (taken.some((o) => hit(rect, o)) || out.some((o) => hit(rect, decorRect(o)))) continue;
+        if (roadHits(layout.curve, rect) || taken.some((o) => hit(rect, o)) || out.some((o) => hit(rect, decorRect(o)))) continue;
         // Не гуще DENSITY.max на экран: соседний предмет этой стороны — не ближе шага.
         if (out.some((o) => o.side === side && Math.abs(o.base - d.base) < MIN_GAP)) continue;
         placed = d;
@@ -224,3 +338,4 @@ export function decorPlan(layout: MapLayout, zones: readonly Zone[], challenge: 
   }
   return out.sort((a, b) => a.base - b.base);
 }
+
