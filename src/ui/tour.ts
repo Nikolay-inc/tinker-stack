@@ -5,7 +5,8 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { markTip, tipSeen, type TipId } from '../tutorial';
-import { HAND_TIP } from './draw';
+import { Button, HAND_TIP } from './draw';
+import { type Box, handPose, placeTour } from './tourPlace';
 import { FACE_TEX, faceKey, myAvatar } from './raccoon';
 import { C, W } from './theme';
 import { uiText } from './UIText';
@@ -23,6 +24,10 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
   scene.time.delayedCall(delay, () => {
     if (!scene.scene.isActive()) return;
     markTip(id);
+    // Тексты и кнопки экрана — до появления облачка (10В.1): пузырь и рука их не закрывают.
+    const obstacles = screenBoxes(scene);
+    const v = scene.cameras.main.worldView;
+    const view = { x: Math.max(v.x, 0), y: v.y, w: Math.min(v.right, W) - Math.max(v.x, 0), h: v.height };
     const c = scene.add.container(0, 0).setDepth(80);
     const dim = scene.add.rectangle(W / 2, 960, W * 4, 6000, 0x120a05, 0.45).setInteractive();
     const bubble = scene.add.container(0, 0);
@@ -43,10 +48,8 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
       const FACE = 104;
       const bw = Math.min(W - 80, label.width + 90 + FACE + 20);
       const bh = Math.max(label.height + 60, FACE + 24);
-      // Облачко над элементом (если сверху мало места — под ним).
-      const above = s.y - bh - 150 > 120;
-      const by = above ? s.y - 110 - bh / 2 : s.y + 170 + bh / 2;
-      const bx = Phaser.Math.Clamp(s.x, bw / 2 + 40, W - bw / 2 - 40);
+      const pl = placeTour(s, { w: bw, h: bh }, obstacles, view);
+      const { bx, by, above } = pl;
       const g = scene.add.graphics();
       g.fillStyle(0x000000, 0.3);
       g.fillRoundedRect(bx - bw / 2 + 6, by - bh / 2 + 10, bw, bh, 28);
@@ -55,12 +58,24 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
       const tx = Phaser.Math.Clamp(s.x, bx - bw / 2 + 40, bx + bw / 2 - 40);
       if (above) g.fillTriangle(tx - 24, by + bh / 2 - 2, tx + 24, by + bh / 2 - 2, tx, by + bh / 2 + 28);
       else g.fillTriangle(tx - 24, by - bh / 2 + 2, tx + 24, by - bh / 2 + 2, tx, by - bh / 2 - 28);
+      // Облачко далеко от элемента (рядом всё занято) — к нему ведёт пунктир от хвостика.
+      const tipY = above ? by + bh / 2 + 28 : by - bh / 2 - 28;
+      const dist = Math.hypot(s.x - tx, s.y - tipY);
+      if (dist > 220) {
+        const n = Math.floor((dist - 120) / 34);
+        for (let k = 1; k <= n; k++) {
+          const f = (k * 34) / dist;
+          g.fillCircle(tx + (s.x - tx) * f, tipY + (s.y - tipY) * f, 7);
+        }
+      }
       label.setPosition(bx + (FACE + 20) / 2, by);
       const face = scene.add.image(bx - bw / 2 + 30 + FACE / 2, by + 4, faceKey(myAvatar().id)).setScale((FACE * 1.15) / FACE_TEX);
       bubble.add([g, face, label]);
       // Рука «нажимает» на элемент.
       scene.tweens.killTweensOf(hand);
-      hand.setPosition(s.x + 16, s.y + 16).setScale(0.75);
+      // Рука снизу от элемента (палец вверх), а если там тексты и кнопки — сбоку или сверху.
+      const hp = handPose(pl.hand, pl.shift);
+      hand.setPosition(s.x + hp.dx, s.y + hp.dy).setAngle(hp.angle).setScale(0.75);
       scene.tweens.add({ targets: hand, scale: 0.64, duration: 160, yoyo: true, hold: 120, repeat: -1, repeatDelay: 500 });
     };
     c.setAlpha(0);
@@ -74,4 +89,21 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
     c.once(Phaser.GameObjects.Events.DESTROY, offBack);
     show();
   });
+}
+
+/** Прямоугольники видимых текстов и кнопок сцены (кнопка — целиком, без её подписи) в координатах мира. */
+export function screenBoxes(scene: Phaser.Scene): Box[] {
+  const out: Box[] = [];
+  const walk = (list: Phaser.GameObjects.GameObject[]) => {
+    for (const o of list) {
+      const v = o as Phaser.GameObjects.GameObject & { visible?: boolean; alpha?: number };
+      if (v.visible === false || v.alpha === 0) continue;
+      if (o instanceof Button || o instanceof Phaser.GameObjects.Text) {
+        const r = (o as Phaser.GameObjects.Text).getBounds();
+        if (r.width > 0 && r.height > 0) out.push({ x: r.x, y: r.y, w: r.width, h: r.height });
+      } else if (o instanceof Phaser.GameObjects.Container) walk(o.list);
+    }
+  };
+  walk(scene.children.list);
+  return out;
 }

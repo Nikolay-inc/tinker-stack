@@ -85,7 +85,8 @@ export class ShopScene extends Phaser.Scene {
     addTabBar(this, 'Shop', rowY + 40, go);
     addTabBackground(this, topY, rowY, avoid);
     // Первый вход — енот рассказывает, что здесь продаётся; первый взгляд на скины — что это и откуда берутся.
-    if (this.tab === 'skins') showTour(this, 'tour_skins', [{ x: W / 2, y: area.top + 46, text: t('tour_skins') }]);
-    else showTour(this, 'tour_shop', [{ x: W / 2, y: tabY, text: t('tour_shop') }]);
+    // Рука показывает вкладку витрины; место облачка выбирает showTour (не закрывает заголовок и карточки).
+    if (this.tab === 'skins') showTour(this, 'tour_skins', [{ x: W / 2 + 232, y: tabY, text: t('tour_skins') }]);
+    else showTour(this, 'tour_shop', [{ x: W / 2 - 232, y: tabY, text: t('tour_shop') }]);
   }
 }

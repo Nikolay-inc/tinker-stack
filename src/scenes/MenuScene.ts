@@ -16,7 +16,7 @@ import { FACE_TEX, faceKey, myAvatar, raccoonKey } from '../ui/raccoon';
 import { createCarTextures, dreamCarKey } from '../ui/workshopArt';
 import { setMusicMood, sfx, worldMood } from '../audio';
 import { Account } from '../cloud/account';
-import { LEVELS, levelByNum, SLOTS, worldOfNum, WORLDS, type Slot } from '../levels/index';
+import { LEVELS, levelByNum, SLOTS, WORLDS, type Slot } from '../levels/index';
 import { loadProgress, type Progress } from '../storage';
 import { Button, drawIcon, drawStar, HAND_TIP, text } from '../ui/draw';
 import { currentView, edgeRows, keepFitted, stretchLayout, type ViewRect } from '../ui/viewport';
@@ -186,11 +186,13 @@ export class MenuScene extends Phaser.Scene {
     new Button(this, W / 2, rowY - PLAY_UP, { w: 420, h: 136, icon: 'play', label: t('map_play'), primary: true, fontSize: 54, onClick: playNext }).setDepth(21);
     // «Смена из 14 заказов» (этап 9.3): после обучения — кнопка-планшет справа от «Играть»; заказ дня не закрыт — пульсирует.
     const shiftX = W / 2 + 330;
+    const shiftY = rowY - PLAY_UP - 18;
     if (shiftUnlocked()) {
       const open = shiftAvailable();
-      const sb = new Button(this, shiftX, rowY - PLAY_UP, {
-        w: 136,
-        h: 136,
+      // Кнопка чуть выше «Играть» — под ней подпись, до панели вкладок.
+      const sb = new Button(this, shiftX, shiftY, {
+        w: 120,
+        h: 120,
         icon: 'clipboard',
         primary: open,
         onClick: () => {
@@ -199,6 +201,10 @@ export class MenuScene extends Phaser.Scene {
         },
       }).setDepth(21);
       sb.pulse(open);
+      // Подпись — что открывает кнопка; бейдж — сегодняшняя награда смены ещё не получена (10В.1).
+      if (open) sb.setBadge('1');
+      const cap = text(this, shiftX, shiftY + 84, t('map_shift'), 28, '#f2e3b0', true, { w: 200 }).setDepth(21);
+      cap.setShadow(0, 2, '#000000', 6, true, true);
     }
     const barY = rowY + 40;
     addTabBar(this, 'Menu', barY, go);
@@ -241,7 +247,7 @@ export class MenuScene extends Phaser.Scene {
 
     if (!tipSeen('tabs')) this.time.delayedCall(700, () => this.showTabsTip(barY));
     // Смена открылась — один раз енот показывает кнопку (не вместе с другими окнами: знакомство с валютами — раньше).
-    else if (shiftUnlocked() && tipSeen('currency') && !tipSeen('shift')) showTour(this, 'shift', [{ x: shiftX, y: rowY - PLAY_UP, text: t('tour_shift') }], 700);
+    else if (shiftUnlocked() && tipSeen('currency') && !tipSeen('shift')) showTour(this, 'shift', [{ x: shiftX, y: shiftY, text: t('tour_shift') }], 700);
     // Обучение пройдено — один раз знакомим с валютами (дальше они только значками). Не вместе с подсказкой вкладок.
     else if (tutorialDone() && !tipSeen('currency')) {
       this.time.delayedCall(600, () => {
@@ -790,19 +796,11 @@ export class MenuScene extends Phaser.Scene {
     for (const it of this.culled) it.obj.setVisible(it.y1 >= top && it.y0 <= bottom);
   }
 
-  /** Название мира — того, что посередине экрана. */
+  /** Название мира в шапке — меняется, когда ворота мира пересекают середину экрана (10В.1). */
   private updateWorld() {
     const midY = (this.hudTop + this.hudBottom) / 2 - this.map.y;
-    let best = 1;
-    let bestD = Infinity;
-    this.layout.pos.forEach((q, i) => {
-      const d = Math.abs(q.y - midY);
-      if (d < bestD) {
-        bestD = d;
-        best = i + 1;
-      }
-    });
-    const id = worldOfNum(best).id;
+    const k = this.layout.gates.filter((gy) => midY < gy).length;
+    const id = WORLDS[Math.min(k, WORLDS.length - 1)].id;
     if (id !== this.shownWorld) {
       this.shownWorld = id;
       this.worldTitle.setText(tk(`world.${id}`));

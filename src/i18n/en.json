@@ -354,6 +354,7 @@
   "lock_stuck": "This shelf is locked — build {n, plural, one {# more wheel} other {# more wheels}} to open it",
   "login": "Log in",
   "map_play": "Play",
+  "map_shift": "Shift",
   "map_soon": "Soon",
   "menu_login": "Log in / Sign up",
   "moves_label": "{n, plural, one {move} other {moves}}",

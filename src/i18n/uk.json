@@ -354,6 +354,7 @@
   "lock_stuck": "Полиця на замку — збери {n, plural, one {ще # колесо} few {ще # колеса} many {ще # коліс} other {ще # колеса}}, і вона відкриється",
   "login": "Увійти",
   "map_play": "Грати",
+  "map_shift": "Зміна",
   "map_soon": "Скоро",
   "menu_login": "Увійти / реєстрація",
   "moves_label": "{n, plural, one {хід} few {ходи} many {ходів} other {ходу}}",
