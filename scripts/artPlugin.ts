@@ -10,7 +10,7 @@ const ID = 'virtual:art-manifest';
 const RESOLVED = '\0' + ID;
 const IMAGE = /\.(png|webp|jpe?g)$/i;
 /** Не для игры: образец экрана и описание набора — в сборку не кладём. */
-const NOT_GAME = /^(preview_.*|README\.md)$/i;
+const NOT_GAME = /^(preview_.*|README\d*\.md)$/i;
 
 /** Файлы картинок папки (рекурсивно): путь от папки через «/» и размер в байтах, по алфавиту. */
 export function scanArt(dir: string): { p: string; b: number }[] {

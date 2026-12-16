@@ -79,6 +79,8 @@ export function expectedArt(): string[] {
     ...Object.values(ART.gate),
     ...RACCOON_POSES.map(ART.raccoon),
     ...(['sedan', 'pickup', 'racer'] as const).flatMap((k) => [ART.car(k, false), ART.car(k, true)]),
+    // Кадры реставрации (10В.2); у седана их пока нет — он берёт развалину и собранную.
+    ...(['pickup', 'racer'] as const).flatMap((k) => Array.from({ length: 8 }, (_, i) => `cars/${k}_stage_${i + 1}`)),
     ART.yard,
     ...GARAGE_BUILDINGS.map(ART.building),
   ];
