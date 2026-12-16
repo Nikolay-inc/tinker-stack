@@ -12,7 +12,7 @@ describe.each([
   const MAP_H = Y.h;
   const inside = (r: Rect) => r.x0 >= 0 && r.x1 <= MAP_W && r.y0 >= 0 && r.y1 <= MAP_H;
   const arts = SPOTS.map(artRect);
-  const badges = SPOTS.map(badgeRect);
+  const badges = SPOTS.map((sp) => badgeRect(sp, Y.badge));
   const slots = SLOTS.map(slotRect);
   const solid = [...arts, ...badges, carRect(Y.car)];
 
@@ -27,6 +27,10 @@ describe.each([
     for (let i = 0; i < solid.length; i++)
       for (let j = i + 1; j < solid.length; j++) {
         if (artsMayOverlap && i < arts.length && j < arts.length) continue;
+        // Двор картинкой (10В.3): постройки крупные, площадки тесно — ближняя постройка может заходить на бирку
+        // дальней (бирки рисуются поверх всего и читаются).
+        const n = arts.length;
+        if (artsMayOverlap && i < n && j >= n && j < 2 * n && SPOTS[i].base > SPOTS[j - n].base) continue;
         expect(overlap(solid[i], solid[j]), `${i} × ${j}`).toBe(false);
       }
   });

@@ -21,18 +21,18 @@ import { markTip, tipSeen } from '../tutorial';
 import { richText } from '../ui/currency';
 import { Button, drawIcon, drawStar, HAND_TIP, layoutRow, text } from '../ui/draw';
 import { createMapTextures } from '../ui/mapScenery';
-import { addComingSoon, addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
-import { drawSteelFrame, drawSteelPill, steelWindows } from '../ui/steelPlate';
+import { addComingSoon, addHeader, addTabBackground, addTabBar, TAB_BAR_HALF, type Tab } from '../ui/meta';
+import { drawSteelPill, steelWindows } from '../ui/steelPlate';
 import type { Modal } from '../ui/Modal';
 import { C, W } from '../ui/theme';
 import { showTour } from '../ui/tour';
 import { SPACE, TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
-import { edgeRows, stretchLayout } from '../ui/viewport';
+import { currentView, edgeRows, stretchLayout } from '../ui/viewport';
 import { applyWorkshopArt, artRoadKey, artYardOn, workshopArtNames } from '../ui/artWorkshop';
 import { ART, artKey, checkLoaded, queueArt } from '../ui/art';
 import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, createDecorTextures, createYardTextures, decorTexKey, dreamCarKey, hasArt, roadKey } from '../ui/workshopArt';
-import { ART_H, ART_YARD, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, mapScale, SIGN_H, SIGN_W, YARD_BOTTOM, YARD_K, YARD_SRC, YARD_TOP, type YardLayout } from '../ui/workshopLayout';
+import { ART_H, ART_YARD, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, SIGN_H, SIGN_W, type YardLayout } from '../ui/workshopLayout';
 import { buildingName, carStageName, drawLampAt, showBuilding, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
 import { tuningGift, workshopNow } from '../workshopStore';
 import { showTools } from '../ui/toolsPanel';
@@ -58,6 +58,12 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private mapS = 1;
   private mapX = 0;
   private mapY = 0;
+  /** Прокрутка двора (10В.3): пределы, перетаскивание и было ли движение (тогда тап не открывает окно). */
+  private scrollMin = 0;
+  private scrollMax = 0;
+  private scrolled = false;
+  private dragMoved = false;
+  private dragFrom: { y: number; map: number } | null = null;
   private arts = new Map<string, Phaser.GameObjects.Image>();
   private carImg?: Phaser.GameObjects.Image;
   private wallet?: { refresh: () => void };
@@ -119,12 +125,56 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const mapRect = this.drawMap();
     this.drawBottom();
     addTabBar(this, 'Workshop', rowY + 40, go);
-    addTabBackground(this, topY, rowY, [mapRect]);
+    // Двор района закрывает весь экран (10В.3) — фон гаража нужен только под вывеской закрытого района.
+    if (!this.districtShown()) addTabBackground(this, topY, rowY, [mapRect]);
+    else this.addShades();
+    this.enableScroll();
     if (this.openGiftOnStart && tuningGift().pending) {
       this.time.delayedCall(350, () => this.openGift());
     } else this.startTeaching();
     // Новая ступень репутации (например, после заказов клиентов) — окно, когда нет других окон.
     this.time.delayedCall(1200, () => this.scene.isActive() && this.checkTier());
+  }
+
+  /** Мягкое затемнение двора под шапкой и над нижним рядом кнопок — надписи читаются поверх картинки. */
+  private addShades() {
+    const { x, y, w } = currentView(this);
+    const v = { x, y, width: w };
+    const g = this.add.graphics().setDepth(15);
+    const top = this.rows.bottom + 60;
+    g.fillStyle(0x120a05, 0.55);
+    g.fillRect(v.x, v.y, v.width, this.topY + 70 - v.y);
+    g.fillGradientStyle(0x120a05, 0x120a05, 0x120a05, 0x120a05, 0.55, 0.55, 0, 0);
+    g.fillRect(v.x, this.topY + 70, v.width, top - this.topY - 70);
+    const b0 = this.rowY - 260;
+    const b1 = this.rowY + 40 - TAB_BAR_HALF;
+    g.fillGradientStyle(0x120a05, 0x120a05, 0x120a05, 0x120a05, 0, 0, 0.6, 0.6);
+    g.fillRect(v.x, b0, v.width, b1 - b0);
+  }
+
+  /** Прокрутка двора пальцем и колесом (двор выше экрана); сдвиг больше 12 единиц — не тап. */
+  private enableScroll() {
+    const set = (y: number) => {
+      this.mapY = Phaser.Math.Clamp(y, this.scrollMin, this.scrollMax);
+      this.map.setY(this.mapY);
+      this.scrolled = true;
+    };
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      this.dragMoved = false;
+      this.dragFrom = this.modal || this.scrollMin >= this.scrollMax ? null : { y: p.worldY, map: this.mapY };
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      const d = this.dragFrom;
+      if (!d || !p.isDown) return;
+      if (Math.abs(p.worldY - d.y) > 12) this.dragMoved = true;
+      if (this.dragMoved) set(d.map + p.worldY - d.y);
+    });
+    this.input.on('pointerup', () => {
+      this.dragFrom = null;
+      // Тап после перетаскивания уже отменён (dragMoved); следующий тап — снова тап.
+      this.time.delayedCall(0, () => (this.dragMoved = false));
+    });
+    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => !this.modal && set(this.mapY - dy));
   }
 
   // -------------------------------------------------------------------------
@@ -352,11 +402,31 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     return DRAWN.includes(this.district) && districtOpen(this.district, SaveService.load().progress);
   }
 
+  /**
+   * Двор на весь экран (10В.3): от верха экрана до панели вкладок, по ширине — cover; двор выше экрана — прокрутка
+   * по вертикали (сначала — подъезд с машиной над кнопками и первые постройки). Шапка и кнопки лежат поверх двора.
+   */
   private mapArea() {
-    const yTop = this.rows.bottom + 30;
-    const yBot = this.rowY - 190;
-    const s = mapScale(yBot - yTop, this.Y.h);
-    return { yTop, yBot, s, x: W / 2 - (MAP_W * s) / 2, y: yTop + (yBot - yTop - this.Y.h * s) / 2 };
+    // Видимая область — из раскладки камеры (worldView камеры в create ещё не посчитан).
+    const v = currentView(this);
+    const yTop = v.y;
+    const yBot = this.rowY + 40 - TAB_BAR_HALF;
+    const left = Math.max(v.x, -W);
+    const vw = Math.min(v.x + v.w, 2 * W) - left;
+    const x0 = left + vw / 2;
+    if (this.Y === ART_YARD) {
+      // Картинка двора закрывает всё (cover по ширине); выше экрана — прокрутка.
+      const s = Math.max(vw / MAP_W, (yBot - yTop) / this.Y.h);
+      const minY = Math.min(yTop, yBot - this.Y.h * s);
+      return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY, maxY: yTop, ext: { top: 0, bottom: 0, side: 0 } };
+    }
+    // Двор в коде — между шапкой и нижним рядом кнопок, края до экрана добиты стеной и землёй (ext).
+    const cTop = this.rows.bottom + 30;
+    const cBot = this.rowY - 190;
+    const s = Math.min(vw / MAP_W, Math.max(0.5, (cBot - cTop) / this.Y.h));
+    const y = Math.max(cTop, (cTop + cBot) / 2 - (this.Y.h * s) / 2);
+    const ext = { top: (y - yTop) / s, bottom: Math.max(0, (yBot - y) / s - this.Y.h), side: (vw / s - MAP_W) / 2 };
+    return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY: y, maxY: y, ext };
   }
 
   /** Прямоугольник карты в мировых координатах (для фона: декор стены его не задевает). */
@@ -367,17 +437,21 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const a = this.mapArea();
     this.mapS = a.s;
     this.mapX = a.x;
-    this.mapY = a.y;
-    map.setPosition(a.x, a.y).setScale(a.s);
+    this.scrollMin = a.minY;
+    this.scrollMax = a.maxY;
+    // Прокрутка сохраняется между перерисовками (покупка, «Украсить»); в первый раз — низ двора.
+    // При входе над нижним рядом кнопок видны машина мечты на подъезде и бирка первой постройки (верстак).
+    const firstBadge = badgeRect(this.Y.spots[0], this.Y.badge).y1;
+    const first = Math.min(this.rowY - 200 - this.Y.car.base * a.s, this.rowY - 185 - firstBadge * a.s);
+    this.mapY = Phaser.Math.Clamp(this.scrolled ? this.mapY : first, a.minY, a.maxY);
+    map.setPosition(a.x, this.mapY).setScale(a.s);
     if (!this.districtShown()) {
       const d = this.district;
       const open = districtOpen(d, SaveService.load().progress);
       const sign = addComingSoon(this, (a.yTop + a.yBot) / 2, 'Workshop', tk(`world.${d}`), open ? t('ws_soon') : t('ws_locked', { n: DISTRICT_AFTER[d] }));
       return { x: sign.x, y: sign.y, w: sign.w, h: sign.h };
     }
-    // На высоком экране двор продолжается вверх (стена) и вниз (бетон) — без пустой полосы.
-    const ext = Math.max(0, (a.yBot - a.yTop) / a.s - this.Y.h) / 2;
-    this.drawYard(ext);
+    this.drawYard(a.ext);
     const v = workshopNow();
     const list = districtBuildings(this.district);
     // Постройки — сзади вперёд (дальние раньше), бирки — поверх всего.
@@ -414,30 +488,27 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     items.sort((p, q) => p.base - q.base).forEach((it) => it.add());
     for (const [i, b] of list.entries()) map.add(this.badge(b.id, i));
     if (this.editMode) this.drawEditMarkers();
-    return { x: a.x, y: a.y - ext * a.s, w: MAP_W * a.s, h: (this.Y.h + 2 * ext) * a.s };
+    return { x: a.x, y: this.mapY, w: MAP_W * a.s, h: this.Y.h * a.s };
   }
 
   /** Двор: бетон, задняя кирпичная стена, дороги, площадка машины. */
-  private drawYard(ext: number) {
+  private drawYard(ext: { top: number; bottom: number; side: number }) {
     const map = this.map;
     const v = workshopNow();
     const art = this.Y === ART_YARD;
-    if (art) this.drawArtYard(ext);
+    if (art) this.drawArtYard();
     else {
+      // Двор в коде: стена уходит вверх под шапку, земля — вниз под кнопки и в стороны до краёв экрана.
       const yard = YARD[this.district] ?? { ground: 'ws_concrete', wall: 'ws_wall' };
-      const ground = this.add.tileSprite(0, -ext, MAP_W, this.Y.h + 2 * ext, yard.ground).setOrigin(0);
-      const wall = this.add.tileSprite(0, -ext, MAP_W, 150 + ext, yard.wall).setOrigin(0).setTilePosition(0, (128 - (ext % 128)) % 128);
+      const x0 = -Math.ceil(ext.side);
+      const w = MAP_W + 2 * Math.ceil(ext.side);
+      const top = Math.ceil(ext.top);
+      const ground = this.add.tileSprite(x0, -top, w, this.Y.h + top + Math.ceil(ext.bottom), yard.ground).setOrigin(0).setTilePosition(x0, -top);
+      const wall = this.add.tileSprite(x0, -top, w, 150 + top, yard.wall).setOrigin(0).setTilePosition(x0, (128 - (top % 128)) % 128);
       const edge = this.add.graphics();
       edge.fillStyle(0x000000, 0.35);
-      edge.fillRect(0, 150, MAP_W, 10);
+      edge.fillRect(x0, 150, w, 10);
       map.add([ground, wall, edge]);
-    }
-    // Края карты мягко уходят в фон.
-    const frame = this.add.graphics();
-    if (steelWindows()) drawSteelFrame(frame, 0, -ext, MAP_W, this.Y.h + 2 * ext);
-    else {
-      frame.lineStyle(6, C.brassDark, 0.8);
-      frame.strokeRoundedRect(0, -ext, MAP_W, this.Y.h + 2 * ext, 18);
     }
     this.Y.roads.forEach((r, i) => {
       const step = Math.min(3, v.w.roads[`${this.district}:${i}`] ?? 0);
@@ -465,36 +536,29 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       }
       map.add(g);
     });
-    if (art) {
-      map.add(frame);
-      return;
-    }
+    if (art) return;
     const pad = this.add.graphics();
     pad.fillStyle(0x3b3835, 1);
     pad.fillRect(this.Y.carPad.x0, this.Y.carPad.y0, this.Y.carPad.x1 - this.Y.carPad.x0, this.Y.carPad.y1 - this.Y.carPad.y0);
     pad.lineStyle(5, 0xe8d27a, 0.8);
     pad.strokeRect(this.Y.carPad.x0 + 10, this.Y.carPad.y0 + 6, this.Y.carPad.x1 - this.Y.carPad.x0 - 20, this.Y.carPad.y1 - this.Y.carPad.y0 - 12);
-    map.add([pad, frame]);
+    map.add(pad);
   }
 
-  /**
-   * Двор «Гаража» картинкой: workshop/garage/yard на ширину карты; на высоком экране показывается больше картинки
-   * сверху и снизу (сколько есть), дальше — фон экрана.
-   */
-  private drawArtYard(ext: number) {
-    const top = Math.max(0, YARD_TOP - ext / YARD_K);
-    const bot = Math.min(YARD_SRC.h, YARD_BOTTOM + ext / YARD_K);
-    const img = this.add.image(0, -YARD_TOP * YARD_K, artKey(ART.yard)).setOrigin(0);
+  /** Двор «Гаража» картинкой (10В.3): workshop/garage/yard целиком на ширину карты — фон всего экрана. */
+  private drawArtYard() {
+    const img = this.add.image(0, 0, artKey(ART.yard)).setOrigin(0);
     img.setScale(MAP_W / img.width);
-    const k = img.width / YARD_SRC.w;
-    img.setCrop(0, top * k, img.width, (bot - top) * k);
     this.map.add(img);
   }
 
   /** Бирка под постройкой: цена (следующая к восстановлению), замок (руины не по очереди) или ступени. */
   private badge(id: string, i: number) {
     const v = workshopNow();
-    const r = badgeRect(this.Y.spots[i]);
+    const bs = this.Y.badge ?? { w: BADGE_W, h: BADGE_H, font: 30 };
+    const BW = bs.w;
+    const BH = bs.h;
+    const r = badgeRect(this.Y.spots[i], bs);
     const cx = (r.x0 + r.x1) / 2;
     const cy = (r.y0 + r.y1) / 2;
     const c = this.add.container(cx, cy);
@@ -504,11 +568,11 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const isNext = step === 0 && nextToRestore(v.w, this.district)?.id === id;
     const can = !!next && v.bolts >= next.bolts && (step > 0 || isNext);
     g.fillStyle(0x000000, 0.35);
-    g.fillRoundedRect(-BADGE_W / 2 + 3, -BADGE_H / 2 + 5, BADGE_W, BADGE_H, BADGE_H / 2);
+    g.fillRoundedRect(-BW / 2 + 3, -BH / 2 + 5, BW, BH, BH / 2);
     g.fillStyle(can ? C.primary : 0x2a1c12, 0.95);
-    g.fillRoundedRect(-BADGE_W / 2, -BADGE_H / 2, BADGE_W, BADGE_H, BADGE_H / 2);
+    g.fillRoundedRect(-BW / 2, -BH / 2, BW, BH, BH / 2);
     g.lineStyle(3, can ? C.primaryDark : C.brassDark, 1);
-    g.strokeRoundedRect(-BADGE_W / 2, -BADGE_H / 2, BADGE_W, BADGE_H, BADGE_H / 2);
+    g.strokeRoundedRect(-BW / 2, -BH / 2, BW, BH, BH / 2);
     c.add(g);
     if (step === 0 && !isNext) {
       const lock = this.add.graphics();
@@ -516,7 +580,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       c.add(lock);
     } else if (step === 0) {
       const label = next!.bolts ? `${next!.bolts} {bolt}` : t('ws_free');
-      c.add(richText(this, 0, 0, label, 30, can ? '#3a1d05' : C.text, true, BADGE_W - 20));
+      c.add(richText(this, 0, 0, label, bs.font, can ? '#3a1d05' : C.text, true, BW - 20));
     } else {
       const pips = this.add.graphics();
       for (let k = 0; k < 3; k++) {
@@ -532,7 +596,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       }
       c.add(pips);
     }
-    const zone = this.add.zone(0, 0, BADGE_W, BADGE_H + 10).setInteractive({ useHandCursor: true });
+    const zone = this.add.zone(0, 0, BW, BH + 10).setInteractive({ useHandCursor: true });
     zone.on('pointerup', () => this.openBuilding(id));
     c.add(zone);
     if (can && step === 0) this.tweens.add({ targets: c, scale: 1.15, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
@@ -595,13 +659,13 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   }
 
   private openDecor(slot: number) {
-    if (this.modal) return;
+    if (this.modal || this.dragMoved) return;
     sfx.tap();
     showDecor(this, slot);
   }
 
   private openRoad(i: number) {
-    if (this.modal) return;
+    if (this.modal || this.dragMoved) return;
     sfx.tap();
     showRoad(this, i);
   }
@@ -650,7 +714,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   }
 
   private openCar() {
-    if (this.modal) return;
+    if (this.modal || this.dragMoved) return;
     sfx.tap();
     showCar(this);
   }
@@ -803,7 +867,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   }
 
   private openBuilding(id: string) {
-    if (this.modal) return;
+    if (this.modal || this.dragMoved) return;
     sfx.tap();
     showBuilding(this, id);
   }

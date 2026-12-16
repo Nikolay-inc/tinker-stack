@@ -2,7 +2,7 @@
 // Игра грузит только то, что реально лежит в папке: нет файла — эта часть остаётся графикой в коде (src/ui/art.ts).
 // Образец экрана (preview_*) и описание (README) — не для игры.
 
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -28,6 +28,18 @@ export function scanArt(dir: string): { p: string; b: number }[] {
   return out;
 }
 
+/** Площадки дворов мастерской (10В.3): workshop/<район>/pads.json — центры площадок в долях картинки двора. */
+export function scanPads(dir: string): Record<string, unknown> {
+  const root = join(dir, 'workshop');
+  if (!existsSync(root)) return {};
+  const out: Record<string, unknown> = {};
+  for (const d of readdirSync(root).sort()) {
+    const f = join(root, d, 'pads.json');
+    if (existsSync(f)) out[d] = JSON.parse(readFileSync(f, 'utf8'));
+  }
+  return out;
+}
+
 export function artManifest(dir = 'public/art'): Plugin {
   let outArt = '';
   return {
@@ -39,7 +51,7 @@ export function artManifest(dir = 'public/art'): Plugin {
     },
     name: 'tinker-art-manifest',
     resolveId: (id) => (id === ID ? RESOLVED : undefined),
-    load: (id) => (id === RESOLVED ? `export default ${JSON.stringify(scanArt(dir))};` : undefined),
+    load: (id) => (id === RESOLVED ? `export default ${JSON.stringify(scanArt(dir))};\nexport const pads = ${JSON.stringify(scanPads(dir))};` : undefined),
     configureServer(server) {
       // Положили или убрали картинку во время npm run dev — список пересобирается, страница перезагружается.
       const refresh = (file: string) => {
@@ -50,6 +62,8 @@ export function artManifest(dir = 'public/art'): Plugin {
       };
       server.watcher.on('add', refresh);
       server.watcher.on('unlink', refresh);
+      // Площадки дворов (pads.json) входят в модуль — правка файла тоже его обновляет.
+      server.watcher.on('change', (file) => file.endsWith('pads.json') && refresh(file));
     },
   };
 }

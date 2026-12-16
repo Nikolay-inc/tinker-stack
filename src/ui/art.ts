@@ -62,6 +62,9 @@ export const ART = {
   car: (kind: 'sedan' | 'pickup' | 'racer', done: boolean) => `cars/${kind}_${done ? 'restored' : kind === 'racer' ? 'frame' : 'wreck'}`,
   yard: 'workshop/garage/yard',
   building: (id: string) => `workshop/garage/${id}`,
+  /** Необязательные (10В.3): постройка «Руины» и «Восстановлено» своими картинками; нет — общая картинка постройки. */
+  ruins: (id: string) => `workshop/garage/ruins/${id}`,
+  restored: (id: string) => `workshop/garage/restored/${id}`,
 };
 
 /** Все имена, которых ждёт игра (проверка набора картинок: tests/art.test.ts). */

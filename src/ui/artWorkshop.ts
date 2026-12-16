@@ -20,7 +20,7 @@ const carKind = (d: DistrictId) => CAR_OF[d];
 
 /** Картинки мастерской — догружаются при входе в мастерскую (isLazy: workshop/, cars/). */
 export function workshopArtNames(): string[] {
-  return [ART.yard, ...GARAGE_BUILDINGS.map(ART.building), ...CAR_KINDS.flatMap(carArtNames)];
+  return [ART.yard, ...GARAGE_BUILDINGS.flatMap((n) => [ART.building(n), ART.ruins(n), ART.restored(n)]), ...CAR_KINDS.flatMap(carArtNames)];
 }
 
 const CAR_KINDS: readonly CarKind[] = ['sedan', 'pickup', 'racer'];
@@ -52,8 +52,9 @@ function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number) {
  * Постройка картинкой на холсте ART_W × ART_H × ART_RES: вписана по высоте, стоит на низу холста, с тенью.
  * Ступени: 0 «Руины» — та же картинка выцветшая и тёмная (сепия), с трещинами и доской (`ruin` из кода);
  * 1 — как есть; 2 «Улучшено» — тёплый свет рабочей лампы сверху; 3 «Тюнинг» — неоновый контур и полоса «осторожно».
+ * Есть картинка руин (`ruins/<имя>`) — ступень 0 рисуется ею как есть; картинка `restored/<имя>` — основа ступеней 1–3.
  */
-function drawBuildingArt(ctx: Ctx, pic: HTMLImageElement, step: number, seed: number) {
+function drawBuildingArt(ctx: Ctx, pic: HTMLImageElement, step: number, seed: number, ownRuin = false) {
   const W = ART_W * ART_RES;
   const H = ART_H * ART_RES;
   const k = Math.min((H * 0.96) / pic.height, (W * 0.92) / pic.width);
@@ -86,7 +87,7 @@ function drawBuildingArt(ctx: Ctx, pic: HTMLImageElement, step: number, seed: nu
   }
   if (step >= 2) glow(ctx, W / 2, y + h * 0.18, w * 0.6, '255,214,140', 0.45);
   ctx.drawImage(pic, x, y, w, h);
-  if (step === 0) ruin(ctx, seed);
+  if (step === 0 && !ownRuin) ruin(ctx, seed);
 }
 
 /**
@@ -126,10 +127,12 @@ export function applyWorkshopArt(scene: Phaser.Scene) {
   if (!done.has('buildings') && GARAGE_BUILDINGS.every((n) => hasArt(scene, ART.building(n)))) {
     done.add('buildings');
     ids.forEach((id, n) => {
-      const pic = img(scene, ART.building(GARAGE_BUILDINGS[n]));
+      const name = GARAGE_BUILDINGS[n];
+      const pic = img(scene, hasArt(scene, ART.restored(name)) ? ART.restored(name) : ART.building(name));
+      const ruins = hasArt(scene, ART.ruins(name)) ? img(scene, ART.ruins(name)) : null;
       for (let step = 0; step <= 3; step++) {
         const t = canvasTex(scene, buildingKey(id, step), ART_W * ART_RES, ART_H * ART_RES);
-        drawBuildingArt(t.getContext(), pic, step, 31 + n * 7);
+        drawBuildingArt(t.getContext(), step === 0 && ruins ? ruins : pic, step, 31 + n * 7, step === 0 && !!ruins);
         t.refresh();
       }
     });
