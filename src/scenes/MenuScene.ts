@@ -48,8 +48,7 @@ import { createMapTextures, GROUND_TILE, groundKey, LIGHT_AT, propKey } from '..
 import { WORLD_SIZE } from '../levels/worlds';
 import { ART, artKey, hasArt, loadArt } from '../ui/art';
 import { applyWorkshopArt, carArtNames } from '../ui/artWorkshop';
-import { artMapLayout, LOOP_X, LOOP_Y, roadCutMatches, roadCutRow, roadSrcX, TILE_SHIFT, TILE_SRC, TRACK_SCALE, TRACK_TILE, TRACK_TILE_W, type TrackBand } from '../ui/artTrack';
-import { loopX, loopY } from '../ui/trackLoop';
+import { BLEND, decorName, decorPlan, GROUND, groundScale, ROAD_W as ART_ROAD_W, ROAD_X, trackLayout } from '../ui/trackArt';
 import { raccoonArt } from '../ui/artRaccoon';
 import { iconObj } from '../ui/currency';
 import { pushBack } from '../backNav';
@@ -64,7 +63,6 @@ const ROAD_W = 190;
 const CURB_W = 214;
 const HUD_BG = 0x1d130c;
 /** Сколько строк плитки мира заходит на мир ниже и тает (переход на границе миров), в пикселях картинки. */
-const FADE_SRC = 300;
 /** «Играть» и кнопка смены — над панелью вкладок с зазором (низ кнопки — на 70 выше её верхней кромки). */
 const PLAY_UP = 145;
 
@@ -83,10 +81,9 @@ export class MenuScene extends Phaser.Scene {
   private shownWorld = '';
   private current = 1;
   private syncedOnce = false;
-  /** Трасса картинками (этап 10Б.4): фон map/track_*, боксы, ворота; x ворот — по нарисованной дороге. */
+  /** Трасса картинками (10В.4): земля track/ground_*, прямая дорога, боксы по сторонам, декор, ворота на дороге. */
   private art = false;
   private gateX: number[] = [];
-  private seams: [number, number, number][] = [];
 
   constructor() {
     super('Menu');
@@ -107,7 +104,6 @@ export class MenuScene extends Phaser.Scene {
     this.velocity = 0;
     this.drag = null;
     this.culled = [];
-    this.seams = [];
     this.shownWorld = '';
     // Высокий экран: шапка — к верху безопасной зоны, «Играть» и вкладки — к низу.
     const b = stretchLayout(this);
@@ -292,15 +288,22 @@ export class MenuScene extends Phaser.Scene {
     this.layout = mapLayout(SLOTS.length, breaks);
     this.map = this.add.container(0, 0).setDepth(0);
     createMapTextures(this);
-    this.art = WORLDS.every((w) => hasArt(this, ART.track(w.id))) && Object.values(ART.box).every((n) => hasArt(this, n));
+    this.art = WORLDS.every((w) => hasArt(this, ART.ground(w.id))) && Object.values(ART.box).every((n) => hasArt(this, n));
     if (this.art) {
-      // Рисованная трасса: кружки встают на нарисованную дорогу, фон — картинки миров, вместо дороги и декора в коде.
-      const art = artMapLayout(this.layout, WORLDS.map((w) => w.id as Zone));
+      // Трасса картинками (10В.4): прямая дорога по плитке земли мира, боксы по сторонам, декор — спрайтами.
+      const art = trackLayout(this.layout);
       this.layout = art;
       this.gateX = art.gateX;
-      art.bands.forEach((band, i) => this.drawTrackBand(band, i === 0));
-      // Швы — поверх всех плиток (плитки следующего участка иначе закрыли бы затемнение снизу).
-      for (const [y, half, alpha] of this.seams) this.seam(y, half, alpha);
+      const zones = WORLDS.map((w) => w.id as Zone);
+      const edges = [this.layout.height + 900, ...this.layout.gates, -900];
+      zones.forEach((zone, k) => this.drawGround(zone, edges[k + 1], edges[k], k > 0));
+      for (const d of decorPlan(this.layout, zones, (n) => SLOTS[n - 1].challenge)) {
+        const name = decorName(d.zone, d.name);
+        if (!hasArt(this, name)) continue;
+        const img = this.add.image(d.x, d.base, artKey(name)).setOrigin(0.5, 1);
+        img.setDisplaySize(d.w, d.h).setFlipX(d.side > 0 && !d.big);
+        this.addCulled(img, d.base - d.h, d.base);
+      }
     } else this.buildCodeMap();
     this.layout.gates.forEach((gy, k) => this.drawGate(gy, k, p));
     SLOTS.forEach((slot) => this.drawNode(slot, nodeState(slot.num, !!slot.level, p), p));
@@ -330,78 +333,49 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /**
-   * Бесшовная плитка мира (trackLoop.ts) — склеивается из картинки один раз за запуск, дальше лежит в текстурах:
-   * `track_loop_<мир>` и `track_fade_<мир>` — её нижние строки, тающие вниз (переход на границе миров).
+   * Текстуры мира из плитки track/ground_<мир> (один раз за запуск): земля без дороги — боковая полоса плитки
+   * и её зеркало рядом (бесшовно и по ширине, и по высоте) и дорога — средняя полоса с бордюрами.
    */
-  private loopTexture(zone: Zone): { tile: string; fade: string } {
-    const tile = `track_loop_${zone}`;
-    const fade = `track_fade_${zone}`;
-    if (this.textures.exists(tile)) return { tile, fade };
-    const img = this.textures.get(artKey(ART.track(zone))).getSourceImage() as HTMLImageElement;
-    const src = document.createElement('canvas');
-    src.width = img.width;
-    src.height = img.height;
-    const sctx = src.getContext('2d', { willReadFrequently: true })!;
-    sctx.drawImage(img, 0, 0);
-    const raw = sctx.getImageData(0, 0, img.width, img.height);
-    const row = roadCutRow(zone);
-    const xc = roadSrcX(zone, row) - TILE_SHIFT;
-    const hint = roadCutMatches(zone) ? { x0: xc - 70, x1: xc + 70, row } : undefined;
-    const { tile: px } = loopY(loopX({ data: raw.data, width: img.width, height: img.height }, LOOP_X), LOOP_Y, hint);
-    const tex = this.textures.createCanvas(tile, px.width, px.height)!;
-    const id = tex.context.createImageData(px.width, px.height);
-    id.data.set(px.data);
-    tex.context.putImageData(id, 0, 0);
-    tex.refresh();
-    // Нижний край мира выше заходит на мир ниже и тает: верхние строки плитки (продолжение вниз) с прозрачностью.
-    const f = FADE_SRC;
-    const ft = this.textures.createCanvas(fade, px.width, f)!;
-    ft.context.drawImage(tex.getSourceImage() as HTMLCanvasElement, 0, 0, px.width, f, 0, 0, px.width, f);
-    const grad = ft.context.createLinearGradient(0, 0, 0, f);
-    grad.addColorStop(0, 'rgba(0,0,0,1)');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ft.context.globalCompositeOperation = 'destination-in';
-    ft.context.fillStyle = grad;
-    ft.context.fillRect(0, 0, px.width, f);
-    ft.refresh();
-    return { tile, fade };
+  private groundTextures(zone: Zone): { ground: string; road: string } {
+    const ground = `track_ground_${zone}`;
+    const road = `track_road_${zone}`;
+    if (this.textures.exists(ground)) return { ground, road };
+    const img = this.textures.get(artKey(ART.ground(zone))).getSourceImage() as HTMLImageElement;
+    const spec = GROUND[zone];
+    const sw = spec.side[1] - spec.side[0];
+    const gt = this.textures.createCanvas(ground, sw * 2, spec.h)!;
+    gt.context.drawImage(img, spec.side[0], 0, sw, spec.h, 0, 0, sw, spec.h);
+    gt.context.save();
+    gt.context.translate(sw * 2, 0);
+    gt.context.scale(-1, 1);
+    gt.context.drawImage(img, spec.side[0], 0, sw, spec.h, 0, 0, sw, spec.h);
+    gt.context.restore();
+    gt.refresh();
+    const rw = spec.road[1] - spec.road[0];
+    const rt = this.textures.createCanvas(road, rw, spec.h)!;
+    rt.context.drawImage(img, spec.road[0], 0, rw, spec.h, 0, 0, rw, spec.h);
+    rt.refresh();
+    return { ground, road };
   }
 
   /**
-   * Участок мира картинкой: бесшовные плитки вверх от нижнего края участка (верхняя обрезана по краю) и по бокам для
-   * широкого экрана — без зеркал и затемнений. Над воротами нижний край мира мягко тает поверх мира ниже.
+   * Участок мира от y0 до y1: земля плиткой на всю ширину и прямая дорога по оси, кусками по высоте экрана
+   * (для отсечения). Над воротами (blend) земля и дорога мира выше заходят на мир ниже и тают за BLEND.
    */
-  private drawTrackBand(band: TrackBand, first: boolean) {
-    const { tile, fade } = this.loopTexture(band.zone);
-    const xs = [-2, -1, 0, 1, 2].map((k) => W / 2 + k * TRACK_TILE_W);
-    for (let y1 = band.bottom; y1 > band.top; y1 -= TRACK_TILE) {
-      const y0 = Math.max(band.top, y1 - TRACK_TILE);
-      const cropTop = (y0 - (y1 - TRACK_TILE)) / TRACK_SCALE;
-      for (const x of xs) {
-        const img = this.add.image(x, y1, tile).setOrigin(0.5, 1).setScale(TRACK_SCALE);
-        img.setCrop(0, cropTop, TILE_SRC.w, TILE_SRC.h - cropTop);
-        this.addCulled(img, y0, y1);
-      }
-    }
-    if (first) return;
-    const fh = FADE_SRC * TRACK_SCALE;
-    for (const x of xs) this.addCulled(this.add.image(x, band.bottom, fade).setOrigin(0.5, 0).setScale(TRACK_SCALE), band.bottom, band.bottom + fh);
-    // Граница миров — лёгкая тень у ворот, без чёрной полосы.
-    this.seams.push([band.bottom, 220, 0.35]);
-  }
-
-  /** Затемнение поперёк карты на высоте y: сильнее всего на шве, к краям полосы — в ноль. */
-  private seam(y: number, half: number, alpha: number) {
-    // Плотная середина (прячет стык картинок) и плавные края.
-    const core = half * 0.22;
-    const g = this.add.graphics();
-    g.fillGradientStyle(0x120b06, 0x120b06, 0x120b06, 0x120b06, 0, 0, alpha, alpha);
-    g.fillRect(-W, y - half, W * 3, half - core);
-    g.fillStyle(0x120b06, alpha);
-    g.fillRect(-W, y - core, W * 3, core * 2);
-    g.fillGradientStyle(0x120b06, 0x120b06, 0x120b06, 0x120b06, alpha, alpha, 0, 0);
-    g.fillRect(-W, y + core, W * 3, half - core);
-    this.addCulled(g, y - half, y + half);
+  private drawGround(zone: Zone, y0: number, y1: number, blend: boolean) {
+    const { ground, road } = this.groundTextures(zone);
+    const k = groundScale(zone);
+    const strip = (yA: number, h: number, alpha?: [number, number]) => {
+      const g = this.add.tileSprite(-W, yA, W * 3, h, ground).setOrigin(0).setTileScale(k);
+      g.setTilePosition(-W / k, yA / k);
+      const r = this.add.tileSprite(ROAD_X - ART_ROAD_W / 2, yA, ART_ROAD_W, h, road).setOrigin(0).setTileScale(k);
+      r.setTilePosition(0, yA / k);
+      if (alpha) for (const o of [g, r]) o.setAlpha(alpha[0], alpha[0], alpha[1], alpha[1]);
+      this.addCulled(g, yA, yA + h);
+      this.addCulled(r, yA, yA + h);
+    };
+    for (let y = y0; y < y1; y += 1920) strip(y, Math.min(1920, y1 - y));
+    if (blend) strip(y1, BLEND, [1, 0]);
   }
 
   /** Енот-механик — маркер текущего уровня; рядом машина мечты «Гаража», если собрана. */

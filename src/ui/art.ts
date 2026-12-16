@@ -45,7 +45,8 @@ export const ART = {
   /** Фон уровня мира — грузится на уровне, только своего мира. */
   levelBg: (w: WorldId) => `bg/level_${w}`,
   /** Фон трассы на участке мира. */
-  track: (w: WorldId) => `map/track_${w}`,
+  /** Плитка земли трассы с прямой дорогой (10В.4). */
+  ground: (w: WorldId) => `track/ground_${w}`,
   rack: { postL: 'rack/post_steel_l', postR: 'rack/post_steel_r', shelf: 'rack/shelf_steel', tag: 'rack/tag_yellow' },
   piece: (color: string, rank: number, rust = false) => `pieces/${ART_RANK[rank]}_${ART_COLOR[color]}${rust ? '_rust' : ''}`,
   crate: (open: boolean) => `pieces/crate_${open ? 'open' : 'closed'}`,
@@ -71,7 +72,7 @@ export const ART = {
 export function expectedArt(): string[] {
   const worlds: WorldId[] = ['garage', 'scrapyard', 'factory'];
   const out = [
-    ...worlds.flatMap((w) => [ART.levelBg(w), ART.track(w)]),
+    ...worlds.flatMap((w) => [ART.levelBg(w), ART.ground(w)]),
     ...Object.values(ART.rack),
     // Ржавыми бывают гайки и шестерёнки (ржавое колесо — графика в коде).
     ...Object.keys(ART_COLOR).flatMap((c) => [ART.piece(c, 1), ART.piece(c, 2), ART.piece(c, 3), ART.piece(c, 1, true), ART.piece(c, 2, true)]),

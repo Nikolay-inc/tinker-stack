@@ -9,7 +9,6 @@
 | Папка | Файлы | Размер | Где в игре |
 | --- | --- | --- | --- |
 | `bg/` | `level_garage`, `level_scrapyard`, `level_factory` | 864×1536 | Фон уровня по миру. Центр спокойный — под стеллаж |
-| `map/` | `track_garage`, `track_scrapyard`, `track_factory` | 864×1536 | Фон трассы по участкам. Дорога пустая — под кружки уровней |
 | `pieces/` | `nut_*`, `gear_*`, `wheel_*` × red, blue, yellow, green, purple | до 256 px | Детали трёх рангов |
 | `pieces/` | `nut_*_rust`, `gear_*_rust` | до 256 px | Ржавчина: цвет детали виден, ржавчина по краям |
 | `pieces/` | `grease`, `crate_closed`, `crate_open`, `lock_closed`, `lock_open`, `paint_gun`, `conveyor`, `magnet` | до 256 px | Смазка, ящик с сюрпризом, замок на полке, покраска, конвейер, магнит |
