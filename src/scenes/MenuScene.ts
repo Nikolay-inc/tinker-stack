@@ -47,7 +47,7 @@ import {
 import { createMapTextures, GROUND_TILE, groundKey, LIGHT_AT, propKey } from '../ui/mapScenery';
 import { WORLD_SIZE } from '../levels/worlds';
 import { ART, artKey, hasArt, loadArt } from '../ui/art';
-import { applyWorkshopArt } from '../ui/artWorkshop';
+import { applyWorkshopArt, carArtNames } from '../ui/artWorkshop';
 import { artMapLayout, LOOP_X, LOOP_Y, roadCutMatches, roadCutRow, roadSrcX, TILE_SHIFT, TILE_SRC, TRACK_SCALE, TRACK_TILE, TRACK_TILE_W, type TrackBand } from '../ui/artTrack';
 import { loopX, loopY } from '../ui/trackLoop';
 import { raccoonArt } from '../ui/artRaccoon';
@@ -413,7 +413,7 @@ export class MenuScene extends Phaser.Scene {
     if (carDone(SaveService.load().economy.workshop, 'garage')) {
       createCarTextures(this, 'garage');
       // Седан картинкой (этап 10Б.5): догружается, текстура перерисовывается на месте.
-      void loadArt(this, [ART.car('sedan', false), ART.car('sedan', true)]).then(() => applyWorkshopArt(this));
+      void loadArt(this, carArtNames('sedan')).then(() => applyWorkshopArt(this));
       const car = this.add.image(spot.x + side * 30, spot.y + 10, dreamCarKey('garage', CAR_STAGES.length)).setFlipX(spot.flip);
       car.setScale(150 / car.width);
       this.map.add(car);

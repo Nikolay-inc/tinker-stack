@@ -5,11 +5,16 @@
 
 import { ordersReadyCount, ordersUnlocked, repNow, takeNewTier } from '../orders';
 import { showOrders, showRepTier } from '../ui/ordersPanel';
-import { FACE_TEX, faceKey, myAvatar } from '../ui/raccoon';
+import { FACE_TEX, faceKey, myAvatar, raccoonKey } from '../ui/raccoon';
+import { raccoonArt } from '../ui/artRaccoon';
+import { stageWork } from '../ui/carFrames';
+
+/** Сколько длится работа над этапом машины перед сменой кадра (10В.2). */
+const WORK_MS = 1200;
 import Phaser from 'phaser';
 import { setMusicMood, sfx, worldMood } from '../audio';
 import { buildingStep, carReady, carStage, decorPlaced, districtBuildings, districtOpen, nextStep, nextToRestore, roadNextPrice, roadStep } from '../core/workshop';
-import { CAR_STAGES, decorType, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
+import { CAR_OF, CAR_STAGES, decorType, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { markTip, tipSeen } from '../tutorial';
@@ -288,7 +293,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     // Сначала подарок испытания (если есть кому отдать тюнинг), потом готовый этап машины.
     const gift = tuningGift();
     if (gift.pending && gift.candidates.length) return this.goalPill(y, t('ws_goal_gift'), true, () => this.openGift());
-    if (carReady(v.w, d)) return this.goalPill(y, t('ws_goal_car', { stage: carStageName(carStage(v.w, d)) }), true, () => this.openCar());
+    if (carReady(v.w, d)) return this.goalPill(y, t('ws_goal_car', { stage: carStageName(d, carStage(v.w, d)) }), true, () => this.openCar());
     const next = nextToRestore(v.w, d);
     let id: string | null = next?.id ?? null;
     let step = 1;
@@ -620,7 +625,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const v = workshopNow();
     const d = this.district;
     const img = this.add.image(this.Y.car.x, this.Y.car.base, dreamCarKey(d, carStage(v.w, d))).setOrigin(0.5, 1);
-    img.setScale(this.Y.car.w / img.width);
+    // Кадры картинками выше рисунка в коде (10В.2) — по ширине площадки, но не выше полутора её высот.
+    img.setScale(Math.min(this.Y.car.w / img.width, (this.Y.car.h * 1.5) / img.height));
     img.setInteractive({ useHandCursor: true });
     img.on('pointerup', () => !this.editMode && this.openCar());
     this.map.add(img);
@@ -655,25 +661,123 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     showTuningGift(this);
   }
 
-  /** Новый этап машины: искры и «пружина»; последний — машина уезжает на трассу и возвращается на площадку. */
+  /**
+   * Новый этап машины (10В.2): сначала 1,2 с работы на прежнем кадре (сварка — искры, покраска — облако краски,
+   * остальное — пыль и ключ), потом плавная смена кадра, звёздочки, надпись этапа и енот радуется; последний этап —
+   * машина уезжает за край двора и возвращается на площадку.
+   */
   playCar(stage: number) {
     const img = this.carImg;
     if (!img) return;
+    const d = this.district;
     const k = img.scale;
-    const cy = this.Y.car.base - this.Y.car.h / 2;
-    this.tweens.add({ targets: img, scaleX: { from: k * 1.15, to: k }, scaleY: { from: k * 0.85, to: k }, duration: 420, ease: 'Back.out' });
-    for (let i = 0; i < 10; i++) {
-      const st = this.add.graphics();
-      drawStar(st, 0, 0, 14, C.star);
-      st.setPosition(this.Y.car.x + (i - 4.5) * 28, cy);
-      this.map.add(st);
-      this.tweens.add({ targets: st, y: cy - 120 - (i % 3) * 30, x: st.x + (i - 4.5) * 16, alpha: 0, angle: 180, duration: 900, ease: 'Quad.out', onComplete: () => st.destroy() });
+    const ch = img.displayHeight;
+    const cy = this.Y.car.base - ch / 2;
+    img.setTexture(dreamCarKey(d, stage - 1)).clearTint();
+    this.carWork(stageWork(CAR_OF[d], stage - 1), img, WORK_MS);
+    this.time.delayedCall(WORK_MS, () => {
+      if (!this.scene.isActive()) return;
+      sfx.merge(3);
+      // Плавная смена кадра: новый кадр проявляется поверх прежнего (кадры выровнены — без сдвигов).
+      const next = this.add.image(img.x, img.y, dreamCarKey(d, stage)).setOrigin(0.5, 1).setScale(k).setAlpha(0);
+      this.map.addAt(next, this.map.getIndex(img) + 1);
+      this.tweens.add({ targets: next, alpha: 1, duration: 500, ease: 'Sine.inOut', onComplete: () => (img.setTexture(dreamCarKey(d, stage)), next.destroy()) });
+      for (let i = 0; i < 10; i++) {
+        const st = this.add.graphics();
+        drawStar(st, 0, 0, 14, C.star);
+        st.setPosition(this.Y.car.x + (i - 4.5) * 28, cy);
+        this.map.add(st);
+        this.tweens.add({ targets: st, y: cy - 120 - (i % 3) * 30, x: st.x + (i - 4.5) * 16, alpha: 0, angle: 180, duration: 900, delay: 300, ease: 'Quad.out', onComplete: () => st.destroy() });
+      }
+      const label = text(this, this.Y.car.x, this.Y.car.base - this.Y.car.h - 10, `${carStageName(d, stage - 1)}!`, 54, '#ffe08a').setShadow(0, 4, '#000', 8, true, true).setAlpha(0);
+      this.map.add(label);
+      this.tweens.add({ targets: label, alpha: 1, y: label.y - 40, delay: 300, duration: 400, ease: 'Back.out', hold: 700, yoyo: true, onComplete: () => label.destroy() });
+      this.cheer(img, ch);
+      if (stage < CAR_STAGES.length) return;
+      this.driveOut(img, cy);
+    });
+  }
+
+  /** Енот радуется рядом с машиной (поза cheer; у аватаров не по умолчанию — енот в коде). */
+  private cheer(car: Phaser.GameObjects.Image, ch: number) {
+    const key = raccoonArt(this, 'cheer') ?? raccoonKey(myAvatar().id);
+    const left = car.x - car.displayWidth / 2 > 160;
+    const x = left ? car.x - car.displayWidth / 2 - 30 : car.x + car.displayWidth / 2 + 30;
+    const r = this.add.image(x, car.y + 6, key).setOrigin(0.5, 1).setFlipX(!left);
+    const s = Math.max(ch * 1.05, 170) / r.height;
+    r.setScale(0);
+    this.map.add(r);
+    this.tweens.chain({
+      targets: r,
+      tweens: [
+        { scale: s, duration: 320, ease: 'Back.out' },
+        { y: r.y - 26, duration: 220, yoyo: true, repeat: 2, ease: 'Quad.out' },
+        { alpha: 0, duration: 300, delay: 600 },
+      ],
+      onComplete: () => r.destroy(),
+    });
+  }
+
+  /** Работа над этапом: машина подрагивает, сверху — искры сварки, облако краски или пыль с качающимся ключом. */
+  private carWork(kind: 'weld' | 'paint' | 'dust', car: Phaser.GameObjects.Image, ms: number) {
+    const x0 = car.x;
+    const w = car.displayWidth;
+    const h = car.displayHeight;
+    const by = car.y;
+    this.tweens.add({ targets: car, x: { from: x0 - 3, to: x0 + 3 }, duration: 70, yoyo: true, repeat: Math.floor(ms / 140) - 1, onComplete: () => car.setX(x0) });
+    const rnd = Phaser.Math.FloatBetween;
+    const add = <T extends Phaser.GameObjects.GameObject>(o: T) => (this.map.add(o), o);
+    if (kind === 'weld') {
+      // Сварка: точка у кузова вспыхивает белым, искры летят веером и падают.
+      const px = x0 + rnd(-0.15, 0.15) * w;
+      const py = by - h * 0.5;
+      const flash = add(this.add.image(px, py, 'glow').setTint(0xbfe6ff).setBlendMode(Phaser.BlendModes.ADD).setScale(1.4));
+      this.tweens.add({ targets: flash, alpha: { from: 1, to: 0.3 }, duration: 60, yoyo: true, repeat: Math.floor(ms / 120) - 1, onComplete: () => flash.destroy() });
+      this.time.addEvent({
+        delay: 40,
+        repeat: Math.floor(ms / 40) - 1,
+        callback: () => {
+          const sp = add(this.add.rectangle(px, py, 10, 3, Phaser.Math.RND.pick([0xffe08a, 0xffb347, 0xffffff])));
+          const a = rnd(-Math.PI * 0.95, -Math.PI * 0.05);
+          const v = rnd(80, 190);
+          sp.setRotation(a);
+          this.tweens.add({ targets: sp, x: px + Math.cos(a) * v, y: py + Math.sin(a) * v + 90, alpha: 0, duration: rnd(320, 520), ease: 'Quad.in', onComplete: () => sp.destroy() });
+        },
+      });
+      sfx.tap();
+      return;
     }
-    const label = text(this, this.Y.car.x, this.Y.car.base - this.Y.car.h - 10, `${carStageName(stage - 1)}!`, 54, '#ffe08a').setShadow(0, 4, '#000', 8, true, true).setAlpha(0);
-    this.map.add(label);
-    this.tweens.add({ targets: label, alpha: 1, y: label.y - 40, delay: 200, duration: 400, ease: 'Back.out', hold: 700, yoyo: true, onComplete: () => label.destroy() });
-    if (stage < CAR_STAGES.length) return;
-    // Выезд: разгон вправо за край двора, надпись, потом машина въезжает обратно на площадку.
+    if (kind === 'paint') {
+      // Покраска: облачка краски наплывают на кузов и тают.
+      const color = 0xd9483b;
+      this.time.addEvent({
+        delay: 90,
+        repeat: Math.floor(ms / 90) - 1,
+        callback: () => {
+          const c = add(this.add.circle(x0 + rnd(-0.45, 0.45) * w, by - rnd(0.2, 0.8) * h, rnd(18, 34), color, 0.55));
+          this.tweens.add({ targets: c, scale: { from: 0.4, to: 2.2 }, alpha: 0, duration: 700, ease: 'Sine.out', onComplete: () => c.destroy() });
+        },
+      });
+      return;
+    }
+    // Остальное: пыль из-под машины и гаечный ключ над ней качается.
+    this.time.addEvent({
+      delay: 110,
+      repeat: Math.floor(ms / 110) - 1,
+      callback: () => {
+        const c = add(this.add.circle(x0 + rnd(-0.5, 0.5) * w, by - rnd(0, 0.15) * h, rnd(14, 26), 0xcdb89a, 0.5));
+        this.tweens.add({ targets: c, y: c.y - rnd(20, 60), scale: 2, alpha: 0, duration: 650, ease: 'Sine.out', onComplete: () => c.destroy() });
+      },
+    });
+    const wrench = this.add.graphics();
+    drawIcon(wrench, 'wrench', 56, 0xe8edf2);
+    wrench.setPosition(x0, by - h - 40);
+    add(wrench);
+    this.tweens.add({ targets: wrench, angle: { from: -35, to: 35 }, duration: 150, yoyo: true, repeat: Math.floor(ms / 300) - 1, ease: 'Sine.inOut', onComplete: () => wrench.destroy() });
+  }
+
+  /** Выезд: разгон вправо за край двора, надпись, потом машина въезжает обратно на площадку; затем — скин района. */
+  private driveOut(img: Phaser.GameObjects.Image, cy: number) {
     this.time.delayedCall(900, () => sfx.win());
     this.tweens.chain({
       targets: img,

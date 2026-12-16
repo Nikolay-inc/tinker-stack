@@ -11,6 +11,7 @@ import { ART_H, ART_W } from './workshopLayout';
 import { glow, hazard, type Ctx } from './paint';
 import { paintCar } from './skinArt';
 import { equipped } from '../skinStore';
+import { carFrameArt, carHasArt, carStageArt, CAR_FRAMES, frameOf, type CarKind } from './carFrames';
 
 const DISTRICTS: readonly DistrictId[] = ['garage', 'scrapyard', 'factory'];
 /** Код постройки «Гаража» → имя картинки (по порядку восстановления). */
@@ -19,8 +20,14 @@ const carKind = (d: DistrictId) => CAR_OF[d];
 
 /** Картинки мастерской — догружаются при входе в мастерскую (isLazy: workshop/, cars/). */
 export function workshopArtNames(): string[] {
-  return [ART.yard, ...GARAGE_BUILDINGS.map(ART.building), ...(['sedan', 'pickup', 'racer'] as const).flatMap((k) => [ART.car(k, false), ART.car(k, true)])];
+  return [ART.yard, ...GARAGE_BUILDINGS.map(ART.building), ...CAR_KINDS.flatMap(carArtNames)];
 }
+
+const CAR_KINDS: readonly CarKind[] = ['sedan', 'pickup', 'racer'];
+/** Картинки машины: 8 кадров этапов (10В.2) и старые «развалина → собранная» — запасные, пока кадров нет. */
+export const carArtNames = (k: CarKind) => [...Array.from({ length: CAR_FRAMES }, (_, i) => carStageArt(k, i + 1)), ART.car(k, false), ART.car(k, true)];
+/** Есть ли картинка (загружена) — для выбора кадра. */
+const loaded = (scene: Phaser.Scene) => (name: string) => hasArt(scene, name);
 
 /** Двор «Гаража» картинкой: есть двор и все 10 построек. */
 export function artYardOn(scene: Phaser.Scene): boolean {
@@ -33,6 +40,7 @@ const img = (scene: Phaser.Scene, name: string) => scene.textures.get(artKey(nam
 function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number) {
   const ex = scene.textures.exists(key) ? scene.textures.get(key) : null;
   if (ex instanceof Phaser.Textures.CanvasTexture) {
+    if (ex.width !== w || ex.height !== h) ex.setSize(w, h);
     ex.getContext().clearRect(0, 0, ex.width, ex.height);
     return ex;
   }
@@ -82,41 +90,30 @@ function drawBuildingArt(ctx: Ctx, pic: HTMLImageElement, step: number, seed: nu
 }
 
 /**
- * Машина мечты картинкой: этап 0 — развалина (у болида — рама), 8 — собранная; между ними собранная проступает
- * поверх развалины слева направо с мягким краем (маска по этапам), этап 8 — с бликом.
+ * Машина мечты картинкой (10В.2): этап N — кадр N (cars/<вид>_stage_N), кадры уже выровнены и одного размера,
+ * поэтому смена этапа — просто другая картинка на том же месте. Этап 0 (ничего не собрано) — первый кадр в тени.
  */
-function drawCarArt(ctx: Ctx, w: number, h: number, from: HTMLImageElement, to: HTMLImageElement, stage: number) {
-  const fit = (pic: HTMLImageElement) => {
-    const k = Math.min((w * 0.98) / pic.width, (h * 0.96) / pic.height);
-    return { x: (w - pic.width * k) / 2, y: h - pic.height * k - 2, w: pic.width * k, h: pic.height * k };
-  };
+function drawCarFrame(ctx: Ctx, w: number, h: number, pic: HTMLImageElement, stage: number) {
+  const k = Math.min((w * 0.98) / pic.width, (h - 6) / pic.height);
+  const pw = pic.width * k;
+  const ph = pic.height * k;
   const shadow = ctx.createLinearGradient(0, h - 14, 0, h);
   shadow.addColorStop(0, 'rgba(0,0,0,0)');
   shadow.addColorStop(1, 'rgba(0,0,0,0.4)');
   ctx.fillStyle = shadow;
   ctx.fillRect(w * 0.06, h - 14, w * 0.88, 14);
-  const p = stage / 8;
-  if (p < 1) {
-    const a = fit(from);
-    ctx.drawImage(from, a.x, a.y, a.w, a.h);
-  }
-  if (p <= 0) return;
-  const b = fit(to);
-  const layer = document.createElement('canvas');
-  layer.width = w;
-  layer.height = h;
-  const lc = layer.getContext('2d')!;
-  lc.drawImage(to, b.x, b.y, b.w, b.h);
-  if (p < 1) {
-    const edge = b.x + b.w * p;
-    const g = lc.createLinearGradient(edge - 40, 0, edge + 40, 0);
-    g.addColorStop(0, 'rgba(0,0,0,1)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    lc.globalCompositeOperation = 'destination-in';
-    lc.fillStyle = g;
-    lc.fillRect(0, 0, w, h);
-  }
-  ctx.drawImage(layer, 0, 0);
+  ctx.save();
+  if (stage <= 0) ctx.filter = 'grayscale(0.7) brightness(0.55)';
+  ctx.drawImage(pic, (w - pw) / 2, h - ph - 2, pw, ph);
+  ctx.restore();
+}
+
+/** Нарисовать этап s машины района картинкой (если кадры есть). */
+function drawCarStage(scene: Phaser.Scene, ctx: Ctx, w: number, h: number, kind: CarKind, s: number): boolean {
+  const name = carFrameArt(kind, frameOf(s), loaded(scene));
+  if (!name) return false;
+  drawCarFrame(ctx, w, h, img(scene, name), s);
+  return true;
 }
 
 let hooked = false;
@@ -139,14 +136,15 @@ export function applyWorkshopArt(scene: Phaser.Scene) {
   }
   for (const d of DISTRICTS) {
     const kind = carKind(d);
-    if (done.has(d) || !hasArt(scene, ART.car(kind, false)) || !hasArt(scene, ART.car(kind, true))) continue;
+    if (done.has(d) || !carHasArt(kind, loaded(scene))) continue;
     done.add(d);
-    const k = (300 * ART_RES) / DREAM_W;
-    const w = Math.ceil(DREAM_W * k);
-    const h = Math.ceil(DREAM_H * k);
+    // Текстура — в пропорциях кадров (10В.2), а не прежнего рисунка в коде: машина занимает её целиком.
+    const first = img(scene, carFrameArt(kind, 1, loaded(scene))!);
+    const w = Math.ceil(300 * ART_RES);
+    const h = Math.ceil(((w * 0.98) / first.width) * first.height + 6);
     for (let s = 0; s <= 8; s++) {
       const t = canvasTex(scene, dreamCarKey(d, s), w, h);
-      drawCarArt(t.getContext(), w, h, img(scene, ART.car(kind, false)), img(scene, ART.car(kind, true)), s);
+      drawCarStage(scene, t.getContext(), w, h, kind, s);
       if (d === 'garage') paintCar(t.getContext(), w, h, equipped('car'));
       t.refresh();
     }
@@ -170,6 +168,8 @@ export function applyWorkshopArt(scene: Phaser.Scene) {
       for (let s = 0; s <= 8; s++) {
         const t = tex.get(dreamCarKey(d, s));
         if (!(t instanceof Phaser.Textures.CanvasTexture)) continue;
+        // Обратно в пропорции рисунка в коде.
+        t.setSize(t.width, Math.ceil((DREAM_H * t.width) / DREAM_W));
         t.getContext().clearRect(0, 0, t.width, t.height);
         drawCarCode(t.getContext(), d, s, t.width / DREAM_W);
         if (d === 'garage') paintCar(t.getContext(), t.width, t.height, equipped('car'));
@@ -184,14 +184,14 @@ export function applyWorkshopArt(scene: Phaser.Scene) {
  */
 export function repaintGarageCar(scene: Phaser.Scene) {
   const kind = carKind('garage');
-  const art = hasArt(scene, ART.car(kind, false)) && hasArt(scene, ART.car(kind, true));
+  const art = carHasArt(kind, loaded(scene));
   const tex = scene.game.textures;
   for (let s = 0; s <= 8; s++) {
     const t = tex.get(dreamCarKey('garage', s));
     if (!(t instanceof Phaser.Textures.CanvasTexture)) continue;
     const ctx = t.getContext();
     ctx.clearRect(0, 0, t.width, t.height);
-    if (art) drawCarArt(ctx, t.width, t.height, img(scene, ART.car(kind, false)), img(scene, ART.car(kind, true)), s);
+    if (art) drawCarStage(scene, ctx, t.width, t.height, kind, s);
     else drawCarCode(ctx, 'garage', s, t.width / DREAM_W);
     paintCar(ctx, t.width, t.height, equipped('car'));
     t.refresh();

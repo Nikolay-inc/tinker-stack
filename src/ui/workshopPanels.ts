@@ -15,6 +15,7 @@ import { showNotEnough } from './notEnough';
 import { C } from './theme';
 import { TYPE } from './typo';
 import { uiText } from './UIText';
+import { carStageKey } from './carFrames';
 import { ART_RES, buildingKey, createCarTextures, decorTexKey, dreamCarKey, roadKey } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
 
@@ -359,25 +360,35 @@ export function showRoad(host: WorkshopHost, i: number) {
 // ---------------------------------------------------------------------------
 // Машина мечты
 
-export const carStageName = (i: number) => tk(`car_stage_${i}`);
+/** Название этапа i (0…7) машины района: как в настоящей реставрации, у болида — свои (10В.2). */
+export const carStageName = (d: DistrictId, i: number) => tk(carStageKey(CAR_OF[d], i));
 
-/** Полоска этапов: собранные — латунные кружки, следующий — с рамкой. */
-function carPips(scene: Phaser.Scene, done: number) {
-  const g = scene.add.graphics();
+/**
+ * Лента этапов (10В.2): 8 миниатюр машины по кадрам — собранные яркие, будущие затемнены, следующий — в рамке.
+ */
+function carRibbon(scene: Phaser.Scene, d: DistrictId, done: number, width: number) {
+  const c = scene.add.container(0, 0);
   const n = CAR_STAGES.length;
-  const step = 54;
+  const gap = 10;
+  const cw = (width - gap * (n - 1)) / n;
+  const ch = cw * 0.72;
+  const g = scene.add.graphics();
+  c.add(g);
   for (let i = 0; i < n; i++) {
-    const x = (i - (n - 1) / 2) * step;
-    g.fillStyle(0x000000, 0.4);
-    g.fillCircle(x, 2, 17);
-    g.fillStyle(i < done ? 0xffc23d : 0x5a4636, 1);
-    g.fillCircle(x, 0, 14);
+    const x = -width / 2 + cw / 2 + i * (cw + gap);
+    const built = i < done;
+    g.fillStyle(0x000000, built ? 0.35 : 0.5);
+    g.fillRoundedRect(x - cw / 2, -ch / 2, cw, ch, 12);
     if (i === done) {
-      g.lineStyle(3, 0xffe8b0, 1);
-      g.strokeCircle(x, 0, 18);
+      g.lineStyle(4, 0xffc23d, 1);
+      g.strokeRoundedRect(x - cw / 2, -ch / 2, cw, ch, 12);
     }
+    const im = scene.add.image(x, ch / 2 - 6, dreamCarKey(d, i + 1)).setOrigin(0.5, 1);
+    im.setScale(Math.min((cw - 10) / im.width, (ch - 12) / im.height));
+    if (!built) im.setTint(0x8a7a6a).setAlpha(i === done ? 0.8 : 0.5);
+    c.add(im);
   }
-  return g;
+  return { c, h: ch };
 }
 
 /** Окно машины мечты: рисунок, этапы, следующий этап — «Собрать» (бесплатно) или сколько построек нужно. */
@@ -391,23 +402,29 @@ export function showCar(host: WorkshopHost) {
   const title = uiText(scene, 0, 0, tk(`car.${CAR_OF[d]}`), { w: m.titleW, lines: 1, size: TYPE.title * 1.1 });
   m.add(title, title.height);
   const img = scene.add.image(0, 0, dreamCarKey(d, done));
-  img.setScale(Math.min(m.inner, 640) / img.width);
+  img.setScale(Math.min(m.inner / img.width, 600 / img.width, 330 / img.height));
   m.add(img, img.displayHeight + 10);
-  m.add(carPips(scene, done), 44);
-  const prog = uiText(scene, 0, 0, t('car_progress', { n: done, total: CAR_STAGES.length }), { w: m.inner, lines: 1, size: TYPE.caption, color: C.textDim, bold: false });
-  m.add(prog, prog.height);
+  // Под картинкой — следующий этап и условие, ниже — лента этапов миниатюрами (10В.2).
+  const ribbon = () => {
+    const r = carRibbon(scene, d, done, Math.min(m.inner, 820));
+    m.add(r.c, r.h + 8);
+    const prog = uiText(scene, 0, 0, t('car_progress', { n: done, total: CAR_STAGES.length }), { w: m.inner, lines: 1, size: TYPE.caption, color: C.textDim, bold: false });
+    m.add(prog, prog.height);
+  };
   if (carDone(v.w, d)) {
     const txt = uiText(scene, 0, 0, t('car_done'), { w: m.inner, lines: 2, size: TYPE.body, color: '#ffd45a' });
     m.add(txt, txt.height);
+    ribbon();
     m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), primary: true, onClick: () => m.close() })]);
     return m.open();
   }
-  const stage = carStageName(done);
+  const stage = carStageName(d, done);
   const next = uiText(scene, 0, 0, t('car_next', { stage }), { w: m.inner, lines: 2, size: TYPE.body, color: C.text });
   m.add(next, next.height);
   if (carReady(v.w, d)) {
     const free = uiText(scene, 0, 0, t('car_free'), { w: m.inner, lines: 2, size: TYPE.caption, color: '#9be37a', bold: false });
     m.add(free, free.height);
+    ribbon();
     const btn = new Button(scene, 0, 0, {
       w: 440,
       h: 130,
@@ -426,6 +443,7 @@ export function showCar(host: WorkshopHost) {
   } else {
     const need = uiText(scene, 0, 0, t('car_need', { n: carNextNeed(v.w, d) ?? 0, have: restoredCount(v.w, d) }), { w: m.inner, lines: 2, size: TYPE.caption, color: C.textDim, bold: false });
     m.add(need, need.height);
+    ribbon();
     m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), onClick: () => m.close() })]);
   }
   return m.open();
