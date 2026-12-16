@@ -7,6 +7,7 @@ import { avatarById, AVATARS, type Avatar } from '../core/avatars';
 import { SaveService } from '../save/SaveService';
 import { roundRect, shade, steel, type Ctx } from './paint';
 import { steelWindows } from './steelPlate';
+import { ART, artKey, hasArt } from './art';
 
 export const RACCOON_W = 200;
 export const RACCOON_H = 260;
@@ -309,6 +310,20 @@ export function createRaccoonTextures(scene: Phaser.Scene) {
   }
 }
 
+/** Картинка аватара (10В.5): еноты 0…5 — avatars/avatar_1..6, остальные (Хром, одежда магазина) — в коде. */
+export const avatarArt = (id: number): string | null => (id >= 0 && id < 6 ? ART.avatar(id + 1) : null);
+
+/** Голова енота id размером size (в облачках и плашках): картинка аватара или текстура в коде. */
+export function faceImage(scene: Phaser.Scene, x: number, y: number, size: number, id = myAvatar().id): Phaser.GameObjects.Image {
+  const art = avatarArt(id);
+  if (art && hasArt(scene, art)) {
+    const img = scene.add.image(x, y, artKey(art));
+    return img.setScale(size / Math.max(img.width, img.height));
+  }
+  createRaccoonTextures(scene);
+  return scene.add.image(x, y, faceKey(id)).setScale((size * 1.15) / FACE_TEX);
+}
+
 /** Аватар игрока сейчас. */
 export const myAvatar = () => avatarById(SaveService.load().profile.avatar);
 
@@ -318,6 +333,22 @@ export const myAvatar = () => avatarById(SaveService.load().profile.avatar);
 export function addRaccoonBadge(scene: Phaser.Scene, x: number, y: number, r: number, id = myAvatar().id, opts: { selected?: boolean; locked?: boolean } = {}) {
   createRaccoonTextures(scene);
   const c = scene.add.container(x, y);
+  // Картинками (10В.5) — первые шесть енотов — аватары avatars/avatar_1..6 в своей стальной рамке; выбранный —
+  // жёлтое кольцо подсветкой, закрытый — затемнён.
+  const art = avatarArt(id);
+  if (art && hasArt(scene, art)) {
+    const img = scene.add.image(0, 0, artKey(art));
+    img.setScale((r * 2.24) / Math.max(img.width, img.height));
+    if (opts.selected) {
+      const ring = scene.add.graphics();
+      ring.lineStyle(Math.max(6, r * 0.12), 0xf2c11d, 1);
+      ring.strokeCircle(0, 0, r * 1.16);
+      c.add(ring);
+    }
+    c.add(img);
+    if (opts.locked) img.setTint(0x555555).setAlpha(0.6);
+    return c;
+  }
   const g = scene.add.graphics();
   g.fillStyle(0x000000, 0.3);
   g.fillCircle(0, r * 0.08, r);

@@ -6,7 +6,7 @@ import { drawSteelBar, drawSteelPill, drawSteelPlate, steelRivet, steelWindows }
 import { addLevelBackground } from './artLevel';
 import { keepFitted, type ViewRect } from './viewport';
 import { ordersReadyCount } from '../orders';
-import { FACE_TEX, faceKey, myAvatar } from './raccoon';
+import { avatarArt, faceImage, myAvatar } from './raccoon';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
@@ -22,6 +22,8 @@ import { Modal } from './Modal';
 import { C, H, W } from './theme';
 import { uiText } from './UIText';
 import { TYPE } from './typo';
+import { plate, uiImage, uiOn } from './uiArt';
+import { hasArt } from './art';
 
 type G = Phaser.GameObjects.Graphics;
 
@@ -73,6 +75,8 @@ export function wallet() {
 /** Счётчики «монеты и болты» в одну плашку по центру x. refresh() — обновить числа. */
 export function addWallet(scene: Phaser.Scene, x: number, y: number, depth = 21) {
   const g = scene.add.graphics().setDepth(depth);
+  // Картинками (10В.5) — плашка счётчика pill (3-slice по ширине).
+  const pill = uiOn(scene, 'pill') ? plate(scene, 'pill', x, y, 200, 76).setDepth(depth) : null;
   const coinT = text(scene, 0, y, '0', 44).setOrigin(0, 0.5).setDepth(depth);
   const boltT = text(scene, 0, y, '0', 44).setOrigin(0, 0.5).setDepth(depth);
   const coinI = iconObj(scene, 'coin', 0, y, 20).setDepth(depth);
@@ -84,7 +88,8 @@ export function addWallet(scene: Phaser.Scene, x: number, y: number, depth = 21)
     const total = 48 + coinT.width + 50 + 48 + boltT.width;
     let cx = x - total / 2;
     g.clear();
-    if (steelWindows()) drawSteelPill(g, cx - 24, y - 34, total + 48, 68, 'inset');
+    if (pill) pill.resize(total + 64, 76).setX(x);
+    else if (steelWindows()) drawSteelPill(g, cx - 24, y - 34, total + 48, 68, 'inset');
     else {
       g.fillStyle(0x000000, 0.32);
       g.fillRoundedRect(cx - 24, y - 34, total + 48, 68, 34);
@@ -205,7 +210,10 @@ export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key:
   const bg = scene.add.graphics();
   // Рисованная графика (10Б): стальной лист с уголком и заклёпками, активная вкладка — жёлтая стальная плашка.
   const steel = steelWindows();
-  if (steel) {
+  // Картинками (10В.5) — панель tabbar (9-slice) до низа экрана, вкладки — tab_active / tab_idle.
+  const art = uiOn(scene, 'tabbar') && uiOn(scene, 'tabActive') && uiOn(scene, 'tabIdle');
+  if (art) bar.add(plate(scene, 'tabbar', W / 2, y - TAB_BAR_HALF + H / 2, W * 3, H, 1));
+  else if (steel) {
     drawSteelBar(bg, -W, y - TAB_BAR_HALF, W * 3, H);
     for (let x = 30; x < W; x += W / 8) steelRivet(bg, x, y - TAB_BAR_HALF + 11, 5.5);
   } else {
@@ -226,19 +234,21 @@ export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key:
     const x = step * (i + 0.5);
     const on = tab.key === active;
     const g = scene.add.graphics();
-    if (on && steel) drawSteelPill(g, x - step / 2 + 18, y - 62, step - 36, 128, 'yellow');
+    if (art) bar.add(uiImage(scene, on ? 'tabActive' : 'tabIdle', x, y - 22, step - 14, 150));
+    else if (on && steel) drawSteelPill(g, x - step / 2 + 18, y - 62, step - 36, 128, 'yellow');
     else if (on) {
       g.fillStyle(C.primary, 0.18);
       g.fillRoundedRect(x - step / 2 + 14, y - 70, step - 28, 142, 32);
       g.lineStyle(3, C.primary, 0.6);
       g.strokeRoundedRect(x - step / 2 + 14, y - 70, step - 28, 142, 32);
     }
-    const ig = scene.add.graphics().setPosition(x, y - 18);
+    // Картинками значок — на плашке вкладки, подпись — под ней на панели.
+    const ig = scene.add.graphics().setPosition(x, art ? y - 28 : y - 18);
     const iconColor = steel ? (on ? 0x3a1d05 : 0xd4dadf) : on ? C.primary : 0xe0c49c;
-    drawTabIcon(ig, tab.key, 64, iconColor);
+    drawTabIcon(ig, tab.key, art ? 56 : 64, iconColor);
     // Подпись сжимается по ширине вкладки (как кнопки), с зазором до соседних — на длинных языках не налезает.
-    const labelColor = steel ? (on ? '#3a1d05' : '#c9d0d6') : on ? '#ff9f43' : C.textDim;
-    const label = text(scene, x, y + 44, tab.label(), 34, labelColor, true, { w: step - 34, lines: 1 });
+    const labelColor = art ? (on ? '#ffd84a' : '#c9d0d6') : steel ? (on ? '#3a1d05' : '#c9d0d6') : on ? '#ff9f43' : C.textDim;
+    const label = text(scene, x, art ? y + 56 : y + 44, tab.label(), art ? 32 : 34, labelColor, true, { w: step - 34, lines: 1 });
     const zone = scene.add.zone(x, y, step, 170).setInteractive({ useHandCursor: true });
     let pressed = false;
     zone.on('pointerdown', () => (pressed = true));
@@ -256,12 +266,16 @@ export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key:
     if (ready > 0) {
       const bx = x + 40;
       const by = y - 52;
-      const dot = scene.add.graphics();
-      dot.fillStyle(0xd63a2f, 1);
-      dot.fillCircle(bx, by, 24);
-      dot.lineStyle(4, 0xfff4dc, 1);
-      dot.strokeCircle(bx, by, 24);
-      bar.add([dot, text(scene, bx, by, String(ready), 30, '#ffffff', true)]);
+      if (uiOn(scene, 'badge')) bar.add(uiImage(scene, 'badge', bx, by, 56));
+      else {
+        const dot = scene.add.graphics();
+        dot.fillStyle(0xd63a2f, 1);
+        dot.fillCircle(bx, by, 24);
+        dot.lineStyle(4, 0xfff4dc, 1);
+        dot.strokeCircle(bx, by, 24);
+        bar.add(dot);
+      }
+      bar.add(text(scene, bx, by, String(ready), 30, '#ffffff', true));
     }
   });
   return bar;
@@ -279,8 +293,11 @@ export function tabCenter(key: Tab, y: number) {
  */
 export function addHeader(scene: Phaser.Scene, y: number, go: (key: Tab) => void) {
   // Кнопка профиля — голова енота-аватара (этап 9.1).
-  const prof = new Button(scene, 82, y, { w: 112, h: 112, onClick: () => go('Profile') }).setDepth(21);
-  prof.add(scene.add.image(0, 2, faceKey(myAvatar().id)).setScale(118 / FACE_TEX));
+  // Картинками (10В.5) — аватар avatars/avatar_N в своей рамке, без плашки кнопки.
+  const artAvatar = avatarArt(myAvatar().id);
+  const bare = !!artAvatar && hasArt(scene, artAvatar);
+  const prof = new Button(scene, 82, y, { w: 112, h: 112, bare, onClick: () => go('Profile') }).setDepth(21);
+  prof.add(faceImage(scene, 0, bare ? 0 : 2, bare ? 124 : 118 / 1.15));
   const w = addWallet(scene, W / 2 - 20, y);
   const user = Account.user;
   const login = new Button(scene, 0, y, {
@@ -317,7 +334,15 @@ export function addComingSoon(scene: Phaser.Scene, cy: number, tab: Tab, title: 
   titleT.setY(iconY + iconR + 40);
   bodyT.setY(titleT.y + titleT.height + 24);
 
-  if (steelWindows()) drawSteelPlate(g, W / 2 - w / 2, top, w, h, 40);
+  // Картинками (10В.5) — вывеска panel_large (9-slice), значок — на круглой кнопке button_round.
+  const art = uiOn(scene, 'panelLarge');
+  if (art) {
+    g.fillStyle(0x000000, 0.4);
+    g.fillRoundedRect(W / 2 - w / 2 + 10, top + 18, w, h, 40);
+    plate(scene, 'panelLarge', W / 2, top + h / 2, w, h);
+    titleT.setDepth(1);
+    bodyT.setDepth(1);
+  } else if (steelWindows()) drawSteelPlate(g, W / 2 - w / 2, top, w, h, 40);
   else {
     g.fillStyle(0x000000, 0.4);
     g.fillRoundedRect(W / 2 - w / 2 + 8, top + 16, w, h, 40);
@@ -340,14 +365,19 @@ export function addComingSoon(scene: Phaser.Scene, cy: number, tab: Tab, title: 
   g.lineStyle(6, 0x3b2a1e, 1);
   g.lineBetween(W / 2 - w / 3, top - 90, W / 2 - w / 3, top + 6);
   g.lineBetween(W / 2 + w / 3, top - 90, W / 2 + w / 3, top + 6);
-  const icon = scene.add.graphics().setPosition(W / 2, iconY);
-  icon.fillStyle(0x000000, 0.3);
-  icon.fillCircle(0, 6, iconR);
-  icon.fillStyle(C.brassDark, 1);
-  icon.fillCircle(0, 0, iconR);
-  icon.fillStyle(C.brass, 1);
-  icon.fillCircle(0, -4, iconR - 8);
-  drawTabIcon(icon, tab, 110, 0x3a1d05);
+  const icon = scene.add.container(W / 2, iconY).setDepth(1);
+  const ig = scene.add.graphics();
+  if (uiOn(scene, 'buttonRound')) icon.add(uiImage(scene, 'buttonRound', 0, 0, iconR * 2.2));
+  else {
+    ig.fillStyle(0x000000, 0.3);
+    ig.fillCircle(0, 6, iconR);
+    ig.fillStyle(C.brassDark, 1);
+    ig.fillCircle(0, 0, iconR);
+    ig.fillStyle(C.brass, 1);
+    ig.fillCircle(0, -4, iconR - 8);
+  }
+  drawTabIcon(ig, tab, 110, art ? 0xfff4dc : 0x3a1d05);
+  icon.add(ig);
   scene.tweens.add({ targets: icon, angle: { from: -3, to: 3 }, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   return { x: W / 2 - w / 2, y: top - 90, w, h: h + 90 };
 }
@@ -365,10 +395,14 @@ export function toast(scene: Phaser.Scene, str: string, y?: number) {
   const bottom = cam.scrollY + cam.height * cam.originY + viewH * (1 - cam.originY);
   const c = scene.add.container(W / 2, y ?? bottom - 360).setDepth(300);
   const label = uiText(scene, 0, 0, str, { w: W - 220, lines: 2, size: TYPE.body, color: C.text });
-  const g = scene.add.graphics();
-  g.fillStyle(0x120a05, 0.92);
-  g.fillRoundedRect(-label.width / 2 - 40, -label.height / 2 - 26, label.width + 80, label.height + 52, 30);
-  c.add([g, label]);
+  // Картинками (10В.5) — плашка pill; иначе тёмная скруглённая.
+  if (uiOn(scene, 'pill')) c.add([plate(scene, 'pill', 0, 0, label.width + 110, label.height + 60), label]);
+  else {
+    const g = scene.add.graphics();
+    g.fillStyle(0x120a05, 0.92);
+    g.fillRoundedRect(-label.width / 2 - 40, -label.height / 2 - 26, label.width + 80, label.height + 52, 30);
+    c.add([g, label]);
+  }
   scene.tweens.add({ targets: c, alpha: 0, delay: 2200, duration: 300, onComplete: () => c.destroy() });
   return c;
 }

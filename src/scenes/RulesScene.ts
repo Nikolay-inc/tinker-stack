@@ -12,6 +12,7 @@ import { MiniRack } from '../ui/miniRack';
 import { C, FONT, H, W } from '../ui/theme';
 import { PT, SPACE, TYPE } from '../ui/typo';
 import { currentView, keepFitted } from '../ui/viewport';
+import { plate, uiImage, uiOn } from '../ui/uiArt';
 
 export interface RulesData {
   cards: RuleId[];
@@ -106,17 +107,26 @@ export class RulesScene extends Phaser.Scene {
     const panelH = fixed + rackH;
     const top = (view.safeTop + view.safeBottom) / 2 - panelH / 2;
     const g = this.add.graphics();
+    // Картинками (10В.5) — карточка panel_large (9-slice), заголовок на ленте ribbon.
+    const art = uiOn(this, 'panelLarge');
     g.fillStyle(0x000000, 0.4);
     g.fillRoundedRect(W / 2 - PANEL_W / 2 + 8, top + 16, PANEL_W, panelH, 40);
-    g.fillStyle(C.woodDark, 1);
-    g.fillRoundedRect(W / 2 - PANEL_W / 2, top + 8, PANEL_W, panelH, 40);
-    g.fillStyle(C.wood, 1);
-    g.fillRoundedRect(W / 2 - PANEL_W / 2, top, PANEL_W, panelH - 6, 40);
-    g.fillStyle(C.panel, 1);
-    g.fillRoundedRect(W / 2 - PANEL_W / 2 + 24, top + 24, PANEL_W - 48, panelH - 54, 26);
+    if (art) plate(this, 'panelLarge', W / 2, top + panelH / 2, PANEL_W, panelH);
+    else {
+      g.fillStyle(C.woodDark, 1);
+      g.fillRoundedRect(W / 2 - PANEL_W / 2, top + 8, PANEL_W, panelH, 40);
+      g.fillStyle(C.wood, 1);
+      g.fillRoundedRect(W / 2 - PANEL_W / 2, top, PANEL_W, panelH - 6, 40);
+      g.fillStyle(C.panel, 1);
+      g.fillRoundedRect(W / 2 - PANEL_W / 2 + 24, top + 24, PANEL_W - 48, panelH - 54, 26);
+    }
     g.setData('panel', { w: PANEL_W, h: panelH });
     let y = top + PAD;
     title.setY(y + title.height / 2 + 10).setDepth(5);
+    if (uiOn(this, 'ribbon')) {
+      title.setColor('#fff4dc').setShadow(0, 3, '#4a0d0d', 4, true, true);
+      plate(this, 'ribbon', W / 2, title.y + 8, PANEL_W + 40, Math.max(118, title.height + 56)).setDepth(4);
+    }
     y += title.height + GAP;
 
     // Мини-стеллаж с бланком заказа; у магнита — кнопка магнита справа снизу.
@@ -124,11 +134,14 @@ export class RulesScene extends Phaser.Scene {
     const rack = new MiniRack(this, demoState(phase), y, y + rackH);
     const magnetPos = phase.steps.some((s) => 'magnet' in s) ? { x: W / 2 + PANEL_W / 2 - 120, y: y + rackH - 70 } : undefined;
     if (magnetPos) {
-      const mg = this.add.graphics().setDepth(4);
-      mg.fillStyle(C.buttonEdge, 1);
-      mg.fillRoundedRect(magnetPos.x - 62, magnetPos.y - 56, 124, 118, 24);
-      mg.fillStyle(C.button, 1);
-      mg.fillRoundedRect(magnetPos.x - 62, magnetPos.y - 62, 124, 112, 24);
+      if (uiOn(this, 'buttonRound')) uiImage(this, 'buttonRound', magnetPos.x, magnetPos.y - 4, 136).setDepth(4);
+      else {
+        const mg = this.add.graphics().setDepth(4);
+        mg.fillStyle(C.buttonEdge, 1);
+        mg.fillRoundedRect(magnetPos.x - 62, magnetPos.y - 56, 124, 118, 24);
+        mg.fillStyle(C.button, 1);
+        mg.fillRoundedRect(magnetPos.x - 62, magnetPos.y - 62, 124, 112, 24);
+      }
       // Магнит картинкой (этап 10Б.3), нет — значок в коде.
       if (hasArt(this, ART.magnet)) {
         const im = this.add.image(magnetPos.x, magnetPos.y - 6, artKey(ART.magnet)).setDepth(5);

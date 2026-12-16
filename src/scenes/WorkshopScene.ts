@@ -5,7 +5,7 @@
 
 import { ordersReadyCount, ordersUnlocked, repNow, takeNewTier } from '../orders';
 import { showOrders, showRepTier } from '../ui/ordersPanel';
-import { FACE_TEX, faceKey, myAvatar, raccoonKey } from '../ui/raccoon';
+import { faceImage, myAvatar, raccoonKey } from '../ui/raccoon';
 import { raccoonArt } from '../ui/artRaccoon';
 import { stageWork } from '../ui/carFrames';
 
@@ -30,8 +30,19 @@ import { SPACE, TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
 import { currentView, edgeRows, stretchLayout } from '../ui/viewport';
 import { applyWorkshopArt, artRoadKey, artYardOn, workshopArtNames } from '../ui/artWorkshop';
-import { ART, artKey, checkLoaded, queueArt } from '../ui/art';
-import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, createDecorTextures, createYardTextures, decorTexKey, dreamCarKey, hasArt, roadKey } from '../ui/workshopArt';
+import { ART, artKey, checkLoaded, hasArt as artReady, queueArt } from '../ui/art';
+import {
+  ART_RES,
+  buildingKey,
+  createBuildingTextures,
+  createCarTextures,
+  createDecorTextures,
+  createYardTextures,
+  decorTexKey,
+  dreamCarKey,
+  hasArt,
+  roadKey,
+} from '../ui/workshopArt';
 import { ART_H, ART_YARD, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, SIGN_H, SIGN_W, type YardLayout } from '../ui/workshopLayout';
 import { buildingName, carStageName, drawLampAt, showBuilding, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
 import { tuningGift, workshopNow } from '../workshopStore';
@@ -40,6 +51,7 @@ import { goTab } from './MenuScene';
 import { SKINS } from '../core/skins';
 import { showNewSkin } from '../ui/dailyPanel';
 import { logEvent } from '../storage';
+import { bubble as bubbleArt, card, plate, progressBar, uiOn } from '../ui/uiArt';
 
 /** Районы, у которых уже нарисован двор (остальные — «скоро», даже если открыты). */
 const DRAWN: readonly DistrictId[] = ['garage', 'scrapyard', 'factory'];
@@ -311,7 +323,12 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const h = 56;
     const x0 = W / 2 - w / 2;
     const g = this.add.graphics();
-    if (steelWindows()) {
+    if (uiOn(this, 'progressFrame')) {
+      // Картинками (10В.5) — рамка progress_frame и заполнение progress_fill.
+      const bar = progressBar(this, W / 2, y, w, h + 14);
+      bar.set(rep.into / rep.step);
+      this.header.add(bar);
+    } else if (steelWindows()) {
       // Рисованная графика (10Б): утопленная стальная шкала, заполнение — жёлтая сталь.
       drawSteelPill(g, x0, y - h / 2, w, h, 'inset');
       g.fillStyle(0xc99a10, 1);
@@ -372,10 +389,14 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   /** Плашка цели: доступная — оранжевая и пульсирует, нет — тёмная. */
   private goalPill(y: number, label: string, can: boolean, onTap: () => void) {
     const c = this.add.container(W / 2, y);
-    const rt = richText(this, 0, 0, label, TYPE.body - 4, can ? '#3a1d05' : C.textDim, true, W - 260);
+    const rt = richText(this, 0, 0, label, TYPE.body - 4, can ? '#3a1d05' : uiOn(this, 'buttonSteel') ? '#f2f4f5' : C.textDim, true, W - 260);
     const w = Math.min(W - 120, rt.width + 90);
     const g = this.add.graphics();
-    if (steelWindows()) drawSteelPill(g, -w / 2, -GOAL_H / 2, w, GOAL_H, can ? 'yellow' : 'dark');
+    // Картинками (10В.5) — доступная цель на жёлтой кнопке button_yellow, недоступная — на стальной button_steel.
+    if (uiOn(this, can ? 'buttonYellow' : 'buttonSteel')) {
+      c.add(plate(this, can ? 'buttonYellow' : 'buttonSteel', 0, 4, w, GOAL_H * 1.18));
+      rt.setY(can ? -5 : -2);
+    } else if (steelWindows()) drawSteelPill(g, -w / 2, -GOAL_H / 2, w, GOAL_H, can ? 'yellow' : 'dark');
     else if (can) {
       g.fillStyle(C.primaryDark, 1);
       g.fillRoundedRect(-w / 2, -GOAL_H / 2 + 6, w, GOAL_H, GOAL_H / 2);
@@ -567,17 +588,25 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const next = nextStep(v.w, id);
     const isNext = step === 0 && nextToRestore(v.w, this.district)?.id === id;
     const can = !!next && v.bolts >= next.bolts && (step > 0 || isNext);
-    g.fillStyle(0x000000, 0.35);
-    g.fillRoundedRect(-BW / 2 + 3, -BH / 2 + 5, BW, BH, BH / 2);
-    g.fillStyle(can ? C.primary : 0x2a1c12, 0.95);
-    g.fillRoundedRect(-BW / 2, -BH / 2, BW, BH, BH / 2);
-    g.lineStyle(3, can ? C.primaryDark : C.brassDark, 1);
-    g.strokeRoundedRect(-BW / 2, -BH / 2, BW, BH, BH / 2);
+    // Картинками (10В.5) — бирка на плашке pill, доступная покупка — на жёлтой кнопке button_yellow.
+    const art = uiOn(this, can ? 'buttonYellow' : 'pill');
+    if (art) c.add(plate(this, can ? 'buttonYellow' : 'pill', 0, can ? 3 : 0, BW, can ? BH * 1.15 : BH));
+    else {
+      g.fillStyle(0x000000, 0.35);
+      g.fillRoundedRect(-BW / 2 + 3, -BH / 2 + 5, BW, BH, BH / 2);
+      g.fillStyle(can ? C.primary : 0x2a1c12, 0.95);
+      g.fillRoundedRect(-BW / 2, -BH / 2, BW, BH, BH / 2);
+      g.lineStyle(3, can ? C.primaryDark : C.brassDark, 1);
+      g.strokeRoundedRect(-BW / 2, -BH / 2, BW, BH, BH / 2);
+    }
     c.add(g);
     if (step === 0 && !isNext) {
-      const lock = this.add.graphics();
-      drawIcon(lock, 'lock', 30, 0xcfb58a);
-      c.add(lock);
+      if (art && artReady(this, 'ui/padlock')) c.add(this.add.image(0, 0, artKey('ui/padlock')).setDisplaySize(BH * 0.62, BH * 0.62 * 1.1));
+      else {
+        const lock = this.add.graphics();
+        drawIcon(lock, 'lock', 30, 0xcfb58a);
+        c.add(lock);
+      }
     } else if (step === 0) {
       const label = next!.bolts ? `${next!.bolts} {bolt}` : t('ws_free');
       c.add(richText(this, 0, 0, label, bs.font, can ? '#3a1d05' : C.text, true, BW - 20));
@@ -632,12 +661,17 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       const step = roadStep(v.w, this.district, i);
       const c = this.add.container(p.x, p.y);
       const g = this.add.graphics();
-      g.fillStyle(0x000000, 0.4);
-      g.fillRoundedRect(-SIGN_W / 2 + 3, -SIGN_H / 2 + 5, SIGN_W, SIGN_H, 12);
-      g.fillStyle(step >= 3 ? 0x3d5a24 : 0x2f6fb0, 1);
-      g.fillRoundedRect(-SIGN_W / 2, -SIGN_H / 2, SIGN_W, SIGN_H, 12);
-      g.lineStyle(3, 0xf2efe6, 1);
-      g.strokeRoundedRect(-SIGN_W / 2 + 5, -SIGN_H / 2 + 5, SIGN_W - 10, SIGN_H - 10, 9);
+      // Картинками (10В.5) — табличка на карточке panel_small, готовая дорога — зелёный оттенок, иначе синий.
+      const pl = card(this, 0, 0, SIGN_W, SIGN_H, 0.35);
+      if (pl) c.add(pl.setTint(step >= 3 ? 0x9fd88a : 0x8fb8ee));
+      else {
+        g.fillStyle(0x000000, 0.4);
+        g.fillRoundedRect(-SIGN_W / 2 + 3, -SIGN_H / 2 + 5, SIGN_W, SIGN_H, 12);
+        g.fillStyle(step >= 3 ? 0x3d5a24 : 0x2f6fb0, 1);
+        g.fillRoundedRect(-SIGN_W / 2, -SIGN_H / 2, SIGN_W, SIGN_H, 12);
+        g.lineStyle(3, 0xf2efe6, 1);
+        g.strokeRoundedRect(-SIGN_W / 2 + 5, -SIGN_H / 2 + 5, SIGN_W - 10, SIGN_H - 10, 9);
+      }
       c.add(g);
       if (step >= 3) {
         const ok = this.add.graphics();
@@ -983,18 +1017,28 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const FACE = 96;
     const bw = label.width + 70 + FACE + 16;
     const bh = Math.max(label.height + 44, FACE + 20);
-    const bx = Phaser.Math.Clamp(x + 120, bw / 2 + 30, W - bw / 2 - 30);
+    const art = uiOn(this, 'bubble');
+    // Картинками (10В.5) — облачко bubble: хвостик у левого края — облачко правее постройки (у края — отражено).
+    const flip = art && x + bw > W - 30;
+    const bx = Phaser.Math.Clamp(art ? (flip ? x - bw / 2 + 30 : x + bw / 2 - 30) : x + 120, bw / 2 + 30, W - bw / 2 - 30);
     const by = y - (ART_H * sp.scale * this.mapS) / 2 - bh / 2 - 40;
     const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.3);
-    g.fillRoundedRect(bx - bw / 2 + 6, by - bh / 2 + 8, bw, bh, 26);
-    g.fillStyle(C.paper, 1);
-    g.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 26);
-    g.fillTriangle(x - 22, by + bh / 2 - 2, x + 22, by + bh / 2 - 2, x, by + bh / 2 + 26);
+    const bub = art ? bubbleArt(this, bx, by, bw, bh, { flipX: flip }) : null;
+    if (bub) c.add(bub.plate);
+    else {
+      g.fillStyle(0x000000, 0.3);
+      g.fillRoundedRect(bx - bw / 2 + 6, by - bh / 2 + 8, bw, bh, 26);
+      g.fillStyle(C.paper, 1);
+      g.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 26);
+      g.fillTriangle(x - 22, by + bh / 2 - 2, x + 22, by + bh / 2 - 2, x, by + bh / 2 + 26);
+    }
     label.setPosition(bx + (FACE + 16) / 2, by);
     // Говорит енот-механик (этап 9.1).
-    const face = this.add.image(bx - bw / 2 + 26 + FACE / 2, by + 4, faceKey(myAvatar().id)).setScale((FACE * 1.15) / FACE_TEX);
-    const hand = this.add.image(x + 20, y + 10, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setScale(0.75);
+    const face = faceImage(this, bx - bw / 2 + 26 + FACE / 2, by + 4, FACE);
+    const hand = this.add
+      .image(x + 20, y + 10, 'hand')
+      .setOrigin(HAND_TIP.x, HAND_TIP.y)
+      .setScale(0.75);
     c.add([g, face, label, hand]);
     this.tweens.add({ targets: hand, scale: 0.64, duration: 160, yoyo: true, hold: 120, repeat: -1, repeatDelay: 500 });
     this.hand = c;

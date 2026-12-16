@@ -29,6 +29,7 @@ import { uiText } from '../ui/UIText';
 import { edgeRows, stretchLayout } from '../ui/viewport';
 import { versionLabel } from '../version';
 import { goTab } from './MenuScene';
+import { card, plate, toggleSwitch, uiOn } from '../ui/uiArt';
 
 export class ProfileScene extends Phaser.Scene {
   constructor() {
@@ -142,9 +143,12 @@ export class ProfileScene extends Phaser.Scene {
 
   private summaryCard(x: number, y: number, w: number, value: string, label: string, star: boolean) {
     const h = 170;
+    // Картинками (10В.5) — карточка panel_small; в стальной графике — утопленная табличка; иначе — панель.
+    const pl = card(this, x, y, w, h, 0.5);
     const g = this.add.graphics();
-    // Рисованная графика (10Б): утопленная стальная табличка; иначе — прежняя панель.
-    if (steelWindows()) drawSteelPill(g, x - w / 2, y - h / 2, w, h, 'inset');
+    if (pl) {
+      // карточка уже на сцене
+    } else if (steelWindows()) drawSteelPill(g, x - w / 2, y - h / 2, w, h, 'inset');
     else {
       g.fillStyle(0x000000, 0.3);
       g.fillRoundedRect(x - w / 2, y - h / 2 + 8, w, h, 28);
@@ -214,6 +218,23 @@ export class ProfileScene extends Phaser.Scene {
     const row = (label: string, icon: () => IconName, toggle: () => void, value: number, on: () => boolean, set: (v: number) => void, commit?: () => void) => {
       m.text(label, TYPE.body, C.text, 1, true);
       const slider = new Slider(this, 0, 0, { w: 460, value, onChange: set, onCommit: commit }).setEnabled(on());
+      // Картинками (10В.5) — выключатель toggle_on / toggle_off вместо кнопки-значка.
+      const sw = toggleSwitch(this, 150, on, () => {
+        toggle();
+        slider.setEnabled(on());
+        sfx.tap();
+      });
+      if (sw) {
+        m.row(
+          [
+            { obj: sw, w: 160 },
+            { obj: slider, w: 520 },
+          ],
+          110,
+          30,
+        );
+        return;
+      }
       const b = new Button(this, 0, 0, {
         w: 104,
         h: 104,
@@ -255,21 +276,28 @@ export class ProfileScene extends Phaser.Scene {
     // Вибрация (этап 10А.2): выключатель с подписью «Вкл» / «Выкл».
     const vib = () => isVibrationOn();
     const state = text(this, 0, 0, t(vib() ? 'vibration_on' : 'vibration_off'), TYPE.body, C.textDim, false);
-    const vb = new Button(this, 0, 0, {
-      w: 104,
-      h: 104,
-      icon: vib() ? 'vibrate' : 'novibrate',
-      onClick: () => {
-        setVibration(!vib());
-        vb.setIcon(vib() ? 'vibrate' : 'novibrate');
-        state.setText(t(vib() ? 'vibration_on' : 'vibration_off'));
-        sfx.tap();
-      },
+    const vsw = toggleSwitch(this, 150, vib, () => {
+      setVibration(!vib());
+      state.setText(t(vib() ? 'vibration_on' : 'vibration_off'));
+      sfx.tap();
     });
+    const vb =
+      vsw ??
+      new Button(this, 0, 0, {
+        w: 104,
+        h: 104,
+        icon: vib() ? 'vibrate' : 'novibrate',
+        onClick: () => {
+          setVibration(!vib());
+          (vb as Button).setIcon(vib() ? 'vibrate' : 'novibrate');
+          state.setText(t(vib() ? 'vibration_on' : 'vibration_off'));
+          sfx.tap();
+        },
+      });
     const vl = text(this, 0, 0, t('vibration'), TYPE.body, C.text);
     m.row(
       [
-        { obj: vb, w: 110 },
+        { obj: vb, w: vsw ? 160 : 110 },
         { obj: vl, w: Math.min(340, vl.width + 20) },
         { obj: state, w: Math.min(220, state.width + 10) },
       ],
@@ -300,10 +328,13 @@ export class ProfileScene extends Phaser.Scene {
   private toast(str: string) {
     const c = this.add.container(W / 2, 1500).setDepth(90);
     const label = uiText(this, 0, 0, str, { w: W - 220, lines: 2, size: TYPE.body, color: C.text });
-    const g = this.add.graphics();
-    g.fillStyle(0x120a05, 0.9);
-    g.fillRoundedRect(-label.width / 2 - 40, -label.height / 2 - 26, label.width + 80, label.height + 52, 30);
-    c.add([g, label]);
+    if (uiOn(this, 'pill')) c.add([plate(this, 'pill', 0, 0, label.width + 110, label.height + 60), label]);
+    else {
+      const g = this.add.graphics();
+      g.fillStyle(0x120a05, 0.9);
+      g.fillRoundedRect(-label.width / 2 - 40, -label.height / 2 - 26, label.width + 80, label.height + 52, 30);
+      c.add([g, label]);
+    }
     this.tweens.add({ targets: c, alpha: 0, delay: 2200, duration: 300, onComplete: () => c.destroy() });
   }
 

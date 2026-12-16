@@ -59,7 +59,7 @@ import { grantChallenge } from '../workshopStore';
 import { showChallengeReward } from '../ui/workshopPanels';
 import { shouldAskName } from '../profile';
 import { showNameDialog } from '../ui/NameDialog';
-import { FACE_TEX, faceKey, myAvatar } from '../ui/raccoon';
+import { FACE_TEX, faceImage, faceKey, myAvatar } from '../ui/raccoon';
 import { logEvent, lossStreak, recordLoss, recordSkip, recordWin, startAttempt, type Reward } from '../storage';
 import { iconObj } from '../ui/currency';
 import { raccoonArt, raccoonBust, BUST_TEX } from '../ui/artRaccoon';
@@ -80,6 +80,7 @@ import { stretchLayout, type LayoutBounds } from '../ui/viewport';
 import { C, FONT, H, PIECE_COLORS, W } from '../ui/theme';
 import { haptics } from '../haptics';
 import { APP_BACK, APP_PAUSE, APP_RESUME } from '../lifecycle';
+import { bubble as bubbleArt, plate, uiImage, uiOn } from '../ui/uiArt';
 
 /** Сколько ходов добавляет «+5 ходов» на экране «Почти!». */
 const EXTRA_MOVES = 5;
@@ -730,20 +731,28 @@ export class GameScene extends Phaser.Scene {
   private buildTray(x: number, y: number, w: number, h: number) {
     const n = this.state.spare.length;
     const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.3);
-    g.fillRoundedRect(x - w / 2 + 2, y - h / 2 + 10, w, h, 36);
-    g.fillStyle(0x3b2414, 1);
-    g.fillRoundedRect(x - w / 2, y - h / 2 + 6, w, h, 36);
-    g.fillStyle(0x6b4425, 1);
-    g.fillRoundedRect(x - w / 2, y - h / 2, w, h - 4, 36);
+    // Картинками (10В.5) — лоток на стальной плашке button_steel, места — ячейки slot.
+    const art = uiOn(this, 'buttonSteel') && uiOn(this, 'slot');
+    if (art) plate(this, 'buttonSteel', x, y + 4, w, h * 1.12);
+    else {
+      g.fillStyle(0x000000, 0.3);
+      g.fillRoundedRect(x - w / 2 + 2, y - h / 2 + 10, w, h, 36);
+      g.fillStyle(0x3b2414, 1);
+      g.fillRoundedRect(x - w / 2, y - h / 2 + 6, w, h, 36);
+      g.fillStyle(0x6b4425, 1);
+      g.fillRoundedRect(x - w / 2, y - h / 2, w, h - 4, 36);
+    }
     const pad = 12;
     const cw = (w - pad * (n + 1)) / n;
     const cells = Array.from({ length: n }, (_, i) => ({ x: x - w / 2 + pad + cw / 2 + i * (cw + pad), y: y - 2, w: cw }));
     for (const c of cells) {
-      g.fillStyle(0x24150b, 1);
-      g.fillRoundedRect(c.x - c.w / 2, c.y - (h - 34) / 2, c.w, h - 34, 18);
-      g.lineStyle(3, 0x8a5a32, 1);
-      g.strokeRoundedRect(c.x - c.w / 2, c.y - (h - 34) / 2, c.w, h - 34, 18);
+      if (art) plate(this, 'slot', c.x, c.y, c.w, h - 34, 0.35);
+      else {
+        g.fillStyle(0x24150b, 1);
+        g.fillRoundedRect(c.x - c.w / 2, c.y - (h - 34) / 2, c.w, h - 34, 18);
+        g.lineStyle(3, 0x8a5a32, 1);
+        g.strokeRoundedRect(c.x - c.w / 2, c.y - (h - 34) / 2, c.w, h - 34, 18);
+      }
       const zone = this.add.zone(c.x, c.y, c.w + pad, h).setInteractive({ useHandCursor: true });
       zone.on('pointerdown', () => this.onSpareTap(cells.indexOf(c)));
     }
@@ -765,10 +774,14 @@ export class GameScene extends Phaser.Scene {
       const img = this.add.image(c.x, c.y - 4, pieceKey(grp[0])).setScale(size / PIECE_TEX);
       tr.content.add(img);
       if (grp.length > 1) {
-        const badge = this.add.graphics();
-        badge.fillStyle(0x3a1d05, 1);
-        badge.fillRoundedRect(c.x + c.w / 2 - 50, c.y + 18, 50, 36, 12);
-        tr.content.add([badge, text(this, c.x + c.w / 2 - 25, c.y + 36, `×${grp.length}`, 28, '#fff4dc', true)]);
+        if (uiOn(this, 'badge')) tr.content.add(uiImage(this, 'badge', c.x + c.w / 2 - 25, c.y + 36, 54));
+        else {
+          const badge = this.add.graphics();
+          badge.fillStyle(0x3a1d05, 1);
+          badge.fillRoundedRect(c.x + c.w / 2 - 50, c.y + 18, 50, 36, 12);
+          tr.content.add(badge);
+        }
+        tr.content.add(text(this, c.x + c.w / 2 - 25, c.y + 36, `×${grp.length}`, 26, '#fff4dc', true));
       }
       if (i === pop) {
         img.setScale(0);
@@ -2339,10 +2352,14 @@ export class GameScene extends Phaser.Scene {
     const obstacles = [...this.pieceRects(), { x: this.gauge.x - gr, y: this.gauge.y - gr, w: gr * 2, h: gr * 2 }];
     const pos = placePlaque(at, { w, h }, obstacles, { left: 14, right: W - 14, top: this.L.hudY + 70, bottom: this.L.btnTop - 10 });
     const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.3);
-    g.fillRoundedRect(-w / 2 + 5, -h / 2 + 8, w, h, 22);
-    g.fillStyle(C.paper, 1);
-    g.fillRoundedRect(-w / 2, -h / 2, w, h, 22);
+    // Картинками (10В.5) — облачко bubble, хвостик в сторону цели; иначе бумажная плашка.
+    const art = bubbleArt(this, 0, 0, w, h, { flipX: at.x > pos.x, up: at.y < pos.y, k: 0.4 });
+    if (!art) {
+      g.fillStyle(0x000000, 0.3);
+      g.fillRoundedRect(-w / 2 + 5, -h / 2 + 8, w, h, 22);
+      g.fillStyle(C.paper, 1);
+      g.fillRoundedRect(-w / 2, -h / 2, w, h, 22);
+    }
     // Стрелка от края плашки к цели (пунктир и наконечник).
     const from = arrowStart(pos, { w, h }, at);
     const dx = at.x - from.x;
@@ -2356,7 +2373,10 @@ export class GameScene extends Phaser.Scene {
       const tip = { x: at.x - pos.x - ux * 14, y: at.y - pos.y - uy * 14 };
       g.fillTriangle(tip.x, tip.y, tip.x - ux * 30 - uy * 16, tip.y - uy * 30 + ux * 16, tip.x - ux * 30 + uy * 16, tip.y - uy * 30 - ux * 16);
     }
-    const box = this.add.container(pos.x, pos.y, [g, c]).setDepth(86).setAlpha(0);
+    const box = this.add
+      .container(pos.x, pos.y, [...(art ? [art.plate] : []), g, c])
+      .setDepth(86)
+      .setAlpha(0);
     this.plaqueC = box;
     this.tweens.add({ targets: box, alpha: 1, duration: 240 });
     this.input.once('pointerdown', () => {
@@ -2379,9 +2399,7 @@ export class GameScene extends Phaser.Scene {
     const total = F + 18 + label.width;
     // Обучение: рисованный енот показывает лапой (поза point), иначе — голова в коде.
     const bust = raccoonBust(this, 'point');
-    const face = bust
-      ? this.add.image(-total / 2 + F / 2, 2, bust).setScale((F * 1.1) / BUST_TEX)
-      : this.add.image(-total / 2 + F / 2, 2, faceKey(myAvatar().id)).setScale((F * 1.15) / FACE_TEX);
+    const face = bust ? this.add.image(-total / 2 + F / 2, 2, bust).setScale((F * 1.1) / BUST_TEX) : faceImage(this, -total / 2 + F / 2, 2, F);
     label.setX(-total / 2 + F + 18 + label.width / 2);
     return this.add.container(0, 0, [face, label]);
   }

@@ -14,11 +14,12 @@ import { clientKey, CLIENT_TEX, createClientTextures } from './clients';
 import { drawBolt, drawCoin, richText } from './currency';
 import { Button, drawIcon } from './draw';
 import { Modal } from './Modal';
-import { FACE_TEX, faceKey, myAvatar } from './raccoon';
+import { faceImage } from './raccoon';
 import { C } from './theme';
 import { TYPE } from './typo';
 import { uiText } from './UIText';
 import { track, type WorkshopHost } from './workshopPanels';
+import { card as cardPlate, plate, progressBar, uiOn } from './uiArt';
 
 const CARD_H = 240;
 
@@ -27,10 +28,17 @@ function card(scene: Phaser.Scene, w: number, q: Order, onClaim: () => void) {
   const c = scene.add.container(0, 0);
   const done = isDone(q);
   const bg = scene.add.graphics();
-  bg.fillStyle(q.big ? 0x3a2a12 : 0x000000, q.big ? 0.9 : 0.28);
-  bg.fillRoundedRect(-w / 2, -h / 2, w, h, 26);
-  bg.lineStyle(q.big ? 5 : 3, done && !q.claimed ? C.good : C.brass, q.big ? 1 : 0.6);
-  bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 26);
+  // Картинками (10В.5) — карточка panel_small, рамка готового/большого заказа — подсветка поверх.
+  const plateImg = cardPlate(scene, 0, 0, w, h);
+  if (plateImg) c.add(plateImg);
+  else {
+    bg.fillStyle(q.big ? 0x3a2a12 : 0x000000, q.big ? 0.9 : 0.28);
+    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 26);
+  }
+  if (!plateImg || q.big || (done && !q.claimed)) {
+    bg.lineStyle(q.big ? 5 : 3, done && !q.claimed ? C.good : C.brass, q.big ? 1 : 0.6);
+    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 26);
+  }
   const px = -w / 2 + 80;
   bg.fillStyle(0x000000, 0.3);
   bg.fillCircle(px, 4, 62);
@@ -48,20 +56,32 @@ function card(scene: Phaser.Scene, w: number, q: Order, onClaim: () => void) {
   if (q.big) {
     const label = uiText(scene, 0, 0, t('orders_big'), { w: w * 0.5, lines: 1, size: TYPE.caption - 4, color: '#3a1d05' });
     const lw = label.width * label.scaleX + 36;
-    const rib = scene.add.graphics();
-    rib.fillStyle(0xffc65c, 1);
-    rib.fillRoundedRect(-lw / 2, -h / 2 - 20, lw, 40, 20);
     label.setPosition(0, -h / 2);
-    c.add([rib, label]);
+    if (uiOn(scene, 'ribbon')) {
+      label.setColor('#fff4dc');
+      c.add([plate(scene, 'ribbon', 0, -h / 2 + 4, lw + 120, 64), label]);
+    } else {
+      const rib = scene.add.graphics();
+      rib.fillStyle(0xffc65c, 1);
+      rib.fillRoundedRect(-lw / 2, -h / 2 - 20, lw, 40, 20);
+      c.add([rib, label]);
+    }
   }
   // Полоса прогресса.
   const by = h / 2 - 34;
-  const pg = scene.add.graphics();
-  pg.fillStyle(0x000000, 0.45);
-  pg.fillRoundedRect(tx, by - 12, tw - 90, 24, 12);
-  pg.fillStyle(done ? C.good : C.primary, 1);
-  pg.fillRoundedRect(tx, by - 12, Math.max(24, ((tw - 90) * q.progress) / q.target), 24, 12);
-  c.add(pg);
+  if (uiOn(scene, 'progressFrame')) {
+    // Картинками (10В.5) — рамка progress_frame и заполнение progress_fill.
+    const bar = progressBar(scene, tx + (tw - 90) / 2, by, tw - 90, 40);
+    bar.set(q.progress / q.target);
+    c.add(bar);
+  } else {
+    const pg = scene.add.graphics();
+    pg.fillStyle(0x000000, 0.45);
+    pg.fillRoundedRect(tx, by - 12, tw - 90, 24, 12);
+    pg.fillStyle(done ? C.good : C.primary, 1);
+    pg.fillRoundedRect(tx, by - 12, Math.max(24, ((tw - 90) * q.progress) / q.target), 24, 12);
+    c.add(pg);
+  }
   c.add(uiText(scene, tx + tw - 80, by, `${q.progress}/${q.target}`, { w: 80, lines: 1, size: TYPE.caption, color: C.textDim, originX: 0, align: 'left' }));
   // Справа: награда и кнопка.
   const rx = w / 2 - right / 2 - 10;
@@ -87,6 +107,12 @@ function repBar(scene: Phaser.Scene, w: number) {
   const rep = repNow();
   const c = scene.add.container(0, 0);
   const label = uiText(scene, 0, -26, t('orders_rep', { n: rep.level, tier: tk(`rep_tier_${rep.tier}`) }), { w, lines: 1, size: TYPE.body, color: '#ffd36b' });
+  if (uiOn(scene, 'progressFrame')) {
+    const bar = progressBar(scene, 0, 28, w, 48);
+    bar.set(rep.into / rep.step);
+    c.add([label, bar]);
+    return c;
+  }
   const g = scene.add.graphics();
   g.fillStyle(0x000000, 0.45);
   g.fillRoundedRect(-w / 2, 14, w, 28, 14);
@@ -105,7 +131,7 @@ export function showOrders(host: WorkshopHost, onClose?: () => void): Modal {
   if (!tipSeen('orders')) {
     markTip('orders');
     const tip = host.add.container(0, 0);
-    const face = host.add.image(0, 0, faceKey(myAvatar().id)).setScale(90 / FACE_TEX);
+    const face = faceImage(host, 0, 0, 90 / 1.15);
     const label = uiText(host, 0, 0, t('orders_intro'), { w: m.inner - 110, size: TYPE.caption + 2, color: C.textDim, lines: 4 });
     const lw = label.width * label.scaleX;
     face.setX(-(90 + 16 + lw) / 2 + 45);

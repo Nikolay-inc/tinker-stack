@@ -10,8 +10,21 @@ import { sfx } from '../audio';
 import { PRODUCT_GRANTS, type ProductKey } from '../core/shop';
 import { fmt, t, tk } from '../i18n';
 import { skinIcon } from './skinPreview';
-import { buy, cachedProducts, loadProducts, logStoreView, noAdsOwned, productForSale, purchasesShown, restorePurchases, restoreShown, starterAvailable, storeSupported, type BuyResult } from '../monetization/index';
-import { drawCoin, richText } from './currency';
+import {
+  buy,
+  cachedProducts,
+  loadProducts,
+  logStoreView,
+  noAdsOwned,
+  productForSale,
+  purchasesShown,
+  restorePurchases,
+  restoreShown,
+  starterAvailable,
+  storeSupported,
+  type BuyResult,
+} from '../monetization/index';
+import { iconObj, drawCoin, richText } from './currency';
 import { Button, drawIcon, type IconName } from './draw';
 import { toast } from './meta';
 import { Modal } from './Modal';
@@ -19,6 +32,7 @@ import { drawSteelPlate, steelWindows } from './steelPlate';
 import { C, W } from './theme';
 import { uiText } from './UIText';
 import { TYPE } from './typo';
+import { card as cardPlate } from './uiArt';
 
 /** Цена товара из стора (кэш) или «…», пока не загрузилась. */
 export const priceOf = (key: ProductKey) => cachedProducts().find((p) => p.key === key)?.price ?? '…';
@@ -114,13 +128,17 @@ export function showStarterOffer(scene: Phaser.Scene, source: 'win' | 'almost' |
   ];
   for (const r of rows) {
     const c = scene.add.container(0, 0);
-    const bg = scene.add.graphics();
-    bg.fillStyle(0x000000, 0.28);
-    bg.fillRoundedRect(-m.inner / 2, -48, m.inner, 96, 24);
-    c.add(bg);
+    const pl = cardPlate(scene, 0, 0, m.inner, 96, 0.4);
+    if (pl) c.add(pl);
+    else {
+      const bg = scene.add.graphics();
+      bg.fillStyle(0x000000, 0.28);
+      bg.fillRoundedRect(-m.inner / 2, -48, m.inner, 96, 24);
+      c.add(bg);
+    }
     const ix = -m.inner / 2 + 64;
     const ig = scene.add.graphics();
-    if (r.icon === 'coin') drawCoin(ig, ix, 0, 28);
+    if (r.icon === 'coin') c.add(iconObj(scene, 'coin', ix, 0, 28));
     else if (r.icon === 'skin') c.add(skinIcon(scene, g.item!, 110).setPosition(ix, 0));
     else {
       ig.setPosition(ix, 0);
@@ -158,13 +176,15 @@ export function showBuyCoins(scene: Phaser.Scene, onClose?: () => void) {
   m.title(t('buy_coins_title'));
   for (const key of ['coins_s', 'coins_l'] as const) {
     const c = scene.add.container(0, 0);
-    const bg = scene.add.graphics();
-    bg.fillStyle(0x000000, 0.28);
-    bg.fillRoundedRect(-m.inner / 2, -60, m.inner, 120, 26);
-    c.add(bg);
-    const cg = scene.add.graphics();
-    drawCoin(cg, -m.inner / 2 + 70, 0, 32);
-    c.add(cg);
+    const pl = cardPlate(scene, 0, 0, m.inner, 120, 0.45);
+    if (pl) c.add(pl);
+    else {
+      const bg = scene.add.graphics();
+      bg.fillStyle(0x000000, 0.28);
+      bg.fillRoundedRect(-m.inner / 2, -60, m.inner, 120, 26);
+      c.add(bg);
+    }
+    c.add(iconObj(scene, 'coin', -m.inner / 2 + 70, 0, 32));
     const btn = priceButton(scene, key, { w: 240, h: 96, fontSize: TYPE.caption, onClick: () => void purchase(scene, key, () => m.close(true)) });
     btn.setX(m.inner / 2 - 24 - btn.buttonWidth / 2);
     const tw = m.inner - btn.buttonWidth - 170;
@@ -181,11 +201,13 @@ export function showBuyCoins(scene: Phaser.Scene, onClose?: () => void) {
 // ---------------------------------------------------------------------------
 // Витрина «Покупки» в магазине
 
-/** Карточка витрины: стальная плашка в рисованной графике, иначе — тёмная доска. */
+/** Карточка витрины: картинками (10В.5) — panel_small, в стальной графике — стальная плашка, иначе — тёмная доска. */
 export function card(scene: Phaser.Scene, x: number, y: number, w: number, h: number, accent?: number) {
+  const pl = cardPlate(scene, x, y, w, h, 0.7);
   const g = scene.add.graphics();
-  if (steelWindows()) drawSteelPlate(g, x - w / 2, y - h / 2, w, h, 30);
-  else {
+  // Картинка создана раньше рамки подсветки — лежит под ней.
+  if (!pl && steelWindows()) drawSteelPlate(g, x - w / 2, y - h / 2, w, h, 30);
+  else if (!pl) {
     g.fillStyle(0x000000, 0.35);
     g.fillRoundedRect(x - w / 2, y - h / 2 + 8, w, h, 30);
     g.fillStyle(C.panel, 1);
@@ -193,7 +215,8 @@ export function card(scene: Phaser.Scene, x: number, y: number, w: number, h: nu
   }
   if (accent !== undefined) {
     g.lineStyle(5, accent, 1);
-    g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 30);
+    if (pl) g.strokeRoundedRect(x - w / 2 + 6, y - h / 2 + 6, w - 12, h - 12, 22);
+    else g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 30);
   }
   return g;
 }

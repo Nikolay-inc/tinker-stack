@@ -9,9 +9,10 @@ import { sfx } from '../audio';
 import { drawIcon, layoutRow, type Button } from './draw';
 import { C, H, W } from './theme';
 import { MODAL_MAX_W, SPACE, TYPE } from './typo';
-import { uiText } from './UIText';
+import { fitLines, uiText } from './UIText';
 import { currentView } from './viewport';
 import { pushBack } from '../backNav';
+import { plate, uiImage, uiOn } from './uiArt';
 
 export interface ModalOpts {
   w?: number;
@@ -82,8 +83,34 @@ export class Modal {
   }
 
   title(str: string, size: number = TYPE.title * 1.25, color: string = C.text) {
+    // Картинками (10В.5) — заголовок на красной ленте ribbon: хвосты ленты по бокам, текст светлый с тенью.
+    if (uiOn(this.scene, 'ribbon')) {
+      const base = Math.max(size, TYPE.body);
+      const one = !fitLines(str, { w: this.ribbonTextW, size: base, lines: 1 }).ellipsis;
+      const t = uiText(this.scene, 0, 0, str, { w: this.ribbonTextW, lines: one ? 1 : 2, size: base, color });
+      return (this.addTitle(t, t.height), t);
+    }
     const t = uiText(this.scene, 0, 0, str, { w: this.titleW, lines: 2, size: Math.max(size, TYPE.body), color });
     return this.add(t, t.height), t;
+  }
+
+  /** Ширина текста на ленте заголовка: лента шире окна на 40, хвосты — по 70 пикселей файла в масштабе высоты. */
+  get ribbonTextW() {
+    return this.w + 40 - 2 * ((70 * 118) / 161) - 60;
+  }
+
+  /**
+   * Заголовок окна: картинками (10В.5) — на красной ленте ribbon (свисает за рамку), текст светлый с тенью;
+   * иначе — как есть. h — высота объекта заголовка.
+   */
+  addTitle<T extends Obj>(obj: T, h: number): T {
+    if (!uiOn(this.scene, 'ribbon')) return this.add(obj, h);
+    if (obj instanceof Phaser.GameObjects.Text) obj.setColor('#fff4dc').setShadow(0, 3, '#4a0d0d', 4, true, true);
+    obj.setPosition(0, -8);
+    const rh = Math.max(118, h + 56);
+    const c = this.scene.add.container(0, 0, [plate(this.scene, 'ribbon', 0, 0, this.w + 40, rh), obj]);
+    this.add(c, rh);
+    return obj;
   }
 
   /** Текст по центру системным шрифтом; размер не меньше подписи (13 pt узкого экрана). */
@@ -136,7 +163,12 @@ export class Modal {
     const r = 40;
     g.clear();
     // В рисованной графике (этап 10Б.5) — стальная плашка с заклёпками, кнопки окна — стальные (основная — жёлтая).
-    if (steelWindows()) drawSteelPlate(g, -w / 2, -h / 2, w, h, r);
+    if (uiOn(this.scene, 'panelLarge')) {
+      // Окно картинкой (10В.5): panel_large через 9-slice, заклёпки — в углах; под ним — тень.
+      g.fillStyle(0x000000, 0.4);
+      g.fillRoundedRect(-w / 2 + 10, -h / 2 + 18, w, h, r);
+      this.body.addAt(plate(this.scene, 'panelLarge', 0, 0, w, h), 1);
+    } else if (steelWindows()) drawSteelPlate(g, -w / 2, -h / 2, w, h, r);
     else {
       g.fillStyle(0x000000, 0.4);
       g.fillRoundedRect(-w / 2 + 8, -h / 2 + 16, w, h, r);
@@ -157,14 +189,21 @@ export class Modal {
     }
     // Тап по рамке не закрывает окно.
     const blocker = this.scene.add.zone(0, 0, w, h).setInteractive();
-    this.body.addAt(blocker, 1);
+    this.body.addAt(blocker, uiOn(this.scene, 'panelLarge') ? 2 : 1);
     if (this.opts.closable !== false) {
-      const x = w / 2 - 70;
-      const cy = -h / 2 + 70;
-      const cg = this.scene.add.graphics().setPosition(x, cy);
-      cg.fillStyle(0x000000, 0.3);
-      cg.fillCircle(0, 0, 38);
-      drawIcon(cg, 'close', 44, 0xfff4dc);
+      // Картинками — круглая кнопка на углу рамки, над лентой заголовка.
+      const corner = uiOn(this.scene, 'buttonClose');
+      const x = corner ? w / 2 - 26 : w / 2 - 70;
+      const cy = corner ? -h / 2 + 26 : -h / 2 + 70;
+      let cg: Phaser.GameObjects.GameObject;
+      if (uiOn(this.scene, 'buttonClose')) cg = uiImage(this.scene, 'buttonClose', x, cy, 96);
+      else {
+        const gg = this.scene.add.graphics().setPosition(x, cy);
+        gg.fillStyle(0x000000, 0.3);
+        gg.fillCircle(0, 0, 38);
+        drawIcon(gg, 'close', 44, 0xfff4dc);
+        cg = gg;
+      }
       const z = this.scene.add.zone(x, cy, 100, 100).setInteractive({ useHandCursor: true });
       z.on('pointerup', () => this.close());
       this.body.add([cg, z]);

@@ -12,7 +12,7 @@ import Phaser from 'phaser';
 import { carDone } from '../core/workshop';
 import { SaveService } from '../save/SaveService';
 import { CAR_STAGES } from '../core/workshopData';
-import { FACE_TEX, faceKey, myAvatar, raccoonKey } from '../ui/raccoon';
+import { faceImage, myAvatar, raccoonKey } from '../ui/raccoon';
 import { createCarTextures, dreamCarKey } from '../ui/workshopArt';
 import { setMusicMood, sfx, worldMood } from '../audio';
 import { Account } from '../cloud/account';
@@ -52,6 +52,7 @@ import { BLEND, decorName, decorPlan, GROUND, groundScale, ROAD_W as ART_ROAD_W,
 import { raccoonArt } from '../ui/artRaccoon';
 import { iconObj } from '../ui/currency';
 import { pushBack } from '../backNav';
+import { bubble as bubbleArt, plate, uiOn } from '../ui/uiArt';
 
 /** Переход между вкладками (общий для экранов с вкладками). */
 export function goTab(scene: Phaser.Scene, key: Tab) {
@@ -556,13 +557,19 @@ export class MenuScene extends Phaser.Scene {
     // Вывеска мира — перед воротами (ниже них: игрок едет вверх), не наезжает на боксы соседних уровней.
     const sw = 420;
     const sy = base + 70;
-    g.fillStyle(0x000000, 0.35);
-    g.fillRoundedRect(-sw / 2 + 6, sy + 6, sw, 64, 12);
-    g.fillStyle(0x2f2a27, 1);
-    g.fillRoundedRect(-sw / 2, sy, sw, 64, 12);
-    g.lineStyle(4, 0xd9a441, 1);
-    g.strokeRoundedRect(-sw / 2, sy, sw, 64, 12);
-    parts.push(g, text(this, 0, sy + 32, tk(`world.${world}`), 34, '#f2e3b0', true, { w: sw - 40 }));
+    // Картинками (10В.5) — название мира на ленте ribbon.
+    if (uiOn(this, 'ribbon')) {
+      parts.push(plate(this, 'ribbon', 0, sy + 32, sw + 120, 96));
+      parts.push(text(this, 0, sy + 26, tk(`world.${world}`), 34, '#fff4dc', true, { w: sw - 60 }).setShadow(0, 2, '#4a0d0d', 3, true, true));
+    } else {
+      g.fillStyle(0x000000, 0.35);
+      g.fillRoundedRect(-sw / 2 + 6, sy + 6, sw, 64, 12);
+      g.fillStyle(0x2f2a27, 1);
+      g.fillRoundedRect(-sw / 2, sy, sw, 64, 12);
+      g.lineStyle(4, 0xd9a441, 1);
+      g.strokeRoundedRect(-sw / 2, sy, sw, 64, 12);
+      parts.push(g, text(this, 0, sy + 32, tk(`world.${world}`), 34, '#f2e3b0', true, { w: sw - 40 }));
+    }
     c.add(parts);
     this.addCulled(c, gy - 340, gy + 200);
   }
@@ -605,7 +612,10 @@ export class MenuScene extends Phaser.Scene {
     }
     // Под боксом: звёзды, «Скоро» или значок пропуска — на тёмной подложке.
     const below = h * 0.45 + 22;
-    const plate = (w: number, ph: number) => {
+    // Картинками (10В.5) — плашка pill.
+    const pillOn = uiOn(this, 'pill');
+    const under = (w: number, ph: number) => {
+      if (pillOn) return void c.add(plate(this, 'pill', 0, below, w + 16, ph + 12));
       const pg = this.add.graphics();
       pg.fillStyle(0x1d130c, 0.82);
       pg.fillRoundedRect(-w / 2, below - ph / 2, w, ph, ph / 2);
@@ -613,7 +623,7 @@ export class MenuScene extends Phaser.Scene {
     };
     if (state === 'soon') {
       const label = text(this, 0, below, t('map_soon'), 28, '#c9a57a', false, { w: 200 });
-      plate(Math.min(220, label.width * label.scaleX + 30), 40);
+      under(Math.min(220, label.width * label.scaleX + 30), 40);
       c.add(label);
     } else if (state === 'skipped') {
       const k = this.add.graphics().setPosition(h * 0.36, -h * 0.42);
@@ -623,7 +633,7 @@ export class MenuScene extends Phaser.Scene {
       c.add(k);
     } else if (state !== 'locked') {
       const stars = p.stars[slot.num] ?? 0;
-      plate(150, 52);
+      under(150, 52);
       for (let k = 0; k < 3; k++) c.add(iconObj(this, k < stars ? 'star' : 'starEmpty', (k - 1) * 42, below + (k === 1 ? -3 : 0), k === 1 ? 20 : 17));
     }
     if (state === 'passed' && (p.stars[slot.num] ?? 0) < 3) {
@@ -889,18 +899,26 @@ export class MenuScene extends Phaser.Scene {
     const bubbleY = playTop - 60 - bh / 2;
     label.setPosition(W / 2 + (FACE + 20) / 2, bubbleY);
     // Подсказку говорит енот-механик (этап 9.1).
-    const face = this.add.image(W / 2 - bw / 2 + 30 + FACE / 2, bubbleY + 4, faceKey(myAvatar().id)).setScale((FACE * 1.15) / FACE_TEX);
-    const tailX = W / 2 + 300;
+    const face = faceImage(this, W / 2 - bw / 2 + 30 + FACE / 2, bubbleY + 4, FACE);
+    let tailX = W / 2 + 300;
+    let tipY = bubbleY + bh / 2 + 28;
     const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.3);
-    g.fillRoundedRect(W / 2 - bw / 2 + 6, bubbleY - bh / 2 + 10, bw, bh, 28);
-    g.fillStyle(C.paper, 1);
-    g.fillRoundedRect(W / 2 - bw / 2, bubbleY - bh / 2, bw, bh, 28);
-    g.fillTriangle(tailX - 24, bubbleY + bh / 2 - 2, tailX + 24, bubbleY + bh / 2 - 2, tailX, bubbleY + bh / 2 + 28);
+    // Картинками (10В.5) — облачко bubble, хвостик справа вниз; иначе бумажное в коде.
+    const art = bubbleArt(this, W / 2, bubbleY, bw, bh, { flipX: true });
+    if (art) {
+      tailX = art.tip.x;
+      tipY = art.tip.y;
+    } else {
+      g.fillStyle(0x000000, 0.3);
+      g.fillRoundedRect(W / 2 - bw / 2 + 6, bubbleY - bh / 2 + 10, bw, bh, 28);
+      g.fillStyle(C.paper, 1);
+      g.fillRoundedRect(W / 2 - bw / 2, bubbleY - bh / 2, bw, bh, 28);
+      g.fillTriangle(tailX - 24, bubbleY + bh / 2 - 2, tailX + 24, bubbleY + bh / 2 - 2, tailX, tipY);
+    }
     g.fillStyle(C.paper, 0.9);
-    for (let y = bubbleY + bh / 2 + 44; y < barY - TAB_BAR_HALF - 10; y += 26) g.fillCircle(tailX, y, 6);
+    for (let y = tipY + 16; y < barY - TAB_BAR_HALF - 10; y += 26) g.fillCircle(tailX, y, 6);
     const hand = this.add.image(0, 0, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setScale(0.75);
-    c.add([dim, g, face, label, hand]);
+    c.add([dim, ...(art ? [art.plate] : []), g, face, label, hand]);
     c.setAlpha(0);
     this.tweens.add({ targets: c, alpha: 1, duration: 250 });
     // Рука по очереди «нажимает» на «Мастерскую», «Магазин» и «Профиль».

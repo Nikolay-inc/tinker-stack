@@ -7,11 +7,12 @@ import { sfx } from '../audio';
 import { markTip, tipSeen, type TipId } from '../tutorial';
 import { Button, HAND_TIP } from './draw';
 import { type Box, handPose, placeTour } from './tourPlace';
-import { FACE_TEX, faceKey, myAvatar } from './raccoon';
+import { faceImage } from './raccoon';
 import { C, W } from './theme';
 import { uiText } from './UIText';
 import { TYPE } from './typo';
 import { pushBack } from '../backNav';
+import { bubble as bubbleArt } from './uiArt';
 
 export interface TourStep {
   x: number;
@@ -51,17 +52,28 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
       const pl = placeTour(s, { w: bw, h: bh }, obstacles, view);
       const { bx, by, above } = pl;
       const g = scene.add.graphics();
-      g.fillStyle(0x000000, 0.3);
-      g.fillRoundedRect(bx - bw / 2 + 6, by - bh / 2 + 10, bw, bh, 28);
-      g.fillStyle(C.paper, 1);
-      g.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 28);
-      const tx = Phaser.Math.Clamp(s.x, bx - bw / 2 + 40, bx + bw / 2 - 40);
-      if (above) g.fillTriangle(tx - 24, by + bh / 2 - 2, tx + 24, by + bh / 2 - 2, tx, by + bh / 2 + 28);
-      else g.fillTriangle(tx - 24, by - bh / 2 + 2, tx + 24, by - bh / 2 + 2, tx, by - bh / 2 - 28);
+      // Картинками (10В.5) — облачко bubble, хвостик — с той стороны, где элемент; иначе бумажное в коде.
+      const art = bubbleArt(scene, bx, by, bw, bh, { flipX: s.x > bx, up: !above });
+      let tx: number;
+      let tipY: number;
+      if (art) {
+        bubble.add(art.plate);
+        tx = art.tip.x;
+        tipY = art.tip.y;
+        g.fillStyle(C.paper, 1);
+      } else {
+        g.fillStyle(0x000000, 0.3);
+        g.fillRoundedRect(bx - bw / 2 + 6, by - bh / 2 + 10, bw, bh, 28);
+        g.fillStyle(C.paper, 1);
+        g.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 28);
+        tx = Phaser.Math.Clamp(s.x, bx - bw / 2 + 40, bx + bw / 2 - 40);
+        if (above) g.fillTriangle(tx - 24, by + bh / 2 - 2, tx + 24, by + bh / 2 - 2, tx, by + bh / 2 + 28);
+        else g.fillTriangle(tx - 24, by - bh / 2 + 2, tx + 24, by - bh / 2 + 2, tx, by - bh / 2 - 28);
+        tipY = above ? by + bh / 2 + 28 : by - bh / 2 - 28;
+      }
       // Облачко далеко от элемента (рядом всё занято) — к нему ведёт пунктир от хвостика.
-      const tipY = above ? by + bh / 2 + 28 : by - bh / 2 - 28;
       const dist = Math.hypot(s.x - tx, s.y - tipY);
-      if (dist > 220) {
+      if (dist > (art ? 120 : 220)) {
         const n = Math.floor((dist - 120) / 34);
         for (let k = 1; k <= n; k++) {
           const f = (k * 34) / dist;
@@ -69,7 +81,7 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
         }
       }
       label.setPosition(bx + (FACE + 20) / 2, by);
-      const face = scene.add.image(bx - bw / 2 + 30 + FACE / 2, by + 4, faceKey(myAvatar().id)).setScale((FACE * 1.15) / FACE_TEX);
+      const face = faceImage(scene, bx - bw / 2 + 30 + FACE / 2, by + 4, FACE);
       bubble.add([g, face, label]);
       // Рука «нажимает» на элемент.
       scene.tweens.killTweensOf(hand);

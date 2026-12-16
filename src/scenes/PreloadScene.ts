@@ -9,6 +9,7 @@ import { addBackground, text } from '../ui/draw';
 import { artKey, artName, artOn, checkLoaded, preloadNames, queueArt, totalBytes } from '../ui/art';
 import { hazard, metalPanel } from '../ui/paint';
 import { applyPieceArt } from '../ui/artLevel';
+import { progressBar, UI_ART, uiOn } from '../ui/uiArt';
 import { C, H, W } from '../ui/theme';
 
 export interface PreloadData {
@@ -27,6 +28,17 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   create(data: PreloadData) {
+    // Картинками (10В.5) полоса — progress_frame + progress_fill: эти две (несколько КБ) грузятся первыми.
+    const bar = queueArt(this, [UI_ART.progressFrame, UI_ART.progressFill]);
+    if (bar.length === 0) return this.loadAll(data);
+    this.load.once('complete', () => {
+      checkLoaded(this, bar);
+      this.loadAll(data);
+    });
+    this.load.start();
+  }
+
+  private loadAll(data: PreloadData) {
     const go = () => this.scene.start(data.next, data.data ?? {});
     const files = queueArt(this, preloadNames());
     if (!artOn() || files.length === 0) {
@@ -59,6 +71,7 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   private fill!: Phaser.GameObjects.TileSprite;
+  private artBar?: ReturnType<typeof progressBar>;
   private pct!: Phaser.GameObjects.Text;
 
   private drawScreen() {
@@ -71,6 +84,12 @@ export class PreloadScene extends Phaser.Scene {
     text(this, W / 2, cy - 260, 'TINKER STACK', 96, hexText(C.brass)).setStroke('#2a170b', 12);
     text(this, W / 2, cy - 120, t('loading'), 44, C.textDim, true, { w: BAR_W, lines: 2 });
 
+    if (uiOn(this, 'progressFrame') && uiOn(this, 'progressFill')) {
+      this.artBar = progressBar(this, W / 2, cy, BAR_W + 60, BAR_H + 40);
+      this.pct = text(this, W / 2, cy + BAR_H + 50, '0%', 40, C.text);
+      this.setProgress(0);
+      return;
+    }
     // Стальная рамка с заклёпками и полосы «осторожно» — заполнение.
     if (!this.textures.exists('load-frame')) {
       const frame = this.textures.createCanvas('load-frame', BAR_W + PAD * 2, BAR_H + PAD * 2)!;
@@ -91,8 +110,13 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   private setProgress(k: number) {
-    if (!this.fill) return;
     const p = Phaser.Math.Clamp(k, 0, 1);
+    if (this.artBar) {
+      this.artBar.set(p);
+      this.pct.setText(`${Math.round(p * 100)}%`);
+      return;
+    }
+    if (!this.fill) return;
     this.fill.setSize(Math.max(1, Math.round(BAR_W * p)), BAR_H);
     this.pct.setText(`${Math.round(p * 100)}%`);
   }

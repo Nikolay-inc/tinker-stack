@@ -7,6 +7,8 @@
 // Где картинки нет совсем (районы «Свалка» и «Завод», руины, клиенты, узкая полка) — всегда графика в коде.
 
 import type Phaser from 'phaser';
+import { UI_ART } from './uiSlice';
+import { DECOR, decorName } from './trackArt';
 import files from 'virtual:art-manifest';
 import type { WorldId } from '../levels/worlds';
 import { logEvent } from '../storage';
@@ -44,9 +46,10 @@ export const GARAGE_BUILDINGS = ['workbench', 'lift', 'tire_station', 'welding',
 export const ART = {
   /** Фон уровня мира — грузится на уровне, только своего мира. */
   levelBg: (w: WorldId) => `bg/level_${w}`,
-  /** Фон трассы на участке мира. */
   /** Плитка земли трассы с прямой дорогой (10В.4). */
   ground: (w: WorldId) => `track/ground_${w}`,
+  /** Аватар енота в круглой рамке (10В.5), 1…6. */
+  avatar: (i: number) => `avatars/avatar_${i}`,
   rack: { postL: 'rack/post_steel_l', postR: 'rack/post_steel_r', shelf: 'rack/shelf_steel', tag: 'rack/tag_yellow' },
   piece: (color: string, rank: number, rust = false) => `pieces/${ART_RANK[rank]}_${ART_COLOR[color]}${rust ? '_rust' : ''}`,
   crate: (open: boolean) => `pieces/crate_${open ? 'open' : 'closed'}`,
@@ -87,6 +90,10 @@ export function expectedArt(): string[] {
     ...(['pickup', 'racer'] as const).flatMap((k) => Array.from({ length: 8 }, (_, i) => `cars/${k}_stage_${i + 1}`)),
     ART.yard,
     ...GARAGE_BUILDINGS.map(ART.building),
+    // Интерфейс и аватары (10В.5), декор трассы (10В.4).
+    ...Object.values(UI_ART),
+    ...[1, 2, 3, 4, 5, 6].map(ART.avatar),
+    ...worlds.flatMap((w) => DECOR[w].map((d) => decorName(w, d.name))),
   ];
   return [...new Set(out)];
 }

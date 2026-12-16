@@ -11,10 +11,11 @@ import type { Milestone } from '../core/shift';
 import { drawBolt, drawCoin, richText } from './currency';
 import { Button, drawIcon } from './draw';
 import { Modal } from './Modal';
-import { FACE_TEX, faceKey, myAvatar } from './raccoon';
+import { faceImage } from './raccoon';
 import { C } from './theme';
 import { TYPE } from './typo';
 import { uiText } from './UIText';
+import { plate, progressBar as artBar, uiOn } from './uiArt';
 
 /** Подпись награды порога («+2 подсказки», «+60 {coin}», «+150 {coin} +10 {bolt}»). */
 export function milestoneLabel(m: Milestone): string {
@@ -82,11 +83,15 @@ function grid(scene: Phaser.Scene, s: ShiftStatus, width: number) {
       const label = uiText(scene, 0, 0, t('shift_today'), { w: Math.min(width, cw * 2.4) - 24, size: TYPE.caption, color: '#3a1d05', bold: true, lines: 1 });
       const tw = label.width * label.scaleX + 28;
       const tx = Math.max(-width / 2 + tw / 2, Math.min(width / 2 - tw / 2, x));
-      const tag = scene.add.graphics();
-      tag.fillStyle(C.primary, 1);
-      tag.fillRoundedRect(tx - tw / 2, y - ch / 2 - tagH + 2, tw, tagH - 6, (tagH - 6) / 2);
       label.setPosition(tx, y - ch / 2 - tagH / 2 - 1);
-      c.add([tag, label]);
+      // Картинками (10В.5) — ярлык «Сегодня» на жёлтой плашке button_yellow.
+      if (uiOn(scene, 'buttonYellow')) c.add([plate(scene, 'buttonYellow', tx, y - ch / 2 - tagH / 2 + 1, tw + 20, tagH + 4), label]);
+      else {
+        const tag = scene.add.graphics();
+        tag.fillStyle(C.primary, 1);
+        tag.fillRoundedRect(tx - tw / 2, y - ch / 2 - tagH + 2, tw, tagH - 6, (tagH - 6) / 2);
+        c.add([tag, label]);
+      }
     }
     const top = y - ch / 2 + 8;
     c.add(uiText(scene, x, top + TYPE.caption * 0.6, names[col], { w: cw - 8, size: TYPE.caption, color: C.ink, bold: false, lines: 1 }));
@@ -106,6 +111,12 @@ function grid(scene: Phaser.Scene, s: ShiftStatus, width: number) {
 }
 
 function progressBar(scene: Phaser.Scene, n: number, width: number) {
+  // Картинками (10В.5) — рамка progress_frame и заполнение progress_fill по доле закрытых дней.
+  if (uiOn(scene, 'progressFrame')) {
+    const bar = artBar(scene, 0, 0, width, 46);
+    bar.set(n / 14);
+    return bar;
+  }
   const g = scene.add.graphics();
   const gap = 6;
   const seg = (width - gap * 13) / 14;
@@ -130,7 +141,7 @@ export function showShiftPanel(scene: Phaser.Scene, o: ShiftPanelOpts): Modal {
   m.add(progressBar(scene, s.closed, m.inner), 24);
   // Енот поясняет правила (обучение — каждый раз одной строкой).
   const tip = scene.add.container(0, 0);
-  const face = scene.add.image(0, 0, faceKey(myAvatar().id)).setScale(96 / FACE_TEX);
+  const face = faceImage(scene, 0, 0, 96 / 1.15);
   const label = uiText(scene, 0, 0, t('shift_rules'), { w: m.inner - 120, size: TYPE.caption + 2, color: C.textDim, lines: 4 });
   const tw = 96 + 16 + label.width * label.scaleX;
   face.setX(-tw / 2 + 48);

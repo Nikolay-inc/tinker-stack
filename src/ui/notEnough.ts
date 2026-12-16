@@ -16,6 +16,7 @@ import { Modal } from './Modal';
 import { C } from './theme';
 import { TYPE } from './typo';
 import { uiText } from './UIText';
+import { card } from './uiArt';
 
 export type EarnKind = 'coins' | 'bolts' | 'both';
 
@@ -45,10 +46,14 @@ function hintRow(scene: Phaser.Scene, m: Modal, label: string, reward: string, o
   money.setPosition(left + money.width / 2, total / 2 - money.height / 2);
   const rt = scene.add.container(0, 0, [title, money]);
   const h = Math.max(124, total + 40);
-  const g = scene.add.graphics();
-  g.fillStyle(0x000000, 0.25);
-  g.fillRoundedRect(-m.inner / 2, -h / 2, m.inner, h, 30);
-  row.add([g, rt, btn]);
+  const pl = card(scene, 0, 0, m.inner, h, 0.5);
+  if (pl) row.add([pl, rt, btn]);
+  else {
+    const g = scene.add.graphics();
+    g.fillStyle(0x000000, 0.25);
+    g.fillRoundedRect(-m.inner / 2, -h / 2, m.inner, h, 30);
+    row.add([g, rt, btn]);
+  }
   m.add(row, h);
 }
 
@@ -85,7 +90,7 @@ export function showEarnInfo(scene: Phaser.Scene) {
   const m = new Modal(scene, { w: 920 });
   // Заголовок — в одну строку, меньше обычного.
   const title = uiText(scene, 0, 0, t('earn_title'), { w: m.titleW, lines: 1, size: TYPE.title });
-  m.add(title, title.height);
+  m.addTitle(title, title.height);
   addEarnHints(scene, m, 'both');
   m.open();
   return m;
@@ -96,7 +101,7 @@ export function showNotEnough(scene: Phaser.Scene, kind: 'coins' | 'bolts', need
   sfx.invalid();
   const m = new Modal(scene, { w: 920 });
   const title = richText(scene, 0, 0, t(kind === 'coins' ? 'not_enough_coins' : 'not_enough_bolts', { n: need }), 52, '#ff9a8a', true, m.titleW);
-  m.add(title, title.height);
+  m.addTitle(title, title.height);
   addEarnHints(scene, m, kind);
   // «Докупить монеты» (этап 11.1): в приложении — если в сторе есть наборы монет; в вебе окно скажет «в приложении».
   if (kind === 'coins' && buyCoinsOffered()) m.buttons([new Button(scene, 0, 0, { w: 520, h: 104, icon: 'cart', label: t('buy_coins'), fontSize: 34, onClick: () => (m.close(true), showBuyCoins(scene)) })]);

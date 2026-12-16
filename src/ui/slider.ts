@@ -4,6 +4,7 @@
 
 import Phaser from 'phaser';
 import { C } from './theme';
+import { progressBar, uiImage, uiOn } from './uiArt';
 
 export interface SliderOpts {
   w: number;
@@ -19,6 +20,9 @@ const KNOB_R = 30;
 
 export class Slider extends Phaser.GameObjects.Container {
   private g: Phaser.GameObjects.Graphics;
+  /** Картинками (10В.5): шкала progress_frame + progress_fill, ручка — круглая кнопка button_round. */
+  private bar?: ReturnType<typeof progressBar>;
+  private knob?: Phaser.GameObjects.Image;
   private dragging = false;
   private enabledState = true;
   value: number;
@@ -32,6 +36,11 @@ export class Slider extends Phaser.GameObjects.Container {
     super(scene, x, y);
     this.value = clamp(opts.value);
     this.g = scene.add.graphics();
+    if (uiOn(scene, 'progressFrame') && uiOn(scene, 'buttonRound')) {
+      this.bar = progressBar(scene, 0, 0, opts.w + 30, 52);
+      this.knob = uiImage(scene, 'buttonRound', 0, 0, KNOB_R * 2.4);
+      this.add([this.bar, this.knob]);
+    }
     this.add(this.g);
     const zone = scene.add.zone(0, 0, opts.w + KNOB_R * 2, 100).setInteractive({ useHandCursor: true });
     this.add(zone);
@@ -87,6 +96,11 @@ export class Slider extends Phaser.GameObjects.Container {
     const x0 = -w / 2;
     const kx = x0 + w * this.value;
     g.clear();
+    if (this.bar && this.knob) {
+      this.bar.set(this.value);
+      this.knob.setX(kx);
+      return;
+    }
     g.fillStyle(0x000000, 0.35);
     g.fillRoundedRect(x0, -TRACK_H / 2, w, TRACK_H, TRACK_H / 2);
     if (this.value > 0) {

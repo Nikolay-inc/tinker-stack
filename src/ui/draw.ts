@@ -14,6 +14,7 @@ import { drawPadlock, LOCK_TEX } from './lockView';
 import { drawSprayGun, GUN_TEX, gunKey } from './paintView';
 import { CHEST_TEX, drawToolChest } from './narrowView';
 import { artKey, artOn, hasArt } from './art';
+import { plate, uiImage, uiOn, type Plate } from './uiArt';
 import { LAMP_LOOK, paintLampShade } from './skinArt';
 import { equipped } from '../skinStore';
 
@@ -609,6 +610,8 @@ export interface ButtonOpts {
    * иконка — картинка. Картинки нет или режим `code` — прежняя деревянная кнопка с иконкой icon.
    */
   art?: string;
+  /** Без плашки: кнопка — то, что в неё положили (аватар в своей рамке). */
+  bare?: boolean;
   /** Самая большая ширина кнопки (по умолчанию — ширина экрана с полями): длиннее — подпись в 2 строки и мельче. */
   maxW?: number;
   onClick: () => void;
@@ -625,6 +628,9 @@ export class Button extends Phaser.GameObjects.Container {
   private artImg?: Phaser.GameObjects.Image;
   private labelT?: Phaser.GameObjects.Text;
   private badgeC?: Phaser.GameObjects.Container;
+  /** Плашка картинкой (10В.5): ui/button_yellow (+ нажатая), button_steel или круглая button_round. */
+  private face?: Plate | Phaser.GameObjects.Image;
+  private facePressed?: Plate;
   private enabledState = true;
   /** Стальная кнопка: в рисованной графике (10Б) — все кнопки, как на экране уровня; в графике в коде — дерево. */
   private steel = artOn();
@@ -669,10 +675,15 @@ export class Button extends Phaser.GameObjects.Container {
     this.on('pointerdown', () => {
       if (!this.enabledState) return;
       pressed = true;
+      this.showPressed(true);
       scene.tweens.add({ targets: this, scaleX: this.baseScale * 0.93, scaleY: this.baseScale * 0.9, duration: 60, yoyo: true, ease: 'Quad.easeOut' });
     });
-    this.on('pointerout', () => (pressed = false));
+    this.on('pointerout', () => {
+      pressed = false;
+      this.showPressed(false);
+    });
     this.on('pointerup', () => {
+      this.showPressed(false);
       if (!this.enabledState || !pressed) return;
       pressed = false;
       this.opts.onClick();
@@ -718,15 +729,25 @@ export class Button extends Phaser.GameObjects.Container {
     }
     const g = this.bg;
     g.clear();
-    if (this.artImg) {
+    if (this.opts.bare) return;
+    const art = this.drawFace(w, h);
+    if (!art && this.artImg) {
       this.drawSteel(w, h);
       this.iconG.clear();
       this.artImg.setAlpha(this.enabledState ? 1 : 0.45);
       if (this.badgeC) this.badgeC.setPosition(w / 2 - 18, -h / 2 + 14);
       return;
     }
+    if (art && this.artImg) {
+      this.iconG.clear();
+      this.artImg.setAlpha(this.enabledState ? 1 : 0.45);
+      if (this.badgeC) this.badgeC.setPosition(w / 2 - 18, -h / 2 + 14);
+      return;
+    }
     const alpha = this.enabledState ? 1 : 0.45;
-    if (this.steel) this.drawSteel(w, h, true);
+    if (art) {
+      // Плашка картинкой уже стоит (drawFace).
+    } else if (this.steel) this.drawSteel(w, h, true);
     else {
       const top = primary ? C.primary : C.buttonTop;
       const edge = primary ? C.primaryDark : C.buttonEdge;
@@ -755,6 +776,60 @@ export class Button extends Phaser.GameObjects.Container {
     }
     this.labelT?.setAlpha(this.enabledState ? 1 : 0.5);
     if (this.badgeC) this.badgeC.setPosition(w / 2 - 18, -h / 2 + 14);
+  }
+
+  /**
+   * Плашка кнопки картинкой (10В.5), если стальные кнопки и картинки ui/ есть: основная — button_yellow (нажатая —
+   * button_yellow_pressed), остальные — button_steel, квадратная без подписи — круглая button_round. false — нет.
+   */
+  private drawFace(w: number, h: number): boolean {
+    const sc = this.scene;
+    const round = !this.labelT && Math.abs(w - h) <= h * 0.25;
+    const name = round ? 'buttonRound' : this.opts.primary ? 'buttonYellow' : 'buttonSteel';
+    if (!this.steel || !uiOn(sc, name)) {
+      this.face?.destroy();
+      this.facePressed?.destroy();
+      this.face = this.facePressed = undefined;
+      return false;
+    }
+    const a = this.enabledState ? 1 : 0.5;
+    if (round) {
+      if (!(this.face instanceof Phaser.GameObjects.Image)) {
+        this.face?.destroy();
+        this.face = uiImage(sc, 'buttonRound', 0, 0, h * 1.12);
+        this.addAt(this.face, 0);
+      }
+      this.face.setScale(Math.min((w * 1.12) / this.face.width, (h * 1.12) / this.face.height));
+    } else {
+      // Картинка кнопки с тенью и полосой «осторожно» снизу — плашка чуть выше кнопки, подпись — над полосой.
+      const ph = h * 1.12;
+      if (!this.face || this.face instanceof Phaser.GameObjects.Image) {
+        this.face?.destroy();
+        this.face = plate(sc, name, 0, 4, w, ph);
+        this.addAt(this.face, 0);
+        if (this.opts.primary && uiOn(sc, 'buttonYellowPressed')) {
+          this.facePressed = plate(sc, 'buttonYellowPressed', 0, 7, w, ph * (183 / 194)).setVisible(false);
+          this.addAt(this.facePressed, 1);
+        }
+      } else {
+        (this.face as Plate).resize(w, ph);
+        this.facePressed?.resize(w, ph * (183 / 194));
+      }
+    }
+    this.face.setAlpha(a);
+    this.facePressed?.setAlpha(a);
+    if (this.labelT) {
+      this.labelT.setY(this.opts.primary ? -h * 0.06 : -3);
+      if (!this.opts.primary) this.labelT.setColor('#ffffff').setShadow(0, 2, '#1a1d20', 4, true, true);
+    }
+    return true;
+  }
+
+  /** Нажатая основная кнопка картинкой — плашка button_yellow_pressed. */
+  private showPressed(on: boolean) {
+    if (!this.facePressed || !this.face) return;
+    this.facePressed.setVisible(on);
+    this.face.setVisible(!on);
   }
 
   /** Стальная плашка с заклёпками (основная — жёлтая), как в образце экрана уровня. */
@@ -823,13 +898,16 @@ export class Button extends Phaser.GameObjects.Container {
     if (value === null) return this;
     const { w, h } = this.opts;
     const c = this.scene.add.container(w / 2 - 18, -h / 2 + 14);
-    const g = this.scene.add.graphics();
-    g.fillStyle(C.bad, 1);
-    g.fillCircle(0, 0, 26);
-    g.lineStyle(5, 0x3a1d05, 1);
-    g.strokeCircle(0, 0, 26);
-    const t = this.scene.add.text(0, -1, value, { fontFamily: FONT, fontSize: '30px', color: '#fff' }).setOrigin(0.5);
-    c.add([g, t]);
+    const t = this.scene.add.text(0, -1, value, { fontFamily: FONT, fontSize: '30px', color: '#fff' }).setOrigin(0.5).setShadow(0, 2, '#5a0a0a', 3, true, true);
+    if (uiOn(this.scene, 'badge')) c.add([uiImage(this.scene, 'badge', 0, 0, 60), t]);
+    else {
+      const g = this.scene.add.graphics();
+      g.fillStyle(C.bad, 1);
+      g.fillCircle(0, 0, 26);
+      g.lineStyle(5, 0x3a1d05, 1);
+      g.strokeCircle(0, 0, 26);
+      c.add([g, t]);
+    }
     this.add(c);
     this.badgeC = c;
     return this;

@@ -20,6 +20,7 @@ import { C } from './theme';
 import { TYPE } from './typo';
 import { uiText } from './UIText';
 import { track, type WorkshopHost } from './workshopPanels';
+import { card } from './uiArt';
 
 const ICON: Record<UpgradeId, IconName> = { magnet: 'magnet', shelf: 'spare', key: 'wrench' };
 const CARD_H = 262;
@@ -76,10 +77,15 @@ function toolCard(scene: Phaser.Scene, w: number, id: UpgradeId, onBuy: () => vo
 function cardBase(scene: Phaser.Scene, w: number, h: number, icon: IconName) {
   const c = scene.add.container(0, 0);
   const bg = scene.add.graphics();
-  bg.fillStyle(0x000000, 0.28);
-  bg.fillRoundedRect(-w / 2, -h / 2, w, h, 26);
-  bg.lineStyle(3, C.brass, 0.6);
-  bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 26);
+  // Картинками (10В.5) — карточка panel_small; иначе тёмная плашка с латунной рамкой.
+  const plateImg = card(scene, 0, 0, w, h);
+  if (plateImg) c.add(plateImg);
+  else {
+    bg.fillStyle(0x000000, 0.28);
+    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 26);
+    bg.lineStyle(3, C.brass, 0.6);
+    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 26);
+  }
   const ix = -w / 2 + 82;
   bg.fillStyle(0x3a2516, 1);
   bg.fillCircle(ix, 0, 62);

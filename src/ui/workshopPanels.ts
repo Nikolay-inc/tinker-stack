@@ -18,6 +18,7 @@ import { uiText } from './UIText';
 import { carStageKey } from './carFrames';
 import { ART_RES, buildingKey, createCarTextures, decorTexKey, dreamCarKey, roadKey } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
+import { card, plate, uiOn } from './uiArt';
 
 export interface WorkshopHost extends Phaser.Scene {
   district: DistrictId;
@@ -82,7 +83,7 @@ export function showBuilding(host: WorkshopHost, id: string) {
   const next = nextStep(v.w, id);
   const m = track(host, new Modal(scene, { w: 900 }));
   const title = uiText(scene, 0, 0, buildingName(id), { w: m.titleW, lines: 2, size: TYPE.title * 1.15 });
-  m.add(title, title.height);
+  m.addTitle(title, title.height);
   const pips = stepPips(scene, step);
   m.add(pips.c, 40, 14);
   // Было → станет (на тюнинге — одна картинка).
@@ -155,7 +156,7 @@ export function showReputation(host: WorkshopHost) {
   const rep = repNow();
   const m = track(host, new Modal(host, { w: 900 }));
   const title = uiText(host, 0, 0, t('ws_rep_title'), { w: m.titleW, lines: 1, size: TYPE.title });
-  m.add(title, title.height);
+  m.addTitle(title, title.height);
   m.text(t('orders_rep', { n: rep.level, tier: tk(`rep_tier_${rep.tier}`) }), TYPE.body, '#ffd36b', 2, true);
   const body = richText(host, 0, 0, t('ws_rep_text', { step: REPUTATION_STEP, bolts: REPUTATION_BOLTS, got: rep.bolts }), TYPE.caption, C.textDim, false, m.inner, 7);
   m.add(body, body.height);
@@ -165,8 +166,18 @@ export function showReputation(host: WorkshopHost) {
     const got = rep.tier >= i;
     const row = host.add.container(0, 0);
     const g = host.add.graphics();
-    g.fillStyle(got ? 0x2a3a1a : 0x000000, got ? 0.8 : 0.28);
-    g.fillRoundedRect(-m.inner / 2, -44, m.inner, 88, 20);
+    // Картинками (10В.5) — строка на карточке panel_small, достигнутая — зелёная подсветка рамкой.
+    const pl = card(host, 0, 0, m.inner, 88, 0.4);
+    if (pl) {
+      row.add(pl);
+      if (got) {
+        g.lineStyle(4, C.good, 0.9);
+        g.strokeRoundedRect(-m.inner / 2 + 3, -41, m.inner - 6, 82, 16);
+      }
+    } else {
+      g.fillStyle(got ? 0x2a3a1a : 0x000000, got ? 0.8 : 0.28);
+      g.fillRoundedRect(-m.inner / 2, -44, m.inner, 88, 20);
+    }
     const ck = host.add.graphics().setPosition(-m.inner / 2 + 44, 0);
     if (got) drawIcon(ck, 'check', 40, C.good);
     else drawIcon(ck, 'lock', 36, 0x8a6a40);
@@ -193,7 +204,7 @@ export function showDecor(host: WorkshopHost, slot: number) {
   const placed = decorPlaced(v.w, d, slot);
   const m = track(host, new Modal(scene, { w: 960 }));
   const title = uiText(scene, 0, 0, tk(`decor.${type}`), { w: m.titleW, lines: 1, size: TYPE.title });
-  m.add(title, title.height);
+  m.addTitle(title, title.height);
   const hint = uiText(scene, 0, 0, t('decor_text'), { w: m.inner, lines: 2, size: TYPE.caption, color: C.textDim, bold: false });
   m.add(hint, hint.height);
   const gap = 14;
@@ -203,10 +214,19 @@ export function showDecor(host: WorkshopHost, slot: number) {
     const c = scene.add.container(0, 0);
     const owned = decorOwned(v.w, d, slot, k);
     const g = scene.add.graphics();
-    g.fillStyle(k === placed ? 0x3d5a24 : 0x2a1c12, 1);
-    g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
-    g.lineStyle(4, k === placed ? 0x9be37a : C.brassDark, 1);
-    g.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
+    const pl = card(scene, 0, 0, cw, ch, 0.4);
+    if (pl) {
+      c.add(pl);
+      if (k === placed) {
+        g.lineStyle(5, 0x9be37a, 1);
+        g.strokeRoundedRect(-cw / 2 + 3, -ch / 2 + 3, cw - 6, ch - 6, 14);
+      }
+    } else {
+      g.fillStyle(k === placed ? 0x3d5a24 : 0x2a1c12, 1);
+      g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
+      g.lineStyle(4, k === placed ? 0x9be37a : C.brassDark, 1);
+      g.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
+    }
     const img = scene.add.image(0, -ch / 2 + 16, decorTexKey(type, k)).setOrigin(0.5, 0);
     img.setScale(Math.min((cw - 20) / img.width, 140 / img.height));
     const price = decorVariantPrice(d, k);
@@ -307,7 +327,7 @@ export function showRoad(host: WorkshopHost, i: number) {
   const price = roadNextPrice(v.w, d, i);
   const m = track(host, new Modal(scene, { w: 900 }));
   const title = uiText(scene, 0, 0, tk(`road_name_${i}`), { w: m.titleW, lines: 1, size: TYPE.title * 1.1 });
-  m.add(title, title.height);
+  m.addTitle(title, title.height);
   const now = uiText(scene, 0, 0, tk(`road_step_${step}`), { w: m.inner, lines: 1, size: TYPE.body, color: step ? '#ffd45a' : C.textDim });
   m.add(now, now.height);
   if (price !== null) {
@@ -377,8 +397,12 @@ function carRibbon(scene: Phaser.Scene, d: DistrictId, done: number, width: numb
   for (let i = 0; i < n; i++) {
     const x = -width / 2 + cw / 2 + i * (cw + gap);
     const built = i < done;
-    g.fillStyle(0x000000, built ? 0.35 : 0.5);
-    g.fillRoundedRect(x - cw / 2, -ch / 2, cw, ch, 12);
+    // Картинками (10В.5) — миниатюра в ячейке slot, следующий этап — жёлтая рамка подсветкой.
+    if (uiOn(scene, 'slot')) c.addAt(plate(scene, 'slot', x, 0, cw, ch, 0.3).setAlpha(built ? 1 : 0.7), 0);
+    else {
+      g.fillStyle(0x000000, built ? 0.35 : 0.5);
+      g.fillRoundedRect(x - cw / 2, -ch / 2, cw, ch, 12);
+    }
     if (i === done) {
       g.lineStyle(4, 0xffc23d, 1);
       g.strokeRoundedRect(x - cw / 2, -ch / 2, cw, ch, 12);
@@ -400,7 +424,7 @@ export function showCar(host: WorkshopHost) {
   createCarTextures(scene, d);
   const m = track(host, new Modal(scene, { w: 900 }));
   const title = uiText(scene, 0, 0, tk(`car.${CAR_OF[d]}`), { w: m.titleW, lines: 1, size: TYPE.title * 1.1 });
-  m.add(title, title.height);
+  m.addTitle(title, title.height);
   const img = scene.add.image(0, 0, dreamCarKey(d, done));
   img.setScale(Math.min(m.inner / img.width, 600 / img.width, 330 / img.height));
   m.add(img, img.displayHeight + 10);
@@ -456,7 +480,7 @@ export function showCar(host: WorkshopHost) {
 export function showChallengeReward(scene: Phaser.Scene, gift: { road: string | null; coins: number }, o: { onWorkshop: () => void; onLater: () => void }) {
   const m = new Modal(scene, { w: 900, closable: false });
   const title = uiText(scene, 0, 0, t('gift_title'), { w: m.titleW, lines: 2, size: TYPE.title * 1.1, color: '#ffd45a' });
-  m.add(title, title.height);
+  m.addTitle(title, title.height);
   if (gift.road) {
     const [, i] = gift.road.split(':');
     const step = workshopNow().w.roads[gift.road] ?? 1;
@@ -482,7 +506,7 @@ export function showTuningGift(host: WorkshopHost) {
   const gift = tuningGift();
   const m = track(host, new Modal(scene, { w: 940 }));
   const title = uiText(scene, 0, 0, t('gift_title'), { w: m.titleW, lines: 2, size: TYPE.title, color: '#ffd45a' });
-  m.add(title, title.height);
+  m.addTitle(title, title.height);
   if (!gift.candidates.length) {
     const txt = uiText(scene, 0, 0, t('gift_wait'), { w: m.inner, lines: 4, size: TYPE.body, color: C.textDim });
     m.add(txt, txt.height);
@@ -501,10 +525,14 @@ export function showTuningGift(host: WorkshopHost) {
       const id = gift.candidates[i + k];
       const x = -m.inner / 2 + cw / 2 + k * (cw + gap);
       const g = scene.add.graphics();
-      g.fillStyle(0x2a1c12, 1);
-      g.fillRoundedRect(x - cw / 2, -ch / 2, cw, ch, 22);
-      g.lineStyle(3, 0xffd45a, 0.7);
-      g.strokeRoundedRect(x - cw / 2, -ch / 2, cw, ch, 22);
+      const pl = card(scene, x, 0, cw, ch, 0.45);
+      if (pl) row.add(pl);
+      else {
+        g.fillStyle(0x2a1c12, 1);
+        g.fillRoundedRect(x - cw / 2, -ch / 2, cw, ch, 22);
+        g.lineStyle(3, 0xffd45a, 0.7);
+        g.strokeRoundedRect(x - cw / 2, -ch / 2, cw, ch, 22);
+      }
       const img = scene.add.image(x - cw / 2 + 80, 0, buildingKey(id, 3));
       img.setScale(130 / img.height);
       const name = uiText(scene, x - cw / 2 + 160, 0, buildingName(id), { w: cw - 175, lines: 1, size: TYPE.caption + 2, color: C.text, originX: 0, align: 'left' });
