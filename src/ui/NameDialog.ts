@@ -7,7 +7,8 @@ import { t } from '../i18n';
 import { defaultName, getProfile, NAME_MAX, ownedSkins, setAvatar, setName, skipName, totalStars } from '../profile';
 import { el, ensureStyle, pauseGameInput, resumeGameInput } from './AuthDialog';
 import { isolateFromGame } from './domIsolation';
-import { drawFace } from './raccoon';
+import { avatarArt, drawFace } from './raccoon';
+import { artUrlOf } from './art';
 
 export interface NameDialogOptions {
   /** Показать выбор енота (первое знакомство). */
@@ -19,6 +20,10 @@ export interface NameDialogOptions {
 
 /** Голова енота картинкой (data URL) для HTML-кнопки. */
 function faceUrl(id: number): string {
+  // Режим картинок (10В.5): аватары 1–6 — картинки avatars/avatar_N, как в профиле.
+  const art = avatarArt(id);
+  const url = art ? artUrlOf(art) : null;
+  if (url) return url;
   const c = document.createElement('canvas');
   c.width = c.height = 144;
   const ctx = c.getContext('2d');

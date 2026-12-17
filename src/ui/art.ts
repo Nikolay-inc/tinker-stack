@@ -150,6 +150,11 @@ export const hasArt = (scene: Phaser.Scene, name: string) => artOn() && byName.h
 
 /** Адрес файла (с base сборки: /tinker-stack/ на Pages, ./ в приложении). */
 export const artUrl = (path: string) => `${import.meta.env.BASE_URL}art/${path}`;
+/** Адрес картинки по имени (HTML-окна поверх игры), если режим картинок и файл в наборе. */
+export const artUrlOf = (name: string): string | null => {
+  const f = byName.get(name);
+  return artOn() && f ? artUrl(f.p) : null;
+};
 
 const fallbackHooks: (() => void)[] = [];
 /** Что сделать при откате (например, перерисовать кодом текстуры, уже заменённые картинками). */

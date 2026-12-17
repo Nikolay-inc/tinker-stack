@@ -3,6 +3,8 @@
 
 import { Account, AccountError } from '../cloud/account';
 import { isolateFromGame } from './domIsolation';
+import { artMode } from './art';
+import { FONT } from './theme';
 import { t } from '../i18n';
 import { PASSWORD_MIN, validateEmail, validatePassword, validatePasswordPair } from '../cloud/validate';
 
@@ -66,12 +68,63 @@ const CSS = `
 }
 `;
 
-/** Стили окон поверх игры (аккаунт, имя) — общие. */
+/**
+ * Режим картинок (10В.5): те же окна в стиле игры — стальная панель panel_large, заголовок на красной ленте ribbon,
+ * поля — утопленные ячейки slot, кнопки — button_yellow / button_steel, крестик — button_close, шрифт Russo One.
+ * Картинки — из public/art/ui (BASE_URL: на Pages — /tinker-stack/, в приложении — ./).
+ */
+const ui = (name: string) => `url("${import.meta.env.BASE_URL}art/ui/${name}.webp")`;
+const ART_CSS = `
+.ts-art .ts-auth { font-family: ${FONT}; align-items: center; }
+.ts-art .ts-auth__card { background: none; border: 0 solid transparent; border-radius: 0; box-shadow: none;
+  border-image: ${ui('panel_large')} 56 56 50 50 fill / 30px 30px 27px 27px stretch; padding: 58px 38px 40px;
+  margin-top: 34px; filter: drop-shadow(0 12px 24px rgba(0,0,0,.55)); }
+.ts-art .ts-auth h2 { position: relative; margin: -86px -52px 14px; height: 58px; line-height: 54px; padding: 0 56px;
+  border: 0 solid transparent; border-image: ${ui('ribbon')} 0 70 fill / 0 36px stretch; font-weight: normal;
+  font-size: 25px; color: #fff4dc; text-shadow: 0 3px 3px #4a0d0d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-art .ts-auth p { font-family: "Trebuchet MS", "Avenir Next", "Segoe UI", system-ui, sans-serif; color: #e8d3b0; }
+.ts-art .ts-auth label { color: #f2d48a; font-size: 14px; }
+.ts-art .ts-auth input { font-family: "Trebuchet MS", "Avenir Next", "Segoe UI", system-ui, sans-serif; background: none;
+  border: 0 solid transparent; border-radius: 0; border-image: ${ui('slot')} 48 fill / 16px stretch; padding: 14px 16px; }
+.ts-art .ts-auth input:focus { filter: drop-shadow(0 0 4px rgba(255,200,80,.85)); }
+.ts-art .ts-auth input::placeholder { color: #9b8d7a; }
+.ts-art .ts-auth__show { right: 24px; color: #f2d48a; }
+.ts-art .ts-auth__pw input { padding-right: 110px; }
+.ts-art .ts-auth__tabs { background: none; padding: 0; gap: 10px; }
+.ts-art .ts-auth__tabs button, .ts-art .ts-auth__btn--ghost { background: none; border: 0 solid transparent; border-radius: 0;
+  box-shadow: none; border-image: ${ui('button_steel')} 0 40 fill / 0 20px stretch; color: #fff; text-shadow: 0 2px 3px #1a1d20;
+  font-weight: normal; }
+.ts-art .ts-auth__tabs button { height: 48px; padding: 0 10px 4px; font-size: 15px; }
+.ts-art .ts-auth__tabs button[aria-selected="true"], .ts-art .ts-auth__btn { background: none; border: 0 solid transparent;
+  border-radius: 0; box-shadow: none; border-image: ${ui('button_yellow')} 0 40 fill / 0 20px stretch; color: #3a1d05;
+  text-shadow: none; font-weight: normal; }
+.ts-art .ts-auth__btn { height: 60px; padding: 0 12px 10px; font-size: 19px; }
+.ts-art .ts-auth__btn:active { filter: brightness(.92); transform: translateY(2px); }
+.ts-art .ts-auth__btn.ts-auth__btn--ghost { border-image: ${ui('button_steel')} 0 40 fill / 0 20px stretch; color: #fff;
+  text-shadow: 0 2px 3px #1a1d20; }
+.ts-art .ts-auth__btn.ts-auth__btn--danger { border-image: none; background: #b8443c; border-radius: 14px; box-shadow: inset 0 -6px 0 #7e2a24;
+  color: #fff; padding-bottom: 6px; }
+.ts-art .ts-auth__close { z-index: 2; right: -18px; top: -18px; width: 50px; height: 50px; padding: 0; font-size: 0; color: transparent;
+  background: ${ui('button_close')} center / contain no-repeat; filter: drop-shadow(0 3px 4px rgba(0,0,0,.5)); }
+.ts-art .ts-auth__link { color: #f2d48a; }
+.ts-art .ts-auth__avatars button { border-color: #9aa0a6; background: #2b2f33; }
+.ts-art .ts-auth__avatars img { object-fit: cover; }
+.ts-art .ts-auth__avatars button[aria-pressed="true"] { border-color: #ffc233; box-shadow: 0 0 0 3px rgba(255,194,51,.5); }
+@media (max-height: 700px) {
+  .ts-art .ts-auth__card { padding: 50px 32px 34px; margin-top: 30px; }
+  .ts-art .ts-auth h2 { margin: -76px -46px 10px; font-size: 22px; }
+  .ts-art .ts-auth__btn { height: 54px; margin-top: 10px; }
+  .ts-art .ts-auth__tabs button { height: 44px; }
+}
+`;
+
+/** Стили окон поверх игры (аккаунт, имя) — общие; в режиме картинок — ещё стиль игры (класс ts-art у html). */
 export function ensureStyle() {
+  document.documentElement.classList.toggle('ts-art', artMode().mode === 'art');
   if (document.getElementById(STYLE_ID)) return;
   const s = document.createElement('style');
   s.id = STYLE_ID;
-  s.textContent = CSS;
+  s.textContent = CSS + ART_CSS;
   document.head.appendChild(s);
 }
 
