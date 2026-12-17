@@ -29,7 +29,7 @@ import { showTour } from '../ui/tour';
 import { SPACE, TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
 import { currentView, edgeRows, stretchLayout } from '../ui/viewport';
-import { applyWorkshopArt, artRoadKey, artYardOn, workshopArtNames, yardArt } from '../ui/artWorkshop';
+import { applyWorkshopArt, artPathKey, artRoadKey, showcaseKey, SHOWCASE_FADE, artYardOn, workshopArtNames, yardArt } from '../ui/artWorkshop';
 import { artKey, checkLoaded, hasArt as artReady, queueArt } from '../ui/art';
 import {
   ART_RES,
@@ -43,8 +43,8 @@ import {
   hasArt,
   roadKey,
 } from '../ui/workshopArt';
-import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, SIGN_H, SIGN_W, type YardLayout } from '../ui/workshopLayout';
-import { buildingName, carStageName, drawLampAt, showBuilding, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
+import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, PATH_W, SIGN_H, SIGN_W, type YardLayout } from '../ui/workshopLayout';
+import { buildingName, carStageName, drawLampAt, showBuilding, showStepDone, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
 import { tuningGift, workshopNow } from '../workshopStore';
 import { showTools } from '../ui/toolsPanel';
 import { goTab } from './MenuScene';
@@ -210,6 +210,16 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   }
 
   playRoad(i: number) {
+    const p = this.Y.paths?.[i];
+    if (p) {
+      // Подъезд картинкой: вспышка по самой ломаной.
+      const flash = this.add.graphics();
+      flash.lineStyle(PATH_W + 10, 0xfff1c4, 0.8);
+      flash.strokePoints(p.map(([x, y]) => new Phaser.Math.Vector2(x, y)));
+      this.map.add(flash);
+      this.tweens.add({ targets: flash, alpha: 0, duration: 600, ease: 'Quad.out', onComplete: () => flash.destroy() });
+      return;
+    }
     const r = this.Y.roads[i];
     const flash = this.add.rectangle(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, 0xfff1c4, 0.8).setOrigin(0);
     this.map.add(flash);
@@ -305,7 +315,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       const target = DISTRICTS[idx + dir];
       const b = new Button(this, dir < 0 ? SPACE.pad + 55 : W - SPACE.pad - 55, r.title, { w: 104, h: 96, icon: 'back', onClick: () => this.switchDistrict(target) });
       // Стрелка вправо — та же «назад», отражённая (только значок, не доска кнопки).
-      if (dir > 0) (b.list[1] as Phaser.GameObjects.Graphics).setScale(-1, 1);
+      if (dir > 0) b.flipIcon();
       if (!districtOpen(target, SaveService.load().progress)) b.setAlpha(0.6);
       // «Свалка» открылась, а игрок там ещё не был — стрелка к ней пульсирует.
       else if ((target === 'scrapyard' || target === 'factory') && !tipSeen(`ws_${target}`)) b.pulse(true);
@@ -463,9 +473,11 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.scrollMin = a.minY;
     this.scrollMax = a.maxY;
     // Прокрутка сохраняется между перерисовками (покупка, «Украсить»); в первый раз — низ двора.
-    // При входе над нижним рядом кнопок видны машина мечты на подъезде и бирка первой постройки (верстак).
+    // При входе над нижним рядом кнопок — машина мечты на витрине (двор выше — прокруткой вверх); до первого
+    // восстановления — бирка первой постройки (верстак), её показывает рука.
     const firstBadge = badgeRect(this.Y.spots[0], this.Y.badge).y1;
-    const first = Math.min(this.rowY - 200 - this.Y.car.base * a.s, this.rowY - 185 - firstBadge * a.s);
+    const carY = this.rowY - 250 - (this.Y.car.base + 50) * a.s;
+    const first = tipSeen('ws_first') ? carY : Math.max(carY, this.rowY - 185 - firstBadge * a.s);
     this.mapY = Phaser.Math.Clamp(this.scrolled ? this.mapY : first, a.minY, a.maxY);
     map.setPosition(a.x, this.mapY).setScale(a.s);
     if (!this.districtShown()) {
@@ -533,6 +545,22 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       edge.fillRect(x0, 150, w, 10);
       map.add([ground, wall, edge]);
     }
+    if (art && this.Y.paths) {
+      // Двор картинкой: подъезды от главной дороги картинки к площадкам построек (ломаные).
+      this.Y.paths.forEach((p, i) => {
+        const step = Math.min(3, v.w.roads[`${this.district}:${i}`] ?? 0);
+        const key = artPathKey(this, `${this.district}_${i}`, p, step);
+        const tex = this.textures.get(key);
+        const o = tex.customData as { x: number; y: number };
+        map.add(this.add.image(o.x, o.y, key).setOrigin(0));
+        if (step >= 3) {
+          const g = this.add.graphics();
+          for (const l of this.Y.lamps[i]) drawLampAt(g, l.x, l.y);
+          map.add(g);
+        }
+      });
+      return;
+    }
     this.Y.roads.forEach((r, i) => {
       const step = Math.min(3, v.w.roads[`${this.district}:${i}`] ?? 0);
       // На дворе-картинке грунтовая дорога уже нарисована землёй — покрытие появляется с первой ступени.
@@ -573,6 +601,12 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const img = this.add.image(0, 0, artKey(yardArt(this.district))).setOrigin(0);
     img.setScale(MAP_W / img.width);
     this.map.add(img);
+    // «Витрина» под картинкой: двор плавно уходит в тёмный пол бокса, сверху — свет лампы, машина мечты стоит на
+    // стальном подиуме с полосой «осторожно» (showcaseKey).
+    const top = this.Y.img ?? this.Y.h;
+    if (top >= this.Y.h) return;
+    const key = showcaseKey(this, this.Y.h - top, this.Y.car.base - top);
+    this.map.add(this.add.image(0, top - SHOWCASE_FADE, key).setOrigin(0));
   }
 
   /** Бирка под постройкой: цена (следующая к восстановлению), замок (руины не по очереди) или ступени. */
@@ -958,10 +992,11 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       this.map.add(st);
       this.tweens.add({ targets: st, y: st.y - 120 - (k % 3) * 30, x: st.x + (k - 3.5) * 18, alpha: 0, angle: 180, delay: 300, duration: 900, ease: 'Quad.out', onComplete: () => st.destroy() });
     }
-    const label = text(this, sp.x, sp.base - ART_H * sp.scale - 10, `${tk(`ws_step_${to}`)}!`, 54, '#ffe08a').setShadow(0, 4, '#000', 8, true, true).setAlpha(0);
-    this.map.add(label);
-    this.tweens.add({ targets: label, alpha: 1, y: label.y - 40, delay: 350, duration: 400, ease: 'Back.out', hold: 700, yoyo: true, onComplete: () => label.destroy() });
-    this.time.delayedCall(1500, () => this.afterStep(from));
+    // Потом — яркое окно «Восстановлено!» с постройкой крупно (надпись над постройкой на краю экрана не помещалась).
+    this.time.delayedCall(900, () => {
+      if (!this.scene.isActive()) return;
+      showStepDone(this, id, to, raccoonArt(this, 'cheer'), () => this.afterStep(from));
+    });
   }
 
   private afterStep(from: number) {

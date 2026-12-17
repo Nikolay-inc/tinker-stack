@@ -125,6 +125,9 @@ export interface YardLayout {
   slots: readonly { x: number; base: number }[];
   signs: readonly { x: number; y: number }[];
   lamps: readonly (readonly { x: number; y: number }[])[];
+  /** Двор картинкой: высота картинки (ниже — «витрина» машины) и подъезды ломаными (roads — их рамки). */
+  img?: number;
+  paths?: readonly (readonly Pt[])[];
 }
 
 export const CODE_YARD: YardLayout = { h: MAP_H, spots: SPOTS, roads: ROADS, carPad: CAR_PAD, car: CAR_BOX, carBadge: CAR_BADGE, slots: SLOTS, signs: ROAD_SIGNS, lamps: ROAD_LAMPS };
@@ -152,40 +155,106 @@ const PAD_DY = 45;
 export const ART_SPOT_SCALE = 1.3;
 /** Плашка цены и ступени под постройкой на дворе картинкой: шрифт 42 — ~14,6 pt на экране 375 pt. */
 export const ART_BADGE = { w: 210, h: 62, font: 42 };
-/** Дороги, слоты украшений и фонари двора картинкой — подобраны скриптом на свободные места площадок района. */
+/** Точка на карте (x, y). */
+export type Pt = readonly [number, number];
+/** Ширина подъезда на дворе картинкой. */
+export const PATH_W = 76;
+/** «Витрина» под картинкой двора: асфальтовая площадка, на ней по центру — машина мечты. */
+export const APRON_H = 520;
+/** Площадка постройки на картинке двора (бетон или шины вокруг) — рамка ромба площадки. */
+export const footRect = (s: Spot): Rect => ({ x0: s.x - 160, x1: s.x + 160, y0: s.base - 160, y1: s.base + 70 });
+/**
+ * Насколько точка внутри ромба площадки (вид сверху под углом: полуширина 160, полувысота 115, центр — на 45 выше
+ * низа постройки) с запасом m по краю: < 1 — на площадке.
+ */
+export const onPad = (s: Spot, x: number, y: number, m = 0) => Math.abs(x - s.x) / (160 + m) + Math.abs(y - (s.base - 45)) / (115 + m * 0.72);
+
+/** Длина ломаной. */
+export const pathLen = (p: readonly Pt[]) => p.reduce((sum, q, i) => (i ? sum + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0);
+/** Точка на расстоянии d от начала ломаной и нормаль к ней (влево по ходу). */
+export function pathPoint(p: readonly Pt[], d: number) {
+  for (let i = 1; i < p.length; i++) {
+    const [a, b] = [p[i - 1], p[i]];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d <= len || i === p.length - 1) {
+      const t = len ? Math.min(1, Math.max(0, d / len)) : 0;
+      const tx = len ? (b[0] - a[0]) / len : 1;
+      const ty = len ? (b[1] - a[1]) / len : 0;
+      return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, nx: ty, ny: -tx };
+    }
+    d -= len;
+  }
+  return { x: p[0][0], y: p[0][1], nx: 0, ny: -1 };
+}
+/**
+ * Табличка подъезда в режиме «Украсить» — на подъезде как можно ближе к середине, но не на площадках и не под
+ * бирками построек (spots, badge); не нашлось — у начала подъезда.
+ */
+export const signAt = (p: readonly Pt[], spots: readonly Spot[] = [], badge?: { w: number; h: number }) => {
+  const len = pathLen(p);
+  const free = (x: number, y: number) =>
+    spots.every((s) => onPad(s, x, y, 10) >= 1 && (!badge || !overlap(signRect({ x, y }), badgeRect(s, badge))));
+  for (let k = 0; k <= len / 2; k += 8) {
+    for (const d of [len / 2 - k, len / 2 + k]) {
+      const q = pathPoint(p, d);
+      if (free(q.x, q.y)) return { x: Math.round(q.x), y: Math.round(q.y) };
+    }
+  }
+  return { x: p[0][0], y: p[0][1] };
+};
+/** Задевает ли полоса подъезда (ширина PATH_W) прямоугольник с запасом pad; skip — не считать отрезок у начала/конца. */
+export function pathHits(p: readonly Pt[], r: Rect, pad = 0, skip?: (q: { x: number; y: number }) => boolean): boolean {
+  const len = pathLen(p);
+  const m = PATH_W / 2 + pad;
+  for (let d = 0; d <= len; d += 8) {
+    const q = pathPoint(p, d);
+    if (skip?.(q)) continue;
+    const dx = Math.max(r.x0 - q.x, 0, q.x - r.x1);
+    const dy = Math.max(r.y0 - q.y, 0, q.y - r.y1);
+    if (Math.hypot(dx, dy) < m) return true;
+  }
+  return false;
+}
+/** Рамка подъезда (для старого кода, которому нужен прямоугольник дороги). */
+const pathBox = (p: readonly Pt[]): Rect => {
+  const xs = p.map((q) => q[0]);
+  const ys = p.map((q) => q[1]);
+  const h = PATH_W / 2;
+  return { x0: Math.min(...xs) - h, x1: Math.max(...xs) + h, y0: Math.min(...ys) - h, y1: Math.max(...ys) + h };
+};
+
+/**
+ * Подъезды, слоты украшений и фонари двора картинкой — подобраны скриптом scripts/yard-extras.ts: подъезд идёт от
+ * главной дороги картинки к площадке постройки, в обход площадок и бирок других построек.
+ */
 export interface YardExtras {
-  roads: readonly Rect[];
+  paths: readonly (readonly Pt[])[];
   slots: readonly (readonly [number, number])[];
   lamps: readonly (readonly { x: number; y: number }[])[];
 }
 const GARAGE_EXTRAS: YardExtras = {
-  roads: [
-    { x0: 360, y0: 460, x1: 600, y1: 510 },
-    { x0: 420, y0: 960, x1: 660, y1: 1010 },
-    { x0: 30, y0: 1460, x1: 270, y1: 1510 },
-    { x0: 420, y0: 1760, x1: 660, y1: 1810 },
-  ],
-  slots: [
-    [30, 90], [1050, 1920], [1050, 720], [30, 1320], [360, 1920], [370, 680], [970, 90], [660, 1250],
-    [500, 210], [1050, 1470], [30, 910], [30, 1710], [400, 1540], [700, 1830], [380, 1030], [120, 420],
-    [740, 860], [930, 420], [580, 460], [1020, 1210], [280, 90], [130, 1920], [260, 1720], [60, 1120],
-  ],
-  lamps: [[{ x: 480, y: 462 }], [], [{ x: 60, y: 1462 }, { x: 150, y: 1462 }], [{ x: 450, y: 1762 }]],
+  paths: [[[1040, 740], [801, 739], [710, 733], [654, 721], [616, 705], [587, 686], [542, 671], [513, 664], [427, 654], [200, 640]], [[1040, 820], [560, 820]], [[1040, 840], [1023, 828], [999, 823], [844, 819], [772, 808], [738, 794], [678, 744], [624, 718], [586, 686], [566, 674], [538, 666], [502, 661], [459, 660], [404, 664], [379, 669], [363, 678], [339, 709], [279, 825], [264, 867], [259, 901], [251, 924], [238, 942], [200, 980]], [[860, 1680], [742, 1565], [676, 1513], [644, 1492], [555, 1443], [340, 1340]]],
+  slots: [[640, 1060], [950, 2230], [550, 1200], [120, 390], [160, 1570], [380, 1630], [380, 2390], [410, 1040], [180, 2010], [1010, 1960], [100, 1280], [100, 2280], [640, 1400], [1040, 2370], [1020, 1810], [1030, 140], [750, 2370], [580, 2410], [370, 580], [960, 570], [1050, 2100], [110, 1410], [480, 400], [880, 2360]],
+  lamps: [[{x: 780, y: 790}, {x: 462, y: 606}], [{x: 896, y: 768}], [{x: 388, y: 730}], [{x: 532, y: 1374}]],
 };
 
 export function artYard(p: YardPads = GARAGE_PADS, extras: YardExtras = GARAGE_EXTRAS): YardLayout {
-  const h = Math.round(YARD_SRC.h * YARD_K);
-  const car = { x: Math.round(p.car[0] * MAP_W), base: Math.round(p.car[1] * h), w: 300, h: 150 };
+  const img = Math.round(YARD_SRC.h * YARD_K);
+  // Машина мечты — главный экспонат: по центру «витрины» под картинкой двора, крупно (на 375 pt — ~190 pt).
+  const car = { x: MAP_W / 2, base: img + 300, w: 560, h: 280 };
+  const spots = p.pads.map(([fx, fy]) => ({ x: Math.round(fx * MAP_W), base: Math.round(fy * img) + PAD_DY, scale: ART_SPOT_SCALE }));
   return {
-    h,
-    spots: p.pads.map(([fx, fy]) => ({ x: Math.round(fx * MAP_W), base: Math.round(fy * h) + PAD_DY, scale: ART_SPOT_SCALE })),
+    h: img + APRON_H,
+    img,
+    spots,
     badge: ART_BADGE,
-    roads: extras.roads,
-    carPad: { x0: car.x - car.w / 2, y0: car.base - 20, x1: car.x + car.w / 2, y1: car.base },
+    roads: extras.paths.map(pathBox),
+    paths: extras.paths,
+    carPad: { x0: car.x - 330, y0: img + 40, x1: car.x + 330, y1: car.base + 50 },
     car,
-    carBadge: { x: car.x + car.w / 2 - 10, y: car.base - car.h - 34, r: 30 },
+    carBadge: { x: car.x + car.w / 2 + 50, y: car.base - car.h / 2, r: 34 },
     slots: extras.slots.map(([x, base]) => ({ x, base })),
-    signs: extras.roads.map((r) => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 })),
+    signs: extras.paths.map((q) => signAt(q, spots, ART_BADGE)),
     lamps: extras.lamps,
   };
 }
@@ -196,30 +265,14 @@ export const ART_YARD: YardLayout = artYard((artPads.garage as YardPads | undefi
 // «Свалка» и «Завод» (10В.0): на картинках по 9 площадок, десятая — на свободной земле в глубине двора (pads.json).
 // Дороги, слоты и фонари — scripts/yard-extras.ts (те же правила, что в тесте; рельсы и стену цеха обходит).
 const SCRAPYARD_EXTRAS: YardExtras = {
-  roads: [
-    { x0: 720, y0: 400, x1: 960, y1: 450 },
-    { x0: 450, y0: 730, x1: 690, y1: 780 },
-    { x0: 420, y0: 1120, x1: 660, y1: 1170 },
-    { x0: 560, y0: 1520, x1: 800, y1: 1570 },
-  ],
-  slots: [
-    [180, 970], [500, 1870], [640, 700], [490, 720], [920, 1020], [620, 1500], [70, 300], [60, 1850], [740, 520], [290, 1820], [60, 1410], [30, 1060],
-    [1050, 1470], [840, 1900], [680, 1810], [1000, 1720], [1050, 330], [680, 1280], [160, 1550], [130, 1700], [370, 970], [960, 450], [440, 1280], [850, 1510],
-  ],
-  lamps: [[{ x: 920, y: 402 }], [], [], [{ x: 760, y: 1522 }]],
+  paths: [[[760, 980], [520, 738], [426, 633], [363, 548], [333, 501], [240, 320]], [[760, 980], [520, 744], [468, 700], [424, 669], [391, 651], [358, 643], [326, 643], [288, 658], [220, 700]], [[1020, 420], [820, 420], [800, 440], [760, 400], [740, 400], [680, 340], [660, 340], [540, 220]], [[560, 1240], [220, 1240]]],
+  slots: [[950, 2230], [160, 1570], [910, 1490], [60, 980], [380, 2390], [860, 1840], [180, 2010], [670, 700], [760, 1750], [740, 1910], [280, 980], [970, 1040], [100, 2280], [550, 1750], [60, 1410], [490, 1360], [900, 1660], [1040, 2370], [710, 1320], [750, 2370], [460, 1940], [1040, 890], [580, 2410], [1050, 2100]],
+  lamps: [[{x: 618, y: 763}, {x: 404, y: 516}], [{x: 382, y: 705}], [], [{x: 458, y: 1188}]],
 };
 const FACTORY_EXTRAS: YardExtras = {
-  roads: [
-    { x0: 420, y0: 350, x1: 660, y1: 400 },
-    { x0: 120, y0: 1160, x1: 360, y1: 1210 },
-    { x0: 430, y0: 1360, x1: 670, y1: 1410 },
-    { x0: 730, y0: 1570, x1: 970, y1: 1620 },
-  ],
-  slots: [
-    [860, 1900], [370, 1380], [690, 1140], [830, 1710], [1040, 1420], [1030, 1900], [400, 580], [470, 340], [40, 350], [690, 1310], [1050, 800], [1030, 1630],
-    [690, 990], [650, 340], [690, 840], [610, 1500], [1050, 1200], [210, 1320], [680, 1760], [370, 1020], [70, 500], [1050, 960], [730, 1590], [450, 1510],
-  ],
-  lamps: [[], [{ x: 320, y: 1162 }], [{ x: 630, y: 1362 }], []],
+  paths: [[[980, 620], [942, 645], [923, 653], [914, 653], [903, 645], [887, 640], [873, 641], [858, 646], [819, 678], [741, 725], [625, 829], [609, 838], [574, 846], [520, 880]], [[980, 620], [880, 780]], [[580, 360], [580, 620]], [[280, 280], [260, 440]]],
+  slots: [[950, 2230], [910, 1830], [50, 320], [380, 2390], [180, 2010], [600, 1490], [760, 1750], [240, 1290], [1010, 1960], [100, 2280], [510, 1590], [900, 1660], [1040, 2370], [750, 2370], [580, 2410], [800, 1940], [40, 470], [1050, 2100], [880, 2360], [250, 2360], [340, 1420], [330, 1170], [350, 1020], [720, 1620]],
+  lamps: [[{x: 695, y: 836}], [], [], []],
 };
 const EXTRAS: Record<DistrictId, YardExtras> = { garage: GARAGE_EXTRAS, scrapyard: SCRAPYARD_EXTRAS, factory: FACTORY_EXTRAS };
 

@@ -7,8 +7,8 @@ import { districtBuildings } from '../core/workshop';
 import { CAR_OF, type DistrictId } from '../core/workshopData';
 import { ART, artKey, districtArtNames, GARAGE_BUILDINGS, hasArt, onArtFallback } from './art';
 import { ART_RES, buildingKey, drawBuildingCode, drawCarCode, dreamCarKey, DREAM_H, DREAM_W, roadKey, ruin } from './workshopArt';
-import { ART_H, ART_W } from './workshopLayout';
-import { glow, hazard, type Ctx } from './paint';
+import { ART_H, ART_W, MAP_W, PATH_W, type Pt } from './workshopLayout';
+import { glow, groundShadow, hazard, metalPanel, roundRect, type Ctx } from './paint';
 import { paintCar } from './skinArt';
 import { equipped } from '../skinStore';
 import { carFrameArt, carHasArt, carStageArt, CAR_FRAMES, frameOf, type CarKind } from './carFrames';
@@ -214,6 +214,123 @@ export function repaintGarageCar(scene: Phaser.Scene) {
     paintCar(ctx, t.width, t.height, equipped('car'));
     t.refresh();
   }
+}
+
+/** Насколько витрина машины заходит на низ картинки двора — мягкий переход. */
+export const SHOWCASE_FADE = 140;
+
+/**
+ * Витрина машины мечты под двором-картинкой (высота h, низ машины — carBase от верха витрины): переход от двора в
+ * тёмный бетонный пол, луч лампы сверху, стальной подиум с заклёпками и полосой «осторожно» спереди.
+ */
+export function showcaseKey(scene: Phaser.Scene, h: number, carBase: number): string {
+  const key = `ws_showcase_${h}_${carBase}`;
+  if (scene.textures.exists(key)) return key;
+  const W = MAP_W;
+  const F = SHOWCASE_FADE;
+  const t = scene.textures.createCanvas(key, W, h + F)!;
+  const ctx = t.getContext();
+  const floor = ctx.createLinearGradient(0, 0, 0, h + F);
+  floor.addColorStop(0, 'rgba(36,30,26,0)');
+  floor.addColorStop(F / (h + F), 'rgba(36,30,26,1)');
+  floor.addColorStop(1, '#16110e');
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, 0, W, h + F);
+  // Швы бетонных плит пола.
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 3;
+  for (let y = F + 120; y < h + F; y += 150) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+  const cx = W / 2;
+  const py = F + carBase;
+  // Луч лампы на машину.
+  const cone = ctx.createLinearGradient(0, F - 40, 0, py + 60);
+  cone.addColorStop(0, 'rgba(255,226,160,0)');
+  cone.addColorStop(0.35, 'rgba(255,226,160,0.10)');
+  cone.addColorStop(1, 'rgba(255,226,160,0.22)');
+  ctx.fillStyle = cone;
+  ctx.beginPath();
+  ctx.moveTo(cx - 90, F - 40);
+  ctx.lineTo(cx + 90, F - 40);
+  ctx.lineTo(cx + 420, py + 60);
+  ctx.lineTo(cx - 420, py + 60);
+  ctx.closePath();
+  ctx.fill();
+  glow(ctx, cx, py - 20, 380, '255,214,140', 0.35);
+  // Подиум: стальная плита, спереди — полоса «осторожно».
+  const pw = 760;
+  const ph = 70;
+  groundShadow(ctx, cx, py + ph + 26, pw / 2 + 20, 22, 0.6);
+  metalPanel(ctx, cx - pw / 2, py - 24, pw, ph, '#6d747a', true, 16);
+  ctx.save();
+  roundRect(ctx, cx - pw / 2, py + ph - 34, pw, 40, 10);
+  ctx.clip();
+  hazard(ctx, cx - pw / 2, py + ph - 34, pw, 40, 22);
+  ctx.restore();
+  t.refresh();
+  return key;
+}
+
+/**
+ * Подъезд на дворе-картинке (ломаная от главной дороги к площадке постройки): ступень 0 — едва заметная
+ * утоптанная колея (видно, куда ляжет дорога), 1 — щебень, 2 — асфальт с бордюром, 3 — ещё и разметка пунктиром.
+ * Покрытие — узор текстуры ступени, края скруглены, под полосой — мягкая тень. customData — левый верхний угол.
+ */
+export function artPathKey(scene: Phaser.Scene, id: string, p: readonly Pt[], step: number): string {
+  const key = `ws_path_${id}_${step}`;
+  if (scene.textures.exists(key)) return key;
+  const pad = PATH_W;
+  const xs = p.map((q) => q[0]);
+  const ys = p.map((q) => q[1]);
+  const x0 = Math.floor(Math.min(...xs) - pad);
+  const y0 = Math.floor(Math.min(...ys) - pad);
+  const w = Math.ceil(Math.max(...xs) + pad - x0);
+  const h = Math.ceil(Math.max(...ys) + pad - y0);
+  const t = scene.textures.createCanvas(key, w, h)!;
+  t.customData = { x: x0, y: y0 };
+  const ctx = t.getContext();
+  const line = () => {
+    ctx.beginPath();
+    p.forEach(([x, y], i) => (i ? ctx.lineTo(x - x0, y - y0) : ctx.moveTo(x - x0, y - y0)));
+  };
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if (step === 0) {
+    ctx.strokeStyle = 'rgba(60,42,24,0.28)';
+    ctx.lineWidth = PATH_W * 0.8;
+    line();
+    ctx.stroke();
+    t.refresh();
+    return key;
+  }
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 4;
+  ctx.strokeStyle = step >= 2 ? '#9b958c' : '#5a4a3a';
+  ctx.lineWidth = PATH_W + (step >= 2 ? 12 : 4);
+  line();
+  ctx.stroke();
+  ctx.restore();
+  const src = scene.textures.get(roadKey(step)).getSourceImage() as CanvasImageSource;
+  ctx.strokeStyle = ctx.createPattern(src, 'repeat')!;
+  ctx.lineWidth = PATH_W;
+  line();
+  ctx.stroke();
+  if (step >= 3) {
+    ctx.strokeStyle = 'rgba(242,239,230,0.9)';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([34, 30]);
+    line();
+    ctx.stroke();
+  }
+  t.refresh();
+  return key;
 }
 
 /**

@@ -9,7 +9,7 @@ import { CAR_OF, CAR_STAGES, decorType, decorVariantPrice, decorVariants, REP_TI
 import { t, tk } from '../i18n';
 import { buildCar, buyBuilding, buyRoadStep, claimTuning, removeDecor, setDecor, tuningGift, workshopNow } from '../workshopStore';
 import { richText } from './currency';
-import { Button, drawIcon, HAND_TIP } from './draw';
+import { Button, drawIcon, drawStar, HAND_TIP } from './draw';
 import { Modal } from './Modal';
 import { showNotEnough } from './notEnough';
 import { C } from './theme';
@@ -81,26 +81,27 @@ export function showBuilding(host: WorkshopHost, id: string) {
   const def = buildingDef(id)!;
   const step = buildingStep(v.w, id);
   const next = nextStep(v.w, id);
-  const m = track(host, new Modal(scene, { w: 900 }));
-  const title = uiText(scene, 0, 0, buildingName(id), { w: m.titleW, lines: 2, size: TYPE.title * 1.15 });
-  m.addTitle(title, title.height);
+  const m = track(host, new Modal(scene, { w: 960 }));
+  // Главное в окне — постройка: заголовок на ленте скромнее (в одну строку, если влезает), картинки крупно.
+  m.title(buildingName(id), TYPE.title * 0.8);
   const pips = stepPips(scene, step);
   m.add(pips.c, 40, 14);
   // Было → станет (на тюнинге — одна картинка).
-  const imgH = (ART_H / ART_W) * 300;
+  const IW = 390;
+  const imgH = (ART_H / ART_W) * IW;
   if (next) {
     const arrow = scene.add.graphics();
     arrow.fillStyle(C.brass, 1);
     arrow.fillTriangle(-16, -26, -16, 26, 22, 0);
     m.row(
       [
-        { obj: art(scene, id, step, 300).setAlpha(0.9), w: 300 },
-        { obj: arrow, w: 50 },
-        { obj: art(scene, id, next.step, 300), w: 300 },
+        { obj: art(scene, id, step, IW).setAlpha(0.9), w: IW },
+        { obj: arrow, w: 44 },
+        { obj: art(scene, id, next.step, IW), w: IW },
       ],
       imgH,
     );
-  } else m.add(art(scene, id, step, 420), (ART_H / ART_W) * 420);
+  } else m.add(art(scene, id, step, 480), (ART_H / ART_W) * 480);
   const text = uiText(scene, 0, 0, tk(`building.${id}.text`), { w: m.inner, lines: 3, size: TYPE.body, color: C.textDim, bold: false });
   m.add(text, text.height);
   if (!next) {
@@ -147,6 +148,54 @@ export function showBuilding(host: WorkshopHost, id: string) {
     m.root.add(hand);
     scene.tweens.add({ targets: hand, scale: 0.64, duration: 160, yoyo: true, hold: 120, repeat: -1, repeatDelay: 500 });
   }
+  return m;
+}
+
+/**
+ * Окно «Восстановлено!» / «Улучшено!» / «Тюнинг!» (по образцу окна новой постройки Glowtrail): на ленте — ступень,
+ * крупно постройка на вращающихся лучах с искрами, название, рядом радостный енот; «Отлично!».
+ */
+export function showStepDone(host: WorkshopHost, id: string, step: number, raccoon: string | null, onClose: () => void) {
+  const scene = host;
+  const m = track(host, new Modal(scene, { w: 880, onClose }));
+  m.title(`${stepName(step)}!`, TYPE.title * 1.1);
+  const AW = 520;
+  const AH = (ART_H / ART_W) * AW;
+  const c = scene.add.container(0, 0);
+  // Лучи «солнышком» — медленно вращаются за постройкой.
+  const rays = scene.add.graphics();
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    rays.fillStyle(i % 2 ? 0xffd36b : 0xffa83a, i % 2 ? 0.22 : 0.14);
+    rays.slice(0, 0, AH * 0.78, a - 0.11, a + 0.11, false);
+    rays.fillPath();
+  }
+  const glow = scene.add.image(0, 0, 'glow').setTint(0xffd36b).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.55).setDisplaySize(AH * 1.2, AH * 1.2);
+  const img = art(scene, id, step, AW).setY(8);
+  c.add([rays, glow, img]);
+  scene.tweens.add({ targets: rays, angle: 360, duration: 14000, repeat: -1 });
+  scene.tweens.add({ targets: img, scale: { from: img.scale * 0.6, to: img.scale }, duration: 520, ease: 'Back.out' });
+  // Искры-звёздочки вокруг.
+  for (let i = 0; i < 7; i++) {
+    const st = scene.add.graphics();
+    drawStar(st, 0, 0, 34 + (i % 3) * 12, 0xffe08a);
+    const a = (i / 7) * Math.PI * 2 + 0.3;
+    st.setPosition(Math.cos(a) * AW * 0.48, Math.sin(a) * AH * 0.42).setAlpha(0);
+    c.add(st);
+    scene.tweens.add({ targets: st, alpha: { from: 0, to: 1 }, scale: { from: 0.4, to: 1.1 }, angle: 90, duration: 700, delay: 250 + i * 90, yoyo: true, repeat: -1, repeatDelay: 400, ease: 'Sine.inOut' });
+  }
+  if (raccoon) {
+    const rc = scene.add.image(-m.inner / 2 + 95, AH / 2 + 10, raccoon).setOrigin(0.5, 1);
+    rc.setScale(250 / rc.height);
+    c.add(rc);
+    scene.tweens.add({ targets: rc, y: rc.y - 18, duration: 300, delay: 300, yoyo: true, repeat: 2, ease: 'Quad.out' });
+  }
+  m.add(c, AH, 10);
+  const name = uiText(scene, 0, 0, buildingName(id), { w: m.inner, lines: 1, size: TYPE.body * 1.25, color: C.text });
+  m.add(name, name.height);
+  m.buttons([new Button(scene, 0, 0, { w: 420, h: 130, label: t('ws_step_great'), primary: true, onClick: () => m.close() })]);
+  sfx.win();
+  m.open();
   return m;
 }
 

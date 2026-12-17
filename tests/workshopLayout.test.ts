@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DECOR_SLOTS, ROADS_PER_DISTRICT } from '../src/core/workshopData';
-import { ART_YARD, artRect, artYardOf, badgeRect, carBadgeRect, carRect, CODE_YARD, lampRect, MAP_W, overlap, signRect, slotRect, type Rect, type YardLayout } from '../src/ui/workshopLayout';
+import { ART_YARD, artRect, artYardOf, badgeRect, carBadgeRect, carRect, CODE_YARD, lampRect, MAP_W, onPad, overlap, PATH_W, pathHits, pathLen, pathPoint, signRect, slotRect, type Rect, type YardLayout } from '../src/ui/workshopLayout';
 
 // Двор в коде и дворы картинкой: «Гараж» (этап 10Б.5), «Свалка» и «Завод» (10В.0, площадки — pads.json). У двора
 // картинкой рисунки построек могут заходить друг за друга (рисуются сзади вперёд), остальное — как в коде.
@@ -38,7 +38,28 @@ describe.each([
   });
 
   it('дороги и площадка машины не проходят под постройками и бирками', () => {
-    for (const r of [...ROADS, CAR_PAD]) for (const s of [...arts, ...badges]) expect(overlap(r, s)).toBe(false);
+    for (const s of [...arts, ...badges]) expect(overlap(CAR_PAD, s)).toBe(false);
+    if (!Y.paths) {
+      for (const r of ROADS) for (const s of [...arts, ...badges]) expect(overlap(r, s)).toBe(false);
+      return;
+    }
+    // Двор картинкой: подъезд ведёт к своей площадке и не заходит на чужие площадки и бирки (за чужой постройкой
+    // проехать можно — она его закрывает, как в жизни).
+    for (const [i, p] of Y.paths.entries()) {
+      const end = p[p.length - 1];
+      const target = SPOTS.findIndex((sp) => onPad(sp, end[0], end[1]) < 1);
+      expect(target, `подъезд ${i} ведёт к площадке`).toBeGreaterThanOrEqual(0);
+      // С начала (на главной дороге картинки) — по полосе; бирки цен рисуются поверх дорог.
+      for (let d = PATH_W / 2; d <= pathLen(p); d += 8) {
+        const q = pathPoint(p, d);
+        for (const [k, sp] of SPOTS.entries()) {
+          if (k === target) continue;
+          expect(onPad(sp, q.x, q.y, PATH_W / 2) >= 1, `подъезд ${i} на площадке ${k}`).toBe(true);
+        }
+      }
+      // Начало — на картинке двора, а не на «витрине» машины.
+      expect(p[0][1]).toBeLessThan(Y.img ?? MAP_H);
+    }
   });
 
   it('слоты украшений и таблички дорог — на свободном месте', () => {
@@ -49,6 +70,13 @@ describe.each([
       for (const g of signs) expect(overlap(s, g), `слот ${i} и табличка`).toBe(false);
     }
     for (const [i, g] of signs.entries()) {
+      // Двор картинкой: табличка — на середине своего подъезда, не на площадках и бирках.
+      if (Y.paths) {
+        for (const sp of SPOTS) expect(onPad(sp, ROAD_SIGNS[i].x, ROAD_SIGNS[i].y) >= 1, `табличка ${i}`).toBe(true);
+        for (const o of [...badges, carRect(Y.car)]) expect(overlap(g, o), `табличка ${i}`).toBe(false);
+        expect(pathHits(Y.paths[i], g)).toBe(true);
+        continue;
+      }
       for (const o of solid) expect(overlap(g, o)).toBe(false);
       // Табличка стоит на своей дороге.
       expect(overlap(g, ROADS[i])).toBe(true);
