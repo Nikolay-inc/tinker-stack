@@ -209,8 +209,10 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
       g.beginPath();
       g.arc(0, 0, r, -Math.PI * 0.35, Math.PI * 1.35, false);
       g.strokePath();
-      const a = -Math.PI * 0.35;
-      arrowHead(g, Math.cos(a) * r + s * 0.06, Math.sin(a) * r + s * 0.02, a + Math.PI * 0.55, s * 0.26);
+      // Стрелка — на конце дуги (слева вверху) и смотрит дальше по ходу, по часовой стрелке.
+      const e = Math.PI * 1.35;
+      const d = e + Math.PI / 2;
+      arrowHead(g, Math.cos(e) * r + Math.cos(d) * s * 0.17, Math.sin(e) * r + Math.sin(d) * s * 0.17, d, s * 0.26);
       break;
     }
     case 'undo': {
@@ -765,13 +767,16 @@ export class Button extends Phaser.GameObjects.Container {
       drawIcon(this.iconG, icon, h * 0.62, primary ? 0x3a1d05 : 0xfff4dc);
       this.iconG.setAlpha(alpha);
     }
+    // Центр лицевой части: у стальной плашки картинкой — её середина (плашка сдвинута на 4 вниз), у жёлтой — над
+    // полосой «осторожно»; иконка и подпись — на одной высоте.
+    const cy = this.face && !(this.face instanceof Phaser.GameObjects.Image) ? (primary ? -h * 0.06 : 4) : -3;
     if (this.labelT && icon) {
       // Иконка и подпись — одной группой по центру кнопки.
       const left = -(iconW + gap + labelW) / 2;
-      this.iconG.setPosition(left + iconW / 2, -3);
+      this.iconG.setPosition(left + iconW / 2, cy);
       this.labelT.setX(left + iconW + gap + labelW / 2);
     } else {
-      this.iconG.setPosition(0, -3);
+      this.iconG.setPosition(0, cy);
       this.labelT?.setX(0);
     }
     this.labelT?.setAlpha(this.enabledState ? 1 : 0.5);
@@ -819,7 +824,7 @@ export class Button extends Phaser.GameObjects.Container {
     this.face.setAlpha(a);
     this.facePressed?.setAlpha(a);
     if (this.labelT) {
-      this.labelT.setY(this.opts.primary ? -h * 0.06 : -3);
+      this.labelT.setY(this.opts.primary ? -h * 0.06 : 4);
       if (!this.opts.primary) this.labelT.setColor('#ffffff').setShadow(0, 2, '#1a1d20', 4, true, true);
     }
     return true;
@@ -875,6 +880,12 @@ export class Button extends Phaser.GameObjects.Container {
 
   get enabled() {
     return this.enabledState;
+  }
+
+  /** Отразить значок по горизонтали (стрелка «назад» → «вперёд»); доска кнопки не отражается. */
+  flipIcon() {
+    this.iconG.setScale(-1, 1);
+    return this;
   }
 
   /** Иконка кнопки; у кнопки с картинкой (art) — меняет и картинку (имя из art.ts), если она загружена. */

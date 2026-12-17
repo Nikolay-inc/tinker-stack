@@ -1,7 +1,6 @@
 // Экран уровня: полки, заказ, ходы, анимации, подсказка, магнит, экраны «Готово!» и «Почти!».
 
 import { orderEvent, orderWin } from '../orders';
-import type { Order } from '../core/orders';
 import { shiftPick, shiftWin, type ShiftPick, type ShiftReward } from '../shift';
 import { milestoneLabel } from '../ui/shiftPanel';
 import Phaser from 'phaser';
@@ -76,6 +75,7 @@ import { dropResult, gestureOf, isDrag, shelfAt, type Box, type Pt } from '../ui
 import { t, tk } from '../i18n';
 import { setFitted } from '../ui/UIText';
 import { SPACE, TYPE } from '../ui/typo';
+import { uiText } from '../ui/UIText';
 import { stretchLayout, type LayoutBounds } from '../ui/viewport';
 import { C, FONT, H, PIECE_COLORS, W } from '../ui/theme';
 import { haptics } from '../haptics';
@@ -222,7 +222,6 @@ export class GameScene extends Phaser.Scene {
   private shiftReward: ShiftReward | null = null;
   /** Подсказка в этой попытке (заказ «без подсказок») и заказы клиентов, выполненные победой. */
   private hintUsed = false;
-  private ordersDone: Order[] = [];
   /** Номер уровня в логе: у заказа дня — 0 (статистика уровней его не считает). */
   private get logId() {
     return this.daily ? 0 : this.level.id;
@@ -261,7 +260,6 @@ export class GameScene extends Phaser.Scene {
     this.level = this.daily ? this.daily.level : LEVELS[this.levelIndex];
     setMusicMood(worldMood(worldOfNum(this.level.id).id));
     this.hintUsed = false;
-    this.ordersDone = [];
     // У заказа дня нет серии поражений и облегчения (раскладка своя).
     const streak = this.daily ? 0 : lossStreak(this.level.id);
     // Незаметное облегчение при серии поражений: шаги заранее посчитаны (npm run ease, поле ease в JSON);
@@ -2751,8 +2749,9 @@ export class GameScene extends Phaser.Scene {
       : recordWin(this.level.id, stars, LEVELS.length);
     this.reward = reward;
     // Заказы клиентов: победа (с механиками уровня) и заказ дня.
-    this.ordersDone = orderWin(this.level, stars, reward.kind === 'better', this.hintUsed);
-    if (this.shiftReward) this.ordersDone.push(...orderEvent({ type: 'shift' }));
+    // Заказы клиентов: прогресс копится молча — готовые ждут в мастерской (красный кружок на вкладке).
+    orderWin(this.level, stars, reward.kind === 'better', this.hintUsed);
+    if (this.shiftReward) orderEvent({ type: 'shift' });
     // Испытание (10, 20, 30 мира) — один раз шаг дороги в мастерской и бесплатный тюнинг на выбор.
     this.challengeGift = !this.daily && isChallenge(this.level.id) ? grantChallenge(String(this.level.id)) : null;
     // Реклама: счётчик уровней до межуровневой (заказ дня и обучение не считаются).
@@ -2798,32 +2797,57 @@ export class GameScene extends Phaser.Scene {
    * Награда в окне победы: монеты и болты выпрыгивают после звёзд, число набегает от 0 (валюты — только значками).
    * Повтор без монет — короткое пояснение вместо ряда.
    */
-  private addRewardRow(m: Modal, delay: number) {
+  /**
+   * Награда окна победы: слева крупно рисованный енот (pose), справа монеты и болты — значки выпрыгивают, числа
+   * набегают от 0. Без енота — награда по центру.
+   */
+  private addRewardRow(m: Modal, delay: number, pose?: string | null) {
     const parts = [
       { n: this.reward.coins, kind: 'coin' as const, color: '#ffd45a' },
       { n: this.reward.bolts, kind: 'bolt' as const, color: '#e9ecef' },
     ].filter((p) => p.n > 0);
+    const RH = pose ? 330 : 130;
+    const RW = pose ? 290 : 0;
+    const row = this.add.container(0, 0);
+    if (pose) {
+      const rc = this.add.image(-m.inner / 2 + RW / 2, RH / 2, pose).setOrigin(0.5, 1);
+      rc.setScale(RH / rc.height);
+      row.add(rc);
+      this.tweens.add({ targets: rc, y: RH / 2 - 16, duration: 260, delay: 250, yoyo: true, repeat: 1, ease: 'Quad.easeOut' });
+    }
+    // Место награды — всё правее енота.
+    const x0 = -m.inner / 2 + RW;
+    const span = m.inner - RW;
     if (!parts.length) {
-      if (this.reward.kind === 'replay') m.text(t('reward_replay_none'), TYPE.caption, C.textDim, 2);
+      if (this.reward.kind === 'replay') row.add(uiText(this, x0 + span / 2, 0, t('reward_replay_none'), { w: span - 20, lines: 3, size: TYPE.caption, color: C.textDim, bold: false }));
+      m.add(row, RH, SPACE.gap);
       return;
     }
-    const row = this.add.container(0, 0);
-    const gap = 70;
+    const gap = 40;
     const items = parts.map((p) => {
       const c = this.add.container(0, 0);
-      const ig = iconObj(this, p.kind, 0, 0, 34);
-      const label = text(this, 52, 0, t('plus_n', { n: p.n }), 58, p.color).setOrigin(0, 0.5);
+      const ig = iconObj(this, p.kind, 0, 0, 58);
+      const label = text(this, 76, 0, t('plus_n', { n: p.n }), 100, p.color).setOrigin(0, 0.5);
+      label.setShadow(0, 4, '#000000', 6, true, true);
       c.add([ig, label]);
-      return { c, ig, label, n: p.n, w: 52 + label.width };
+      return { c, ig, label, n: p.n, w: 76 + label.width };
     });
-    const total = items.reduce((s, it) => s + it.w, 0) + gap * (items.length - 1);
-    let x = -total / 2;
+    // Две награды — одна под другой (крупно), одна — по центру своего места.
+    const stack = pose && items.length > 1;
+    const wMax = Math.max(...items.map((it) => it.w));
+    const total = stack ? wMax : items.reduce((a, it) => a + it.w, 0) + gap * (items.length - 1);
+    const k = Math.min(1, (span - 20) / Math.max(1, total));
+    let x = x0 + span / 2 - (total * k) / 2;
     items.forEach((it, i) => {
-      it.c.setPosition(x + 34, 0).setScale(0);
-      x += it.w + gap;
+      if (stack) it.c.setPosition(x0 + span / 2 - (wMax * k) / 2 + 58 * k, (i - 0.5) * 140);
+      else {
+        it.c.setPosition(x + 58 * k, 0);
+        x += (it.w + gap) * k;
+      }
+      it.c.setScale(0);
       row.add(it.c);
       const counter = { v: 0 };
-      this.tweens.add({ targets: it.c, scale: 1, duration: 320, delay: delay + i * 220, ease: 'Back.easeOut', onStart: () => sfx.star(2) });
+      this.tweens.add({ targets: it.c, scale: k, duration: 320, delay: delay + i * 220, ease: 'Back.easeOut', onStart: () => sfx.star(2) });
       this.tweens.add({
         targets: counter,
         v: it.n,
@@ -2834,8 +2858,7 @@ export class GameScene extends Phaser.Scene {
       });
       this.tweens.add({ targets: it.ig, angle: { from: -25, to: 0 }, duration: 500, delay: delay + i * 220, ease: 'Back.easeOut' });
     });
-    row.setScale(Math.min(1, m.inner / Math.max(1, total)));
-    m.add(row, 90, SPACE.gap * 1.5);
+    m.add(row, RH, SPACE.gap);
   }
 
   /** Новое окно поверх уровня (старое убирается). Modal ставит его по центру безопасной зоны. */
@@ -2865,33 +2888,26 @@ export class GameScene extends Phaser.Scene {
 
   private showWin(stars: number) {
     const m = this.modal(t('win_title'));
-    // Три звезды: средняя чуть выше; заработанные выпрыгивают по очереди.
+    // Три звезды — главное в окне: крупно и ровно по центру, средняя чуть выше; заработанные выпрыгивают по очереди.
     const row = this.add.container(0, 0);
-    // Рисованный енот (этап 10Б.4): радуется, при трёх звёздах — большой палец; звёзды тогда сдвинуты вправо.
+    // Рисованный енот (этап 10Б.4): радуется, при трёх звёздах — большой палец; стоит рядом с наградой.
     const pose = this.raccoonPose(stars === 3 ? 'thumbs_up' : 'cheer');
-    const sx = pose ? 90 : 0;
-    const sk = pose ? 0.8 : 1;
-    if (pose) {
-      const rc = this.add.image(-m.inner / 2 + 85, 100, pose).setOrigin(0.5, 1);
-      rc.setScale(230 / rc.height);
-      row.add(rc);
-      this.tweens.add({ targets: rc, y: 86, duration: 260, delay: 250, yoyo: true, repeat: 1, ease: 'Quad.easeOut' });
-    }
-    const pos = (i: number) => ({ x: sx + (i - 1) * 190 * sk, y: (i === 1 ? -26 : 0) + 13 });
+    const SR = 112;
+    const pos = (i: number) => ({ x: (i - 1) * 245, y: i === 1 ? -22 : 14 });
     const artStars = hasArt(this, ART.ui.star);
     const sg = this.add.graphics();
     row.add(sg);
     for (let i = 0; i < 3; i++) {
-      if (artStars) row.add(iconObj(this, 'starEmpty', pos(i).x, pos(i).y, (82 * sk) / 1.05));
-      else drawStar(sg, pos(i).x, pos(i).y, 82 * sk, C.starEmpty);
+      if (artStars) row.add(iconObj(this, 'starEmpty', pos(i).x, pos(i).y, SR / 1.05));
+      else drawStar(sg, pos(i).x, pos(i).y, SR, C.starEmpty);
     }
     for (let i = 0; i < stars; i++) {
       let st: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
-      if (artStars) st = iconObj(this, 'star', pos(i).x, pos(i).y, (82 * sk) / 1.05);
+      if (artStars) st = iconObj(this, 'star', pos(i).x, pos(i).y, SR / 1.05);
       else {
         st = this.add.graphics().setPosition(pos(i).x, pos(i).y);
-        drawStar(st, 0, 0, 82 * sk, C.star);
-        drawStar(st, -12 * sk, -14 * sk, 26 * sk, 0xffffff, 0.45);
+        drawStar(st, 0, 0, SR, C.star);
+        drawStar(st, -16, -18, 34, 0xffffff, 0.45);
       }
       const full = st.scaleX;
       st.setScale(0);
@@ -2911,8 +2927,8 @@ export class GameScene extends Phaser.Scene {
         },
       });
     }
-    m.add(row, 200, SPACE.gap * 2);
-    this.addRewardRow(m, 250 + stars * 260 + 200);
+    m.add(row, 270, SPACE.gap);
+    this.addRewardRow(m, 250 + stars * 260 + 200, pose);
     // ×2 монеты за ролик (этап 11.1): за первое прохождение, улучшение результата и заказ дня — не за повтор
     // (так сходится модель экономики: «смотрит все ролики» быстрее на 25–35 %, npm run sim-economy).
     const coins = this.reward.coins;
@@ -2941,17 +2957,12 @@ export class GameScene extends Phaser.Scene {
       m.text(t('shift_win_count', { n: sr.count }), TYPE.body, '#ffd36b', 2, true);
       for (const ms of sr.milestones) m.add(richText(this, 0, 0, t('shift_win_milestone', { n: ms, reward: milestoneLabel(ms) }), TYPE.caption + 4, C.text, true, m.inner, 2), TYPE.caption * 2 + 12);
     } else if (this.daily) m.text(t('shift_win_again'), TYPE.caption, C.textDim, 2);
-    if (this.ordersDone.length) m.text(t('orders_win_done', { n: this.ordersDone.length }), TYPE.caption + 2, '#9dff5c', 2, true);
+
     // Уровень знакомства со звёздами: один раз — за что они даются.
     if (this.level.intro.includes('stars') && !tipSeen('stars')) {
       markTip('stars');
       m.text(t('intro_stars'), TYPE.caption, C.textDim, 2);
     }
-    const info =
-      this.level.moves === null
-        ? t('win_info_free', { moves: this.state.moves, undos: this.undos })
-        : t('win_info_limit', { moves: this.state.moves, left: Math.max(0, (this.limit ?? 0) - this.state.moves) });
-    m.text(info, TYPE.body, C.textDim, 2);
     const last = this.daily !== null || this.levelIndex >= LEVELS.length - 1;
     m.buttons([
       new Button(this, 0, 0, {

@@ -397,7 +397,6 @@
   "orders_intro": "Customers bring orders: 3 a day and a big one each week. Complete them on the track and claim rewards here — orders grow your workshop's reputation.",
   "orders_rep": "Reputation {n} · {tier}",
   "orders_title": "Customer orders",
-  "orders_win_done": "{n, plural, one {A customer order is complete — claim it in the workshop!} other {Customer orders are complete — claim them in the workshop!}}",
   "paint_busy": "Booth busy: only an empty booth paints, here only its color fits",
   "plus_n": "+{n}",
   "privacy_cloud": "If you create an account, your email and progress (levels, stars, currency, workshop, name) are stored in the Supabase cloud so you can continue on another device. Each player sees only their own save.",
@@ -606,8 +605,6 @@
   "where_bolts": "Where to get {bolt}:",
   "where_both": "Where to get {coin} and {bolt}:",
   "where_coins": "Where to get {coin}:",
-  "win_info_free": "Moves: {moves} · Undos: {undos}",
-  "win_info_limit": "Moves: {moves} · Left: {left}",
   "win_title": "Order complete!",
   "world.factory": "Factory",
   "world.garage": "Garage",
@@ -643,5 +640,6 @@
   "ws_step_0": "Ruins",
   "ws_step_1": "Restored",
   "ws_step_2": "Upgraded",
+  "ws_step_great": "Great!",
   "ws_step_3": "Tuned"
 }
