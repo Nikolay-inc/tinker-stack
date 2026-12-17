@@ -1,7 +1,8 @@
 // Окно «Смена из 14 заказов» (этап 9.3, по образцу trailPanel.ts Glowtrail): крупно «Закрыто 5 из 14» и полоса
 // из 14 делений, 14 бланков в 2 ряда по 7 (Пн … Вс): закрыт (штамп-галочка), сегодня (оранжевая рамка, «Сегодня»),
 // пропущен (тусклый), будущие — тихие. На бланках 3, 6 и 14 — награды порогов. Кнопка — заказ дня с наградой;
-// закрыт — «Сегодня готово · до конца смены N дн.». Пояснение (оно же обучение) — одной строкой с енотом.
+// закрыт — «Сегодня готово · до конца смены N дн.». Пояснение (оно же обучение) — с крупной головой енота слева.
+// Сетка — по ширине содержимого окна (m.inner): бланки не заходят на рамку.
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
@@ -58,7 +59,7 @@ function grid(scene: Phaser.Scene, s: ShiftStatus, width: number) {
   const gap = 8;
   const cw = (width - gap * 6) / 7;
   const ch = Math.max(cw * 1.35, 120);
-  const tagH = TYPE.caption + 14;
+  const tagH = Math.round(TYPE.caption * 1.25 + 26);
   const rowH = tagH + ch;
   const h = rowH * 2 + gap;
   const names = weekdayNames();
@@ -80,12 +81,12 @@ function grid(scene: Phaser.Scene, s: ShiftStatus, width: number) {
       fr.strokeRoundedRect(x - cw / 2, y - ch / 2, cw, ch, 14);
       c.add(fr);
       scene.tweens.add({ targets: fr, alpha: 0.35, duration: 750, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-      const label = uiText(scene, 0, 0, t('shift_today'), { w: Math.min(width, cw * 2.4) - 24, size: TYPE.caption, color: '#3a1d05', bold: true, lines: 1 });
-      const tw = label.width * label.scaleX + 28;
+      const label = uiText(scene, 0, 0, t('shift_today'), { w: Math.min(width, cw * 2.6) - 40, size: TYPE.caption * 1.15, color: '#2a1404', bold: true, lines: 1 });
+      const tw = label.width * label.scaleX + 48;
       const tx = Math.max(-width / 2 + tw / 2, Math.min(width / 2 - tw / 2, x));
       label.setPosition(tx, y - ch / 2 - tagH / 2 - 1);
       // Картинками (10В.5) — ярлык «Сегодня» на жёлтой плашке button_yellow.
-      if (uiOn(scene, 'buttonYellow')) c.add([plate(scene, 'buttonYellow', tx, y - ch / 2 - tagH / 2 + 1, tw + 20, tagH + 4), label]);
+      if (uiOn(scene, 'buttonYellow')) c.add([plate(scene, 'buttonYellow', tx, y - ch / 2 - tagH / 2 + 1, tw + 20, tagH), label]);
       else {
         const tag = scene.add.graphics();
         tag.fillStyle(C.primary, 1);
@@ -105,7 +106,7 @@ function grid(scene: Phaser.Scene, s: ShiftStatus, width: number) {
       drawIcon(ck, 'check', 40, 0xc0392b);
       c.add(ck);
     }
-    if (m) c.add(milestoneBadge(scene, m, s.claimed.includes(m), 20).setPosition(x + cw / 2 - 22, sy));
+    if (m) c.add(milestoneBadge(scene, m, s.claimed.includes(m), 26).setPosition(x + cw / 2 - 26, sy));
   });
   return { c, h };
 }
@@ -141,14 +142,14 @@ export function showShiftPanel(scene: Phaser.Scene, o: ShiftPanelOpts): Modal {
   m.add(progressBar(scene, s.closed, m.inner), 24);
   // Енот поясняет правила (обучение — каждый раз одной строкой).
   const tip = scene.add.container(0, 0);
-  const face = faceImage(scene, 0, 0, 96 / 1.15);
-  const label = uiText(scene, 0, 0, t('shift_rules'), { w: m.inner - 120, size: TYPE.caption + 2, color: C.textDim, lines: 4 });
-  const tw = 96 + 16 + label.width * label.scaleX;
-  face.setX(-tw / 2 + 48);
-  label.setX(-tw / 2 + 112 + (label.width * label.scaleX) / 2);
+  const FACE = 200;
+  const face = faceImage(scene, 0, 0, FACE / 1.15);
+  const label = uiText(scene, 0, 0, t('shift_rules'), { w: m.inner - FACE - 24, size: TYPE.caption + 2, color: C.textDim, lines: 4, originX: 0, align: 'left' });
+  face.setX(-m.inner / 2 + FACE / 2);
+  label.setX(-m.inner / 2 + FACE + 24);
   tip.add([face, label]);
-  m.add(tip, Math.max(96, label.height * label.scaleY));
-  const gr = grid(scene, s, m.w - 40);
+  m.add(tip, Math.max(FACE, label.height * label.scaleY));
+  const gr = grid(scene, s, m.inner);
   m.add(gr.c, gr.h);
   if (!s.doneToday && pick) {
     const btn = new Button(scene, 0, 0, {
