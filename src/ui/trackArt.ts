@@ -10,7 +10,7 @@ import { carSpot, CHALLENGE_R, GAP, MARGIN_BOTTOM, NODE_R, STEP, type MapLayout,
 import { W } from './theme';
 
 /** Ширина дороги на карте (единицы раскладки). */
-export const ROAD_W = 300;
+export const ROAD_W = 210;
 /** Ось дороги — середина поля. */
 export const ROAD_X = W / 2;
 /** Переход земли одного мира в другой у ворот (сверху вниз тает плитка мира выше). */
@@ -34,18 +34,18 @@ export const GROUND: Record<Zone, GroundSpec> = {
 export const groundScale = (z: Zone) => ROAD_W / (GROUND[z].road[1] - GROUND[z].road[0]);
 
 /** Высота бокса уровня (испытание крупнее). */
-export const BOX_H = 184;
-export const CHALLENGE_BOX_H = 212;
+export const BOX_H = 280;
+export const CHALLENGE_BOX_H = 316;
 /** Шаг между уровнями по высоте (у трассы в коде — STEP). */
-export const ART_STEP = 440;
+export const ART_STEP = 520;
 /** Насколько дорога на высоте бокса уходит от оси в сторону от него. */
 export const SWING = 140;
 /**
  * Центр бокса от оси поля: на изгибе дорога не ближе 22 к боксу с табличкой звёзд (посчитано по кривой с наклоном
  * полосы); испытание крупнее — дальше.
  */
-export const BOX_OFF = 208;
-export const CHALLENGE_OFF = 244;
+export const BOX_OFF = 270;
+export const CHALLENGE_OFF = 306;
 
 export interface Rect {
   x0: number;
@@ -58,7 +58,7 @@ const hit = (a: Rect, b: Rect, pad = PAD) => a.x0 < b.x1 + pad && b.x0 < a.x1 + 
 /** Прямоугольник бокса уровня с табличкой звёзд под ним (точка — центр бокса, как в drawNodeArt). */
 export function boxRect(p: { x: number; y: number }, challenge: boolean): Rect {
   const h = challenge ? CHALLENGE_BOX_H : BOX_H;
-  return { x0: p.x - h * 0.52, x1: p.x + h * 0.52, y0: p.y - h * 0.55, y1: p.y + h * 0.45 + 46 };
+  return { x0: p.x - h * 0.52, x1: p.x + h * 0.52, y0: p.y - h * 0.55, y1: p.y + h * 0.45 + 56 * (h / 184) };
 }
 
 /** Ворота мира на дороге (столбы, шлагбаум, табличка): прямоугольник над и под линией ворот. */

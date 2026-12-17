@@ -48,7 +48,7 @@ import { createMapTextures, GROUND_TILE, groundKey, LIGHT_AT, propKey } from '..
 import { WORLD_SIZE } from '../levels/worlds';
 import { ART, artKey, hasArt, loadArt } from '../ui/art';
 import { applyWorkshopArt, carArtNames } from '../ui/artWorkshop';
-import { BLEND, decorName, decorPlan, GROUND, groundScale, roadCx, ROAD_W as ART_ROAD_W, ROAD_X, trackLayout, type CurvePoint } from '../ui/trackArt';
+import { BLEND, BOX_H, CHALLENGE_BOX_H, decorName, decorPlan, GROUND, groundScale, roadCx, ROAD_W as ART_ROAD_W, ROAD_X, trackLayout, type CurvePoint } from '../ui/trackArt';
 import { raccoonArt } from '../ui/artRaccoon';
 import { iconObj } from '../ui/currency';
 import { pushBack } from '../backNav';
@@ -664,7 +664,9 @@ export class MenuScene extends Phaser.Scene {
   private drawNodeArt(slot: Slot, state: NodeState, p: Progress, current: boolean) {
     const { x, y } = this.nodePos(slot.num);
     const c = this.add.container(x, y);
-    const h = slot.challenge ? 212 : 184;
+    // Бокс крупнее дороги (10В.4: дорога ROAD_W 210, бокс BOX_H 280) — уровень главное на трассе; k — масштаб подписей.
+    const h = slot.challenge ? CHALLENGE_BOX_H : BOX_H;
+    const k = h / 184;
     if (current) {
       const glow = this.add.image(0, 10, 'glow').setTint(C.primary).setBlendMode(Phaser.BlendModes.ADD).setScale((h * 2.2) / 128).setAlpha(0.6);
       c.add(glow);
@@ -683,9 +685,9 @@ export class MenuScene extends Phaser.Scene {
     const plateY = (0.19 - 0.55) * h;
     if (state === 'locked') {
       const lg = this.add.graphics().setPosition(0, plateY);
-      drawIcon(lg, 'lock', 30, 0x6e5644);
+      drawIcon(lg, 'lock', 30 * k, 0x6e5644);
       c.add(lg);
-    } else c.add(text(this, 0, plateY + 1, String(slot.num), 34, state === 'soon' ? '#8a7a6a' : '#3b2414'));
+    } else c.add(text(this, 0, plateY + 1, String(slot.num), Math.round(34 * k), state === 'soon' ? '#8a7a6a' : '#3b2414'));
     if (slot.challenge && closed) {
       // Закрытое испытание — значок гаечного ключа (полосы «осторожно» видны, только когда бокс открыт).
       const wg = this.add.graphics().setPosition(-h * 0.36, -h * 0.42);
@@ -697,7 +699,7 @@ export class MenuScene extends Phaser.Scene {
       c.add(wg);
     }
     // Под боксом: звёзды, «Скоро» или значок пропуска — на тёмной подложке.
-    const below = h * 0.45 + 22;
+    const below = h * 0.45 + 22 * k;
     // Картинками (10В.5) — плашка pill.
     const pillOn = uiOn(this, 'pill');
     const under = (w: number, ph: number) => {
@@ -708,8 +710,8 @@ export class MenuScene extends Phaser.Scene {
       c.add(pg);
     };
     if (state === 'soon') {
-      const label = text(this, 0, below, t('map_soon'), 28, '#c9a57a', false, { w: 200 });
-      under(Math.min(220, label.width * label.scaleX + 30), 40);
+      const label = text(this, 0, below, t('map_soon'), Math.round(28 * k), '#c9a57a', false, { w: 200 * k });
+      under(Math.min(220 * k, label.width * label.scaleX + 30), 40 * k);
       c.add(label);
     } else if (state === 'skipped') {
       const k = this.add.graphics().setPosition(h * 0.36, -h * 0.42);
@@ -719,8 +721,8 @@ export class MenuScene extends Phaser.Scene {
       c.add(k);
     } else if (state !== 'locked') {
       const stars = p.stars[slot.num] ?? 0;
-      under(150, 52);
-      for (let k = 0; k < 3; k++) c.add(iconObj(this, k < stars ? 'star' : 'starEmpty', (k - 1) * 42, below + (k === 1 ? -3 : 0), k === 1 ? 20 : 17));
+      under(150 * k, 52 * k);
+      for (let i = 0; i < 3; i++) c.add(iconObj(this, i < stars ? 'star' : 'starEmpty', (i - 1) * 42 * k, below + (i === 1 ? -3 : 0), (i === 1 ? 20 : 17) * k));
     }
     if (state === 'passed' && (p.stars[slot.num] ?? 0) < 3) {
       const ig = this.add.graphics().setPosition(h * 0.38, -h * 0.42);
