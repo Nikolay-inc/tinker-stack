@@ -395,7 +395,6 @@
   "orders_big": "Big weekly order",
   "orders_claim": "Claim",
   "orders_intro": "Customers bring orders: 3 a day and a big one each week. Complete them on the track and claim rewards here — orders grow your workshop's reputation.",
-  "orders_points": "{n, plural, one {+# reputation point} other {+# reputation points}}",
   "orders_rep": "Reputation {n} · {tier}",
   "orders_title": "Customer orders",
   "orders_win_done": "{n, plural, one {A customer order is complete — claim it in the workshop!} other {Customer orders are complete — claim them in the workshop!}}",

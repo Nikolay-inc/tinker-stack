@@ -23,7 +23,11 @@ import { track, type WorkshopHost } from './workshopPanels';
 import { card } from './uiArt';
 
 const ICON: Record<UpgradeId, IconName> = { magnet: 'magnet', shelf: 'spare', key: 'wrench' };
-const CARD_H = 262;
+const CARD_H = 300;
+// Поля внутри рамки карточки: у panel_small рамка толстая — текст и кнопка не должны на неё заходить.
+const TOP = 62;
+const BOTTOM = 58;
+const BTN_Y = 76;
 
 /** Что даёт уровень прокачки — словами («2 заряда за попытку», «1 место», «нет»). */
 const valueText = (id: UpgradeId, n: number) => tk(`tool_${id}_value`, { n });
@@ -44,9 +48,9 @@ function toolCard(scene: Phaser.Scene, w: number, id: UpgradeId, onBuy: () => vo
   const now = upgradeValue(e, id);
   const value = price === null ? t('tools_now_max', { v: valueText(id, now) }) : t('tools_now_next', { v: valueText(id, now), next: valueText(id, now + 1) });
   c.add([
-    uiText(scene, tx, -h / 2 + 38, tk(`tool_${id}_name`), { ...left, lines: 1, size: TYPE.body * 1.1, color: '#ffe8b0' }),
+    uiText(scene, tx, -h / 2 + TOP, tk(`tool_${id}_name`), { ...left, lines: 1, size: TYPE.body * 1.1, color: '#ffe8b0' }),
     uiText(scene, tx, -2, tk(`tool_${id}_text`), { ...left, lines: 3, size: TYPE.caption, color: C.textDim, bold: false, lineSpacing: 2 }),
-    uiText(scene, tx, h / 2 - 32, value, { ...left, lines: 1, size: TYPE.caption, color: '#ffd45a' }),
+    uiText(scene, tx, h / 2 - BOTTOM, value, { ...left, lines: 1, size: TYPE.caption, color: '#ffd45a' }),
   ]);
   // Справа: уровни кружками, цена и кнопка (или «Максимум»).
   const rx = w / 2 - right / 2 - 8;
@@ -55,16 +59,16 @@ function toolCard(scene: Phaser.Scene, w: number, id: UpgradeId, onBuy: () => vo
   for (let i = 0; i < n; i++) {
     const x = rx + (i - (n - 1) / 2) * 40;
     pips.fillStyle(0x000000, 0.4);
-    pips.fillCircle(x, -h / 2 + 34, 15);
+    pips.fillCircle(x, -h / 2 + TOP - 4, 15);
     pips.fillStyle(i < level ? 0xffc23d : 0x5a4636, 1);
-    pips.fillCircle(x, -h / 2 + 32, 12);
+    pips.fillCircle(x, -h / 2 + TOP - 6, 12);
   }
   c.add(pips);
   if (price === null) {
     c.add(uiText(scene, rx, 20, t('tools_max'), { w: right, lines: 1, size: TYPE.body, color: '#ffd45a' }));
   } else {
-    c.add(richText(scene, rx, -12, `${price} {coin}`, TYPE.body, coins >= price ? '#ffe8b0' : '#ff9a8a', true));
-    c.add(new Button(scene, rx, h / 2 - 50, { w: 210, h: 84, label: t('tools_buy'), primary: coins >= price, fontSize: 34, onClick: onBuy }));
+    c.add(richText(scene, rx, -20, `${price} {coin}`, TYPE.body, coins >= price ? '#ffe8b0' : '#ff9a8a', true));
+    c.add(new Button(scene, rx, h / 2 - BTN_Y, { w: 210, h: 84, label: t('tools_buy'), primary: coins >= price, fontSize: 34, onClick: onBuy }));
   }
   if (justBought) {
     c.setScale(0.9);
@@ -78,7 +82,7 @@ function cardBase(scene: Phaser.Scene, w: number, h: number, icon: IconName) {
   const c = scene.add.container(0, 0);
   const bg = scene.add.graphics();
   // Картинками (10В.5) — карточка panel_small; иначе тёмная плашка с латунной рамкой.
-  const plateImg = card(scene, 0, 0, w, h);
+  const plateImg = card(scene, 0, 0, w, h, 0.45);
   if (plateImg) c.add(plateImg);
   else {
     bg.fillStyle(0x000000, 0.28);
@@ -107,13 +111,13 @@ function hintCard(scene: Phaser.Scene, w: number, onBuy: () => void, justBought:
   const right = 220;
   const left = { w: w - 168 - right - 26, originX: 0, align: 'left' as const };
   c.add([
-    uiText(scene, tx, -h / 2 + 38, t('hints_name'), { ...left, lines: 1, size: TYPE.body * 1.1, color: '#ffe8b0' }),
+    uiText(scene, tx, -h / 2 + TOP, t('hints_name'), { ...left, lines: 1, size: TYPE.body * 1.1, color: '#ffe8b0' }),
     uiText(scene, tx, -2, t('hints_text', { n: FREE_HINTS_PER_DAY }), { ...left, lines: 3, size: TYPE.caption, color: C.textDim, bold: false, lineSpacing: 2 }),
-    uiText(scene, tx, h / 2 - 32, t('hints_value', { free, total: FREE_HINTS_PER_DAY, bank }), { ...left, lines: 1, size: TYPE.caption, color: '#ffd45a' }),
+    uiText(scene, tx, h / 2 - BOTTOM, t('hints_value', { free, total: FREE_HINTS_PER_DAY, bank }), { ...left, lines: 1, size: TYPE.caption, color: '#ffd45a' }),
   ]);
   const rx = w / 2 - right / 2 - 8;
-  c.add(richText(scene, rx, -40, `${HINT_PRICE} {coin}`, TYPE.body, coins >= HINT_PRICE ? '#ffe8b0' : '#ff9a8a', true));
-  c.add(new Button(scene, rx, h / 2 - 50, { w: 210, h: 84, label: t('hints_buy'), primary: coins >= HINT_PRICE, fontSize: 34, onClick: onBuy }));
+  c.add(richText(scene, rx, -30, `${HINT_PRICE} {coin}`, TYPE.body, coins >= HINT_PRICE ? '#ffe8b0' : '#ff9a8a', true));
+  c.add(new Button(scene, rx, h / 2 - BTN_Y, { w: 210, h: 84, label: t('hints_buy'), primary: coins >= HINT_PRICE, fontSize: 34, onClick: onBuy }));
   if (justBought) {
     c.setScale(0.9);
     scene.tweens.add({ targets: c, scale: 1, duration: 420, ease: 'Back.easeOut' });
