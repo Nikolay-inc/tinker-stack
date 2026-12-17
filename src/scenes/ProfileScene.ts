@@ -68,7 +68,7 @@ export class ProfileScene extends Phaser.Scene {
       { v: String(profile.hintsUsed), label: t('profile_hints') },
     ];
     const cw = 225;
-    const cy = at(230);
+    const cy = at(236);
     cards.forEach((c, i) => this.summaryCard(W / 2 + (i - 1.5) * (cw + 20), cy, cw, c.v, c.label, c.icon === 'star'));
 
     // Аккаунт.
@@ -142,9 +142,9 @@ export class ProfileScene extends Phaser.Scene {
   }
 
   private summaryCard(x: number, y: number, w: number, value: string, label: string, star: boolean) {
-    const h = 170;
+    const h = 200;
     // Картинками (10В.5) — карточка panel_small; в стальной графике — утопленная табличка; иначе — панель.
-    const pl = card(this, x, y, w, h, 0.5);
+    const pl = card(this, x, y, w, h, 0.4);
     const g = this.add.graphics();
     if (pl) {
       // карточка уже на сцене
@@ -157,12 +157,13 @@ export class ProfileScene extends Phaser.Scene {
       g.lineStyle(4, C.panelEdge, 1);
       g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 28);
     }
-    const v = text(this, x, y - 22, value, 58, C.text, true, { w: w - 70 });
+    // Число и подпись — внутри рамки (рамка ~22, воздух — ещё ~20 по краям).
+    const v = text(this, x, y - 26, value, 54, C.text, true, { w: w - (star ? 120 : 70) });
     if (star) {
-      v.setX(x + 22);
-      drawStar(g, x - v.width / 2 - 14, y - 24, 26, C.star);
+      v.setX(x + 20);
+      drawStar(g, x + 20 - v.width * v.scaleX / 2 - 30, y - 28, 24, C.star);
     }
-    uiText(this, x, y + 48, label, { w: w - 24, lines: 2, size: 28, color: C.textDim });
+    uiText(this, x, y + 44, label, { w: w - 56, h: 34, lines: 1, size: 26, color: C.textDim });
   }
 
   private editName() {

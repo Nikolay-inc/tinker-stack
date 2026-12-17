@@ -15,7 +15,7 @@ import { toast } from './meta';
 import { Modal } from './Modal';
 import { showNotEnough } from './notEnough';
 import { skinIcon } from './skinPreview';
-import { card } from './storeUi';
+import { card, CARD_IN } from './storeUi';
 import { C, W } from './theme';
 import { uiText } from './UIText';
 import { TYPE } from './typo';
@@ -77,28 +77,35 @@ function drawCard(scene: Phaser.Scene, it: SkinItem, x: number, y: number, w: nu
   const worn = isWorn(it);
   const owned = hasSkin(it.id);
   card(scene, x, y, w, h, worn ? C.good : RARITY_EDGE[it.rarity]);
-  const k = h / 360;
+  // Всё — внутри рамки (CARD_IN от края): сверху образец, под ним с воздухом название и редкость, внизу действие.
+  const P = CARD_IN;
   const top = y - h / 2;
-  // Образец.
-  const icon = skinIcon(scene, it.id, Math.min(w * 0.86, 290 * k));
-  icon.setPosition(x, top + 112 * k);
-  // Название и редкость.
-  uiText(scene, x, top + 205 * k, tk(`skin.${it.id}`), { w: w - 40, h: 44 * k, lines: 1, size: Math.round(32 * k), color: C.text, bold: true });
-  uiText(scene, x, top + 245 * k, t(`skin_rarity_${it.rarity}`), { w: w - 40, h: 30 * k, lines: 1, size: Math.round(24 * k), color: RARITY_COLOR[it.rarity], bold: true });
+  const inner = w - 2 * P;
+  const bh = Math.round(Math.min(84, h * 0.2));
+  const ay = top + h - P - bh / 2;
+  const nameH = 42;
+  const rarH = 30;
+  const iconH = Math.max(80, ay - bh / 2 - 14 - rarH - nameH - 14 - (top + P));
+  // Образец рисуется по ширине size, высотой ~0,4 (детали) или ~0,7 (остальное) от неё — вписываем в полосу iconH.
+  const tall = it.slot === 'pieces' ? 0.42 : 0.72;
+  const icon = skinIcon(scene, it.id, Math.min(inner, iconH / tall));
+  icon.setPosition(x, top + P + iconH / 2);
+  const ny = top + P + iconH + 14 + nameH / 2;
+  uiText(scene, x, ny, tk(`skin.${it.id}`), { w: inner, h: nameH, lines: 1, size: 38, color: C.text, bold: true });
+  uiText(scene, x, ny + nameH / 2 + rarH / 2, t(`skin_rarity_${it.rarity}`), { w: inner, h: rarH, lines: 1, size: 28, color: RARITY_COLOR[it.rarity], bold: true });
   // Действие.
-  const ay = top + h - 52 * k;
-  const bh = Math.round(78 * k);
   const cur = skinCurrency(it);
   if (worn) {
-    const b = new Button(scene, x, ay, { w: w - 80, h: bh, label: t('skin_worn'), fontSize: Math.round(30 * k), onClick: () => sfx.tap() });
+    const b = new Button(scene, x, ay, { w: inner, h: bh, maxW: inner, label: t('skin_worn'), fontSize: 30, onClick: () => sfx.tap() });
     b.setEnabled(false).setName(`skin:${it.id}`);
   } else if (owned) {
     new Button(scene, x, ay, {
-      w: w - 80,
+      w: inner,
       h: bh,
+      maxW: inner,
       label: t('skin_wear'),
       primary: true,
-      fontSize: Math.round(30 * k),
+      fontSize: 30,
       onClick: () => {
         if (wearAndApply(scene, it.id)) {
           sfx.tap();
@@ -107,12 +114,14 @@ function drawCard(scene: Phaser.Scene, it: SkinItem, x: number, y: number, w: nu
       },
     }).setName(`skin:${it.id}`);
   } else if (cur) {
+    // Цена слева, «Купить» справа — оба внутри рамки.
     const enough = skinShortage(it) === 0;
-    const price = richText(scene, 0, 0, `${fmt(it.price)} {${cur === 'coins' ? 'coin' : 'bolt'}}`, Math.round(32 * k), enough ? '#ffe8b0' : '#ff9a8a', true);
-    const bw = Math.min(220, w - price.width - 80);
-    price.setPosition(x - w / 2 + 30 + price.width / 2, ay);
-    new Button(scene, x + w / 2 - 24 - bw / 2, ay, { w: bw, h: bh, label: t('skin_buy'), primary: enough, fontSize: Math.round(30 * k), onClick: () => confirmBuy(scene, it, refresh) }).setName(`skin:${it.id}`);
-  } else uiText(scene, x, ay, sourceText(it), { w: w - 40, h: bh, lines: 2, size: Math.round(24 * k), color: C.textDim, bold: false });
+    const price = richText(scene, 0, 0, `${fmt(it.price)} {${cur === 'coins' ? 'coin' : 'bolt'}}`, 30, enough ? '#ffe8b0' : '#ff9a8a', true, inner * 0.45, 1);
+    price.setPosition(x - inner / 2 + price.width / 2, ay);
+    const bw = inner - price.width - 16;
+    const b = new Button(scene, 0, ay, { w: bw, h: bh, maxW: bw, label: t('skin_buy'), primary: enough, fontSize: 28, onClick: () => confirmBuy(scene, it, refresh) }).setName(`skin:${it.id}`);
+    b.setX(x + inner / 2 - b.buttonWidth / 2);
+  } else uiText(scene, x, ay, sourceText(it), { w: inner, h: bh + 10, lines: 2, size: 24, color: C.textDim, bold: false });
   return new Phaser.Geom.Rectangle(x - w / 2, top, w, h);
 }
 
