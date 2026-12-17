@@ -4,7 +4,7 @@
 import { repNow } from '../orders';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { buildingDef, buildingStep, carDone, carNextNeed, carReady, carStage, decorOwned, decorPlaced, nextStep, nextToRestore, restoredCount, roadNextPrice, roadStep } from '../core/workshop';
+import { buildingDef, buildingStep, carDone, carNextNeed, carReady, carStage, decorOwned, decorPlaced, nextStep, nextToRestore, restoredCount, roadNext, roadNextPrice, roadSteps } from '../core/workshop';
 import { CAR_OF, CAR_STAGES, decorType, decorVariantPrice, decorVariants, REP_TIERS, REPUTATION_BOLTS, REPUTATION_STEP, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { buildCar, buyBuilding, buyRoadStep, claimTuning, removeDecor, setDecor, tuningGift, workshopNow } from '../workshopStore';
@@ -19,6 +19,8 @@ import { carStageKey } from './carFrames';
 import { ART_RES, buildingKey, createCarTextures, decorTexKey, dreamCarKey, roadKey } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
 import { card, plate, uiOn } from './uiArt';
+import { artOn } from './art';
+import { roadLook, roadSampleKey } from './yardRoad';
 
 export interface WorkshopHost extends Phaser.Scene {
   district: DistrictId;
@@ -334,10 +336,19 @@ function pickDecor(host: WorkshopHost, m: Modal, slot: number, variant: number) 
 // Подъездные дороги
 
 /** Образец дороги на ступени: покрытие, бордюр, разметка и фонарики. */
-export function roadSwatch(scene: Phaser.Scene, step: number, w: number, h: number) {
+/** Образец покрытия ступени (w × h): картинками — кусок дороги двора поперёк его земли (yardRoad.ts), в коде — плитка. */
+export function roadSwatch(scene: Phaser.Scene, d: DistrictId, step: number, w: number, h: number) {
   const c = scene.add.container(0, 0);
-  const ts = scene.add.tileSprite(0, 0, w, h, roadKey(step));
   const g = scene.add.graphics();
+  if (artOn()) {
+    c.add(scene.add.image(0, 0, roadSampleKey(scene, d, step, w, h)));
+    if (step >= 3) for (const x of [-w / 2 + 34, w / 2 - 34]) drawLampAt(g, x, -h * 0.26, 1.1);
+    g.lineStyle(4, C.brassDark, 1);
+    g.strokeRoundedRect(-w / 2, -h / 2, w, h, 10);
+    c.add(g);
+    return c;
+  }
+  const ts = scene.add.tileSprite(0, 0, w, h, roadKey(step));
   if (step >= 2) {
     g.fillStyle(0x9b958c, 1);
     g.fillRect(-w / 2, -h / 2 - 6, w, 6);
@@ -354,6 +365,33 @@ export function roadSwatch(scene: Phaser.Scene, step: number, w: number, h: numb
   return c;
 }
 
+/** Название покрытия: у «Завода» дорога уже асфальтовая — «Разбитый асфальт» и «Ямочный ремонт». */
+export const roadStepName = (d: DistrictId, step: number) => tk(roadLook(d) === 'paved' && step < 2 ? `road_step_f_${step}` : `road_step_${step}`);
+
+/** Полоса из 4 участков дороги (от въезда): образец покрытия каждого, следующий — в жёлтой рамке со стрелкой. */
+function roadStrip(scene: Phaser.Scene, d: DistrictId, steps: readonly number[], next: number, width: number) {
+  const c = scene.add.container(0, 0);
+  const n = steps.length;
+  const gap = 14;
+  const cw = (width - gap * (n - 1)) / n;
+  const ch = 120;
+  const g = scene.add.graphics();
+  steps.forEach((s, i) => {
+    const x = -width / 2 + cw / 2 + i * (cw + gap);
+    const sw = roadSwatch(scene, d, s, Math.round(cw), ch);
+    sw.setPosition(x, 0);
+    c.add(sw);
+    const num = uiText(scene, x, ch / 2 + 26, String(i + 1), { w: cw, lines: 1, size: TYPE.caption, color: i === next ? '#ffd45a' : C.textDim });
+    c.add(num);
+    if (i === next) {
+      g.lineStyle(6, 0xffc23d, 1);
+      g.strokeRoundedRect(x - cw / 2 - 5, -ch / 2 - 5, cw + 10, ch + 10, 14);
+    }
+  });
+  c.add(g);
+  return c;
+}
+
 /** Фонарик-столбик (низ — в точке x, y). */
 export function drawLampAt(g: Phaser.GameObjects.Graphics, x: number, y: number, k = 1) {
   g.fillStyle(0xffe6a0, 0.18);
@@ -367,32 +405,42 @@ export function drawLampAt(g: Phaser.GameObjects.Graphics, x: number, y: number,
   g.fillCircle(x, y - 50 * k, 5 * k);
 }
 
-/** Окно дороги: ступень, «было → станет», цена в монетах, «Улучшить дорогу». */
-export function showRoad(host: WorkshopHost, i: number) {
+/**
+ * Окно дороги двора (одна на район, 10В.6): полоса из 4 участков от въезда с покрытием каждого, следующий участок —
+ * «было → станет», цена в монетах, «Уложить участок». Готова — вся полоса с разметкой.
+ */
+export function showRoad(host: WorkshopHost) {
   const scene = host;
   const d = host.district;
   const v = workshopNow();
-  const step = roadStep(v.w, d, i);
-  const price = roadNextPrice(v.w, d, i);
+  const steps = roadSteps(v.w, d);
+  const next = roadNext(v.w, d);
+  const price = roadNextPrice(v.w, d);
   const m = track(host, new Modal(scene, { w: 900 }));
-  const title = uiText(scene, 0, 0, tk(`road_name_${i}`), { w: m.titleW, lines: 1, size: TYPE.title * 1.1 });
+  const title = uiText(scene, 0, 0, t('road_name'), { w: m.titleW, lines: 1, size: TYPE.title * 1.1 });
   m.addTitle(title, title.height);
-  const now = uiText(scene, 0, 0, tk(`road_step_${step}`), { w: m.inner, lines: 1, size: TYPE.body, color: step ? '#ffd45a' : C.textDim });
-  m.add(now, now.height);
-  if (price !== null) {
+  const about = uiText(scene, 0, 0, t('road_about'), { w: m.inner, lines: 3, size: TYPE.caption, color: C.textDim, bold: false });
+  m.add(about, about.height);
+  m.add(roadStrip(scene, d, steps, next?.i ?? -1, m.inner), 190);
+  if (next && price !== null) {
     const arrow = scene.add.graphics();
     arrow.fillStyle(C.brass, 1);
     arrow.fillTriangle(-16, -26, -16, 26, 22, 0);
+    const what = uiText(scene, 0, 0, t('road_next', { n: next.i + 1, from: roadStepName(d, next.step), to: roadStepName(d, next.step + 1) }), {
+      w: m.inner,
+      lines: 2,
+      size: TYPE.body,
+      color: '#ffd45a',
+    });
+    m.add(what, what.height);
     m.row(
       [
-        { obj: roadSwatch(scene, step, 300, 110), w: 300 },
+        { obj: roadSwatch(scene, d, next.step, 300, 110), w: 300 },
         { obj: arrow, w: 50 },
-        { obj: roadSwatch(scene, step + 1, 300, 110), w: 300 },
+        { obj: roadSwatch(scene, d, next.step + 1, 300, 110), w: 300 },
       ],
-      190,
+      140,
     );
-    const next = uiText(scene, 0, 0, tk(`road_step_${step + 1}`), { w: m.inner, lines: 1, size: TYPE.caption, color: C.textDim });
-    m.add(next, next.height);
     const pr = richText(scene, 0, 0, t('road_price', { n: price }), TYPE.body * 1.15, '#ffe8b0', true, m.inner);
     m.add(pr, pr.height);
     m.buttons([
@@ -402,7 +450,7 @@ export function showRoad(host: WorkshopHost, i: number) {
         label: t('road_do'),
         primary: true,
         onClick: () => {
-          const r = buyRoadStep(d, i);
+          const r = buyRoadStep(d);
           if (r === 'notEnoughCoins') {
             m.close(true);
             showNotEnough(scene, 'coins', price - workshopNow().coins);
@@ -412,12 +460,11 @@ export function showRoad(host: WorkshopHost, i: number) {
           sfx.merge(2);
           m.close(true);
           host.refresh();
-          host.playRoad(i);
+          host.playRoad(r.i);
         },
       }),
     ]);
   } else {
-    m.add(roadSwatch(scene, 3, 420, 120), 190);
     const done = uiText(scene, 0, 0, t('road_maxed'), { w: m.inner, lines: 2, size: TYPE.body, color: '#ffd45a' });
     m.add(done, done.height);
     m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), onClick: () => m.close() })]);
@@ -531,10 +578,10 @@ export function showChallengeReward(scene: Phaser.Scene, gift: { road: string | 
   const title = uiText(scene, 0, 0, t('gift_title'), { w: m.titleW, lines: 2, size: TYPE.title * 1.1, color: '#ffd45a' });
   m.addTitle(title, title.height);
   if (gift.road) {
-    const [, i] = gift.road.split(':');
+    const [d, i] = gift.road.split(':') as [DistrictId, string];
     const step = workshopNow().w.roads[gift.road] ?? 1;
-    m.add(roadSwatch(scene, step, 420, 110), 170);
-    const txt = uiText(scene, 0, 0, t('gift_road', { name: tk(`road_name_${i}`), step: tk(`road_step_${step}`) }), { w: m.inner, lines: 2, size: TYPE.body, color: C.text });
+    m.add(roadSwatch(scene, d, step, 420, 110), 170);
+    const txt = uiText(scene, 0, 0, t('gift_road', { n: Number(i) + 1, step: roadStepName(d, step) }), { w: m.inner, lines: 2, size: TYPE.body, color: C.text });
     m.add(txt, txt.height);
   } else {
     const txt = uiText(scene, 0, 0, t('gift_coins'), { w: m.inner, lines: 3, size: TYPE.body, color: C.text });

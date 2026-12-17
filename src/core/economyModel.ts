@@ -174,7 +174,12 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   const ready = (g: Goal): boolean => {
     if (bought.has(g)) return false;
     if (g.kind === 'building') return open(g.district) && (g.step === 1 || [...bought].some((b) => b.kind === 'building' && b.district === g.district && b.index === g.index && b.step === g.step - 1));
-    if (g.kind === 'road') return open(g.district) && (g.step === 0 || [...bought].some((b) => b.kind === 'road' && b.district === g.district && b.road === g.road && b.step === g.step - 1));
+    // Дорога двора кладётся участками по порядку (10В.6): участок r ступени s — после участка r − 1 той же ступени,
+    // первый — после последнего участка прошлой ступени.
+    if (g.kind === 'road') {
+      const has = (road: number, step: number) => [...bought].some((b) => b.kind === 'road' && b.district === g.district && b.road === road && b.step === step);
+      return open(g.district) && (g.road > 0 ? has(g.road - 1, g.step) : g.step === 0 || has(ROADS_PER_DISTRICT - 1, g.step - 1));
+    }
     if (g.kind === 'decor') return open(g.district);
     if (g.kind === 'upgrade') return g.level === 1 || [...bought].some((b) => b.kind === 'upgrade' && b.id === g.id && b.level === g.level - 1);
     return true;

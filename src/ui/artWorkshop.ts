@@ -6,8 +6,8 @@ import Phaser from 'phaser';
 import { districtBuildings } from '../core/workshop';
 import { CAR_OF, type DistrictId } from '../core/workshopData';
 import { ART, artKey, districtArtNames, GARAGE_BUILDINGS, hasArt, onArtFallback } from './art';
-import { ART_RES, buildingKey, drawBuildingCode, drawCarCode, dreamCarKey, DREAM_H, DREAM_W, roadKey, ruin } from './workshopArt';
-import { ART_H, ART_W, MAP_W, PATH_W, type Pt } from './workshopLayout';
+import { ART_RES, buildingKey, drawBuildingCode, drawCarCode, dreamCarKey, DREAM_H, DREAM_W, ruin } from './workshopArt';
+import { ART_H, ART_W, MAP_W } from './workshopLayout';
 import { glow, groundShadow, hazard, metalPanel, roundRect, type Ctx } from './paint';
 import { paintCar } from './skinArt';
 import { equipped } from '../skinStore';
@@ -270,99 +270,6 @@ export function showcaseKey(scene: Phaser.Scene, h: number, carBase: number): st
   roundRect(ctx, cx - pw / 2, py + ph - 34, pw, 40, 10);
   ctx.clip();
   hazard(ctx, cx - pw / 2, py + ph - 34, pw, 40, 22);
-  ctx.restore();
-  t.refresh();
-  return key;
-}
-
-/**
- * Подъезд на дворе-картинке (ломаная от главной дороги к площадке постройки): ступень 0 — едва заметная
- * утоптанная колея (видно, куда ляжет дорога), 1 — щебень, 2 — асфальт с бордюром, 3 — ещё и разметка пунктиром.
- * Покрытие — узор текстуры ступени, края скруглены, под полосой — мягкая тень. customData — левый верхний угол.
- */
-export function artPathKey(scene: Phaser.Scene, id: string, p: readonly Pt[], step: number): string {
-  const key = `ws_path_${id}_${step}`;
-  if (scene.textures.exists(key)) return key;
-  const pad = PATH_W;
-  const xs = p.map((q) => q[0]);
-  const ys = p.map((q) => q[1]);
-  const x0 = Math.floor(Math.min(...xs) - pad);
-  const y0 = Math.floor(Math.min(...ys) - pad);
-  const w = Math.ceil(Math.max(...xs) + pad - x0);
-  const h = Math.ceil(Math.max(...ys) + pad - y0);
-  const t = scene.textures.createCanvas(key, w, h)!;
-  t.customData = { x: x0, y: y0 };
-  const ctx = t.getContext();
-  const line = () => {
-    ctx.beginPath();
-    p.forEach(([x, y], i) => (i ? ctx.lineTo(x - x0, y - y0) : ctx.moveTo(x - x0, y - y0)));
-  };
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  if (step === 0) {
-    ctx.strokeStyle = 'rgba(60,42,24,0.28)';
-    ctx.lineWidth = PATH_W * 0.8;
-    line();
-    ctx.stroke();
-    t.refresh();
-    return key;
-  }
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
-  ctx.strokeStyle = step >= 2 ? '#9b958c' : '#5a4a3a';
-  ctx.lineWidth = PATH_W + (step >= 2 ? 12 : 4);
-  line();
-  ctx.stroke();
-  ctx.restore();
-  const src = scene.textures.get(roadKey(step)).getSourceImage() as CanvasImageSource;
-  ctx.strokeStyle = ctx.createPattern(src, 'repeat')!;
-  ctx.lineWidth = PATH_W;
-  line();
-  ctx.stroke();
-  if (step >= 3) {
-    ctx.strokeStyle = 'rgba(242,239,230,0.9)';
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'butt';
-    ctx.setLineDash([34, 30]);
-    line();
-    ctx.stroke();
-  }
-  t.refresh();
-  return key;
-}
-
-/**
- * Дорога на дворе-картинке: покрытие ступени (текстура `ws_road_<ступень>` узором) в скруглённой полосе с мягкой
- * тенью — не плоский прямоугольник поверх нарисованной земли. Одна текстура на ступень и размер.
- */
-export function artRoadKey(scene: Phaser.Scene, step: number, w: number, h: number): string {
-  const key = `ws_road_art_${step}_${w}x${h}`;
-  if (scene.textures.exists(key)) return key;
-  const pad = 8;
-  const t = scene.textures.createCanvas(key, w + pad * 2, h + pad * 2)!;
-  const ctx = t.getContext();
-  const src = scene.textures.get(roadKey(step)).getSourceImage() as CanvasImageSource;
-  const r = h / 2;
-  const shape = (x: number, y: number) => {
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
-  };
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetY = 3;
-  shape(pad, pad);
-  ctx.fillStyle = '#3a342e';
-  ctx.fill();
-  ctx.restore();
-  ctx.save();
-  shape(pad, pad);
-  ctx.clip();
-  ctx.translate(pad, pad);
-  ctx.fillStyle = ctx.createPattern(src, 'repeat')!;
-  ctx.fillRect(0, 0, w, h);
   ctx.restore();
   t.refresh();
   return key;

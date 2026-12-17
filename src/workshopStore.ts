@@ -47,13 +47,13 @@ export function buyBuilding(id: string): { step: number; bolts: number } | BuyEr
   return { step: r.step, bolts: r.bolts };
 }
 
-/** Следующий шаг дороги за монеты. */
-export function buyRoadStep(d: DistrictId, i: number): { coins: number } | BuyError {
+/** Следующий участок дороги за монеты. */
+export function buyRoadStep(d: DistrictId): { coins: number; i: number; step: number } | BuyError {
   const v = workshopNow();
-  const r = buyRoad(v.w, d, i, v.coins, v.open);
+  const r = buyRoad(v.w, d, v.coins, v.open);
   if (typeof r === 'string') return r;
-  commit(r.workshop, { what: 'road', id: `${d}:${i}`, step: r.workshop.roads[`${d}:${i}`], price: r.coins, currency: 'coins' });
-  return { coins: r.coins };
+  commit(r.workshop, { what: 'road', id: `${d}:${r.i}`, step: r.step, price: r.coins, currency: 'coins' });
+  return { coins: r.coins, i: r.i, step: r.step };
 }
 
 /** Поставить украшение (купить, если ещё не куплено). */

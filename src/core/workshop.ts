@@ -115,23 +115,34 @@ export function buyStep(w: Workshop, id: string, bolts: number, open: readonly D
 }
 
 // ---------------------------------------------------------------------------
-// Подъездные дороги: грунт (0) → щебень (1) → асфальт (2) → разметка с фонарями (3)
+// Дорога двора (одна на район, 10В.6): четыре участка от въезда; покрытие — грунт (0) → щебень (1) → асфальт (2) →
+// разметка с фонарями (3). Кладут участками по порядку: сначала весь щебень от въезда, потом асфальт и т. д.
 
 export const roadKey = (d: DistrictId, i: number) => `${d}:${i}`;
 export const roadStep = (w: Workshop, d: DistrictId, i: number) => Math.min(ROAD_MAX, w.roads[roadKey(d, i)] ?? 0);
-/** Цена следующего шага дороги в монетах или null — уже с разметкой. */
-export function roadNextPrice(w: Workshop, d: DistrictId, i: number): number | null {
-  const s = roadStep(w, d, i);
-  return s >= ROAD_MAX ? null : roadPrice(d, s);
+/** Покрытие участков дороги района (от въезда). */
+export const roadSteps = (w: Workshop, d: DistrictId) => Array.from({ length: ROADS_PER_DISTRICT }, (_, i) => roadStep(w, d, i));
+/** Следующий участок: самый неготовый, а из равных — ближе к въезду; null — вся дорога с разметкой. */
+export function roadNext(w: Workshop, d: DistrictId): { i: number; step: number } | null {
+  let best: { i: number; step: number } | null = null;
+  roadSteps(w, d).forEach((s, i) => {
+    if (s < ROAD_MAX && (!best || s < best.step)) best = { i, step: s };
+  });
+  return best;
+}
+/** Цена следующего участка в монетах или null — дорога готова. */
+export function roadNextPrice(w: Workshop, d: DistrictId): number | null {
+  const n = roadNext(w, d);
+  return n ? roadPrice(d, n.step) : null;
 }
 
-export function buyRoad(w: Workshop, d: DistrictId, i: number, coins: number, open: readonly DistrictId[]): { workshop: Workshop; coins: number } | BuyError {
-  if (i < 0 || i >= ROADS_PER_DISTRICT) return 'bad';
+export function buyRoad(w: Workshop, d: DistrictId, coins: number, open: readonly DistrictId[]): { workshop: Workshop; coins: number; i: number; step: number } | BuyError {
   if (!open.includes(d)) return 'locked';
-  const price = roadNextPrice(w, d, i);
-  if (price === null) return 'maxed';
+  const n = roadNext(w, d);
+  if (!n) return 'maxed';
+  const price = roadPrice(d, n.step);
   if (coins < price) return 'notEnoughCoins';
-  return { workshop: { ...w, roads: { ...w.roads, [roadKey(d, i)]: roadStep(w, d, i) + 1 } }, coins: price };
+  return { workshop: { ...w, roads: { ...w.roads, [roadKey(d, n.i)]: n.step + 1 } }, coins: price, i: n.i, step: n.step + 1 };
 }
 
 // ---------------------------------------------------------------------------
@@ -224,14 +235,12 @@ export const reputationBolts = (w: Workshop, orderPoints = 0) => reputation(w, o
 // ---------------------------------------------------------------------------
 // Награды испытаний (10, 20, 30 мира): шаг дороги — сразу, тюнинг постройки — на выбор игрока
 
-/** Бесплатный шаг дороги: самая простая дорога в открытых районах (по порядку районов и дорог). */
+/** Бесплатный участок дороги: следующий участок самой простой дороги открытых районов (по порядку районов). */
 function freeRoadStep(w: Workshop, open: readonly DistrictId[]): { key: string; step: number } | null {
   let best: { key: string; step: number } | null = null;
   for (const d of open) {
-    for (let i = 0; i < ROADS_PER_DISTRICT; i++) {
-      const s = roadStep(w, d, i);
-      if (s < ROAD_MAX && (!best || s < best.step)) best = { key: roadKey(d, i), step: s };
-    }
+    const n = roadNext(w, d);
+    if (n && (!best || n.step < best.step)) best = { key: roadKey(d, n.i), step: n.step };
   }
   return best;
 }

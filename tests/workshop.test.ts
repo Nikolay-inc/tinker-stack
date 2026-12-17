@@ -5,6 +5,9 @@ import {
   buildCarStage,
   buildingStep,
   buyRoad,
+  roadNext,
+  roadNextPrice,
+  roadSteps,
   buyStep,
   carReady,
   carStage,
@@ -108,7 +111,7 @@ describe('мастерская: траты считаются из состоя�
     const spent = stepBolts('lift', 1) + stepBolts('tyres', 1);
     expect(workshopBolts(e.workshop)).toBe(spent);
     expect(balance(e, 'bolts', stars)).toBe(30 - spent);
-    const road = buyRoad(e.workshop, 'garage', 0, balance(e, 'coins'), ALL);
+    const road = buyRoad(e.workshop, 'garage', balance(e, 'coins'), ALL);
     if (typeof road === 'string') throw new Error(road);
     e = { ...e, workshop: road.workshop };
     expect(road.coins).toBe(roadPrice('garage', 0));
@@ -116,21 +119,26 @@ describe('мастерская: траты считаются из состоя�
     expect(balance(e, 'coins')).toBe(500 - roadPrice('garage', 0));
   });
 
-  it('дороги: грунт → щебень → асфальт → разметка, цены × район', () => {
+  it('дорога: участки от въезда, сначала весь щебень, потом асфальт и разметка; цены × район', () => {
     let w = defaultWorkshop();
-    const prices: number[] = [];
-    for (let k = 0; k < 3; k++) {
-      const r = buyRoad(w, 'scrapyard', 2, RICH, ALL);
+    const bought: [number, number, number][] = [];
+    for (let k = 0; k < 12; k++) {
+      const r = buyRoad(w, 'scrapyard', RICH, ALL);
       if (typeof r === 'string') throw new Error(r);
-      prices.push(r.coins);
+      bought.push([r.i, r.step, r.coins]);
       w = r.workshop;
     }
-    expect(roadStep(w, 'scrapyard', 2)).toBe(3);
-    expect(prices).toEqual([roadPrice('scrapyard', 0), roadPrice('scrapyard', 1), roadPrice('scrapyard', 2)]);
+    expect(bought.map(([i, s]) => `${i}:${s}`).join(' ')).toBe('0:1 1:1 2:1 3:1 0:2 1:2 2:2 3:2 0:3 1:3 2:3 3:3');
+    expect(bought.map(([, , c]) => c)).toEqual([0, 1, 2].flatMap((s) => Array(4).fill(roadPrice('scrapyard', s))));
+    expect(roadSteps(w, 'scrapyard')).toEqual([3, 3, 3, 3]);
     expect(roadPrice('scrapyard', 0)).toBeGreaterThan(roadPrice('garage', 0));
-    expect(buyRoad(w, 'scrapyard', 2, RICH, ALL)).toBe('maxed');
-    expect(buyRoad(w, 'garage', 4, RICH, ALL)).toBe('bad');
-    expect(buyRoad(w, 'garage', 0, roadPrice('garage', 0) - 1, ALL)).toBe('notEnoughCoins');
+    expect(buyRoad(w, 'scrapyard', RICH, ALL)).toBe('maxed');
+    expect(buyRoad(defaultWorkshop(), 'garage', roadPrice('garage', 0) - 1, ALL)).toBe('notEnoughCoins');
+    expect(buyRoad(defaultWorkshop(), 'factory', RICH, ['garage'])).toBe('locked');
+    // Старое сохранение с разными подъездами: следующий — самый неготовый участок.
+    const old = { ...defaultWorkshop(), roads: { 'garage:0': 2, 'garage:2': 1 } };
+    expect(roadNext(old, 'garage')).toEqual({ i: 1, step: 0 });
+    expect(roadNextPrice(old, 'garage')).toBe(roadPrice('garage', 0));
   });
 
   it('украшения: 24 слота, 3–5 вариантов, за монеты или болты; купленное ставится бесплатно', () => {
