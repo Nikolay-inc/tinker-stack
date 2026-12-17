@@ -43,7 +43,7 @@ import {
   hasArt,
   roadKey,
 } from '../ui/workshopArt';
-import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, PATH_W, SIGN_H, SIGN_W, type YardLayout } from '../ui/workshopLayout';
+import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, PATH_W, SIGN_H, SIGN_W, signRect, type YardLayout } from '../ui/workshopLayout';
 import { buildingName, carStageName, drawLampAt, showBuilding, showStepDone, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
 import { tuningGift, workshopNow } from '../workshopStore';
 import { showTools } from '../ui/toolsPanel';
@@ -451,7 +451,16 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       // Картинка двора закрывает всё (cover по ширине); выше экрана — прокрутка.
       const s = Math.max(vw / MAP_W, (yBot - yTop) / this.Y.h);
       const minY = Math.min(yTop, yBot - this.Y.h * s);
-      return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY, maxY: yTop, ext: { top: 0, bottom: 0, side: 0 } };
+      // Верх двора можно опустить под шапку (район, репутация, цель): самая верхняя бирка, табличка дороги или слот
+      // украшения выходят из-под неё; над картинкой тогда видна её зеркальная копия (drawArtYard).
+      const bs = this.Y.badge ?? { w: BADGE_W, h: BADGE_H, font: 30 };
+      const highest = Math.min(
+        ...this.Y.spots.map((sp) => badgeRect(sp, bs).y0),
+        ...this.Y.signs.map((p) => signRect(p).y0),
+        ...this.Y.slots.map((p) => p.base - 100),
+      );
+      const maxY = Math.max(yTop, this.rows.bottom + 24 - highest * s);
+      return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY, maxY, ext: { top: 0, bottom: 0, side: 0 } };
     }
     // Двор в коде — между шапкой и нижним рядом кнопок, края до экрана добиты стеной и землёй (ext).
     const cTop = this.rows.bottom + 30;
@@ -600,7 +609,9 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private drawArtYard() {
     const img = this.add.image(0, 0, artKey(yardArt(this.district))).setOrigin(0);
     img.setScale(MAP_W / img.width);
-    this.map.add(img);
+    // Над картинкой — её зеркало: двор прокручен под шапку (mapArea), стык бесшовный.
+    const mirror = this.add.image(0, 0, img.texture.key).setOrigin(0, 1).setFlipY(true).setScale(img.scaleX);
+    this.map.add([mirror, img]);
     // «Витрина» под картинкой: двор плавно уходит в тёмный пол бокса, сверху — свет лампы, машина мечты стоит на
     // стальном подиуме с полосой «осторожно» (showcaseKey).
     const top = this.Y.img ?? this.Y.h;
