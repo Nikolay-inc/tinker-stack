@@ -97,12 +97,14 @@ keyPassword=<пароль ключа>
 
 ## Этап 11: реклама и покупки
 
-Сделано в коде (этап 11.1): разрешения `AD_ID` и `BILLING`, ID приложения AdMob (`ADMOB_ANDROID_APP_ID` в `.env.app`,
-без него — тестовый ID Google), `npm run android:check` требует их и предупреждает про тестовые ID и ключ RevenueCat;
+Сделано в коде (этап 11.1): разрешения `AD_ID` и `BILLING`, ID приложения AdMob (`VITE_ADMOB_ANDROID_APP` в `.env.app`,
+прежнее имя `ADMOB_ANDROID_APP_ID` тоже читается; без него — тестовый ID Google), `npm run android:check` требует их и
+предупреждает про тестовые ID и ключ RevenueCat; при `VITE_ADMOB_TEST=0` — ошибки: в JS из AAB тестовые ID Google или
+`test_…`, нет боевых блоков или `goog_…`, в собранном манифесте не боевой `APPLICATION_ID`;
 политика `site/privacy.html` и тексты стора обновлены. Осталось сделать руками:
 
 1. **AdMob** (apps.admob.com): приложение Android `com.severgames.tinkerstack`, блоки «С вознаграждением» и
-   «Межстраничный»; ID приложения — `ADMOB_ANDROID_APP_ID=ca-app-pub-…~…`, блоки — `VITE_ADMOB_ANDROID_REWARDED` и
+   «Межстраничный»; ID приложения — `VITE_ADMOB_ANDROID_APP=ca-app-pub-…~…`, блоки — `VITE_ADMOB_ANDROID_REWARDED` и
    `VITE_ADMOB_ANDROID_INTERSTITIAL` в `.env.app`; для рабочей версии — `VITE_ADMOB_TEST=0` (до этого — тестовые
    объявления Google, их можно показывать в закрытом тесте). Сообщения о конфиденциальности → GDPR: создать форму
    согласия (UMP), иначе в ЕЭЗ рекламы не будет. `app-ads.txt` — на сайте разработчика из карточки стора.
@@ -119,3 +121,13 @@ keyPassword=<пароль ключа>
    (AdMob SDK); всё шифруется при передаче. Анкета IARC — заново: покупки — да, реклама — да.
 5. Перед загрузкой — `npm run android:check`: предупреждения «Реклама и покупки» должны исчезнуть для рабочей версии.
 6. Sentry и Firebase (этап 12) — тогда же в Data safety: журналы сбоев, диагностика, аналитика.
+
+### Сборка 60 — боевая реклама и покупки (19.12.2026)
+
+В `.env.app`: `VITE_ADMOB_TEST=0`, ID приложения и блоки AdMob, `VITE_REVENUECAT_ANDROID_KEY=goog_…` (ключ `test_…` — нет).
+`npm run android:check` прошёл: `APPLICATION_ID` в манифесте боевой, в JS тестовых ID и `test_…` нет. Тестовые ID
+Google в AAB остаются только в `classes.dex` — константы плагина `@capacitor-community/admob` (`AdOptions`), они
+включаются лишь при `isTesting: true`, игра его не передаёт. Отладочная сборка на эмуляторе (Android 16, без Play):
+форма согласия UMP Tinker Stack, ролик и межстраничная загружаются с боевых блоков (эмулятор — тестовое устройство,
+объявление с пометкой «Test Ad»), «×2» в окне победы удваивает монеты. Покупки на эмуляторе без Google Play не
+проверить (`BILLING_UNAVAILABLE`) — проверять на телефоне тестера лицензий из закрытого теста.

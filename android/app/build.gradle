@@ -23,10 +23,11 @@ def appEnv = { String key ->
     return ''
 }
 
-// ID приложения AdMob (meta-data com.google.android.gms.ads.APPLICATION_ID, этап 11.1): боевой — ADMOB_ANDROID_APP_ID
-// в .env.app (ca-app-pub-…~…); пока его нет — официальный тестовый ID Google. Блоки — VITE_ADMOB_ANDROID_* (src/monetization/config.ts).
+// ID приложения AdMob (meta-data com.google.android.gms.ads.APPLICATION_ID, этап 11.1): боевой — VITE_ADMOB_ANDROID_APP
+// в .env.app (ca-app-pub-…~…; прежнее имя ADMOB_ANDROID_APP_ID тоже читается); пока его нет — официальный тестовый ID
+// Google. Блоки — VITE_ADMOB_ANDROID_* (src/monetization/config.ts).
 def googleTestAdmobApp = 'ca-app-pub-3940256099942544~3347511713'
-def admobAppId = appEnv('ADMOB_ANDROID_APP_ID') ?: googleTestAdmobApp
+def admobAppId = appEnv('VITE_ADMOB_ANDROID_APP') ?: appEnv('ADMOB_ANDROID_APP_ID') ?: googleTestAdmobApp
 
 // Подпись для Google Play — upload key: android/keystore.properties (storeFile, storePassword, keyAlias, keyPassword)
 // и сам ключ android/keystore/tinkerstack-upload.jks — оба в .gitignore (npm run android:bundle, этап 10А.4).

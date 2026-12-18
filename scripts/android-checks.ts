@@ -81,8 +81,8 @@ export function buildNumberProblems(build: number, files: string[]): string[] {
 export function monetizationWarnings(env: AppEnv, bundle?: string): string[] {
   const v = (k: string) => (env[k] ?? '').trim();
   const out: string[] = [];
-  const app = v('ADMOB_ANDROID_APP_ID');
-  if (!/^ca-app-pub-\d+~\d+$/.test(app) || app.startsWith(GOOGLE_TEST_PUBLISHER)) out.push(`ADMOB_ANDROID_APP_ID — боевой ID приложения AdMob (сейчас ${app ? 'тестовый Google' : 'пусто — тестовый Google'})`);
+  const app = admobAppIdOf(env);
+  if (!/^ca-app-pub-\d+~\d+$/.test(app) || app.startsWith(GOOGLE_TEST_PUBLISHER)) out.push(`VITE_ADMOB_ANDROID_APP — боевой ID приложения AdMob (сейчас ${app ? 'тестовый Google' : 'пусто — тестовый Google'})`);
   for (const k of ['VITE_ADMOB_ANDROID_REWARDED', 'VITE_ADMOB_ANDROID_INTERSTITIAL']) {
     const id = v(k);
     if (!/^ca-app-pub-\d+\/\d+$/.test(id) || id.startsWith(GOOGLE_TEST_PUBLISHER)) out.push(`${k} — боевой блок AdMob (сейчас ${id ? 'тестовый или не тот формат' : 'пусто'})`);
@@ -92,5 +92,40 @@ export function monetizationWarnings(env: AppEnv, bundle?: string): string[] {
   if (!/^goog_[A-Za-z0-9]+$/.test(key)) out.push('VITE_REVENUECAT_ANDROID_KEY — публичный ключ RevenueCat goog_… (без него покупок нет)');
   if (v('VITE_RC_TEST_STORE') === '1' || v('VITE_REVENUECAT_ANDROID_TEST_KEY')) out.push('Test Store RevenueCat (VITE_RC_TEST_STORE / …_TEST_KEY) — только для отладки, убрать');
   if (bundle && TEST_KEY_IN_JS.test(bundle)) out.push('в бандл приложения попал ключ Test Store RevenueCat (test_…) — пересобрать без него');
+  return out;
+}
+
+/** ID приложения AdMob из окружения сборки — как в android/app/build.gradle: VITE_ADMOB_ANDROID_APP, прежнее имя ADMOB_ANDROID_APP_ID. */
+export function admobAppIdOf(env: AppEnv): string {
+  return (env.VITE_ADMOB_ANDROID_APP ?? '').trim() || (env.ADMOB_ANDROID_APP_ID ?? '').trim();
+}
+
+/** Значение meta-data com.google.android.gms.ads.APPLICATION_ID в собранном манифесте. */
+export function manifestAdmobAppId(xml: string): string {
+  return /android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"\s+android:value="([^"]*)"/.exec(xml)?.[1] ?? '';
+}
+
+/**
+ * Сборка для магазина (VITE_ADMOB_TEST=0) — ошибки, а не предупреждения: в JS приложения из AAB нет тестовых ID Google
+ * (ca-app-pub-3940256099942544) и ключа Test Store RevenueCat (test_…), есть боевые блоки AdMob и ключ goog_… из
+ * окружения; в собранном манифесте — боевой ID приложения AdMob из окружения. Для тестовой сборки — пусто
+ * (её покрывают предупреждения monetizationWarnings).
+ */
+export function storeBuildProblems(env: AppEnv, bundle: string, manifest: string): string[] {
+  const v = (k: string) => (env[k] ?? '').trim();
+  if (v('VITE_ADMOB_TEST') !== '0') return [];
+  const out: string[] = [];
+  if (!bundle) return ['нет JS приложения в AAB — npm run android:bundle'];
+  if (bundle.includes(GOOGLE_TEST_PUBLISHER)) out.push(`в JS приложения есть тестовый ID Google (${GOOGLE_TEST_PUBLISHER})`);
+  if (TEST_KEY_IN_JS.test(bundle)) out.push('в JS приложения есть ключ Test Store RevenueCat (test_…)');
+  const key = v('VITE_REVENUECAT_ANDROID_KEY');
+  if (!/^goog_[A-Za-z0-9]+$/.test(key) || !bundle.includes(key)) out.push('в JS приложения нет ключа RevenueCat goog_… из VITE_REVENUECAT_ANDROID_KEY');
+  for (const k of ['VITE_ADMOB_ANDROID_REWARDED', 'VITE_ADMOB_ANDROID_INTERSTITIAL']) {
+    const id = v(k);
+    if (!id || !bundle.includes(id)) out.push(`в JS приложения нет блока AdMob ${k}`);
+  }
+  const app = admobAppIdOf(env);
+  const inManifest = manifestAdmobAppId(manifest);
+  if (!app || app.startsWith(GOOGLE_TEST_PUBLISHER) || inManifest !== app) out.push(`ID приложения AdMob в собранном манифесте (${inManifest || 'нет'}) — не боевой из VITE_ADMOB_ANDROID_APP`);
   return out;
 }

@@ -1,14 +1,15 @@
 // npm run android:check — проверка Android-проекта перед загрузкой в Google Play (этап 10А.4, по образцу Glowtrail):
 // targetSdk и compileSdk 36, minSdk 24+, категория «игра», портрет, predictive back, интернет, рекламный ID, BILLING и ID
 // приложения AdMob (этап 11.1), версия и номер сборки больше прошлого AAB, upload key вне git, адаптивная иконка
-// с монохромным слоем, заставка; в собранном AAB — подпись и собранный манифест. Боевые ID рекламы и ключ RevenueCat —
-// предупреждения (без них — тестовые объявления Google и покупок нет).
+// с монохромным слоем, заставка; в собранном AAB — подпись и собранный манифест. Сборка для магазина (VITE_ADMOB_TEST=0):
+// в JS из AAB нет тестовых ID Google и ключа test_…, есть боевые блоки и goog_…, ID приложения AdMob в манифесте —
+// боевой (ошибки). Тестовая сборка — боевые ID и ключ RevenueCat только предупреждения.
 
 import { execFileSync, execSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadEnv } from 'vite';
-import { buildNumberProblems, gradleExt, manifestProblems, mergedManifestProblems, MIN_SDK, monetizationWarnings } from './android-checks';
+import { buildNumberProblems, gradleExt, manifestAdmobAppId, manifestProblems, mergedManifestProblems, MIN_SDK, monetizationWarnings, storeBuildProblems } from './android-checks';
 
 const errors: string[] = [];
 const ok = (cond: boolean, msg: string) => (cond ? console.log(`✓ ${msg}`) : errors.push(msg));
@@ -70,7 +71,21 @@ else {
 // Реклама и покупки: боевые ID и ключи — предупреждения.
 const env = { ...loadEnv('app', process.cwd(), ''), ...process.env } as Record<string, string | undefined>;
 const assets = 'android/app/src/main/assets/public/assets';
-const bundle = existsSync(assets) ? readdirSync(assets).filter((f) => f.endsWith('.js')).map((f) => read(join(assets, f))).join('\n') : undefined;
+// JS приложения — из самого AAB (то, что уйдёт в Play); нет AAB — из копии веба в android/.
+const aabJs = () => {
+  try {
+    return execFileSync('unzip', ['-p', aab, 'base/assets/public/assets/*.js'], { maxBuffer: 64 << 20 }).toString();
+  } catch {
+    return '';
+  }
+};
+const bundle = existsSync(aab) ? aabJs() : existsSync(assets) ? readdirSync(assets).filter((f) => f.endsWith('.js')).map((f) => read(join(assets, f))).join('\n') : undefined;
+const mergedXml = read('android/app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml');
+if (env.VITE_ADMOB_TEST?.trim() === '0') {
+  const store = storeBuildProblems(env, bundle ?? '', mergedXml);
+  if (store.length) errors.push(...store.map((p) => `сборка для магазина: ${p}`));
+  else console.log(`✓ сборка для магазина: в AAB нет тестовых ID Google и ключа test_…, есть боевые блоки AdMob и goog_…; APPLICATION_ID ${manifestAdmobAppId(mergedXml)}`);
+}
 const warns = monetizationWarnings(env, bundle);
 if (warns.length) console.warn(`\n! Реклама и покупки (не мешает закрытому тесту):\n${warns.map((w) => `  - ${w}`).join('\n')}`);
 else console.log('✓ реклама и покупки: боевые ID AdMob и ключ RevenueCat');

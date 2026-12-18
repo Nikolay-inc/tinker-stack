@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildNumberProblems, bundleBuilds, gradleExt, manifestProblems, mergedManifestProblems, monetizationWarnings } from '../scripts/android-checks';
+import { admobAppIdOf, buildNumberProblems, bundleBuilds, gradleExt, manifestAdmobAppId, manifestProblems, mergedManifestProblems, monetizationWarnings, storeBuildProblems } from '../scripts/android-checks';
 
 const manifest = readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
 const vars = readFileSync('android/variables.gradle', 'utf8');
@@ -21,17 +21,38 @@ describe('Android: проверки перед Google Play', () => {
 
   it('build.gradle: ID приложения AdMob из .env.app, без него — тестовый ID Google', () => {
     const gradle = readFileSync('android/app/build.gradle', 'utf8');
-    expect(gradle).toMatch(/appEnv\('ADMOB_ANDROID_APP_ID'\) \?: googleTestAdmobApp/);
+    expect(gradle).toMatch(/appEnv\('VITE_ADMOB_ANDROID_APP'\) \?: appEnv\('ADMOB_ANDROID_APP_ID'\) \?: googleTestAdmobApp/);
     expect(gradle).toContain("'ca-app-pub-3940256099942544~3347511713'");
     expect(gradle).toMatch(/manifestPlaceholders = \[admobAppId: admobAppId\]/);
   });
 
   it('реклама и покупки: без боевых ID — предупреждения, с ними — тихо; ключ Test Store — предупреждение', () => {
-    expect(monetizationWarnings({}).join()).toMatch(/ADMOB_ANDROID_APP_ID.*VITE_REVENUECAT_ANDROID_KEY/);
+    expect(monetizationWarnings({}).join()).toMatch(/VITE_ADMOB_ANDROID_APP.*VITE_REVENUECAT_ANDROID_KEY/);
+    expect(admobAppIdOf({ VITE_ADMOB_ANDROID_APP: 'ca-app-pub-1~2', ADMOB_ANDROID_APP_ID: 'ca-app-pub-3~4' })).toBe('ca-app-pub-1~2');
+    expect(admobAppIdOf({ ADMOB_ANDROID_APP_ID: 'ca-app-pub-3~4' })).toBe('ca-app-pub-3~4');
     const prod = { ADMOB_ANDROID_APP_ID: 'ca-app-pub-1234567890~111', VITE_ADMOB_ANDROID_REWARDED: 'ca-app-pub-1234567890/222', VITE_ADMOB_ANDROID_INTERSTITIAL: 'ca-app-pub-1234567890/333', VITE_ADMOB_TEST: '0', VITE_REVENUECAT_ANDROID_KEY: 'goog_abc' };
     expect(monetizationWarnings(prod)).toEqual([]);
     expect(monetizationWarnings({ ...prod, ADMOB_ANDROID_APP_ID: 'ca-app-pub-3940256099942544~3347511713' }).join()).toMatch(/тестовый/);
     expect(monetizationWarnings(prod, 'const k="test_abcdefghijklmnopqrstu"').join()).toMatch(/Test Store/);
+  });
+
+  it('сборка для магазина: тестовые ID Google, test_… и нет goog_/блоков/боевого APPLICATION_ID — ошибки', () => {
+    const env = {
+      VITE_ADMOB_TEST: '0',
+      VITE_ADMOB_ANDROID_APP: 'ca-app-pub-1234567890~111',
+      VITE_ADMOB_ANDROID_REWARDED: 'ca-app-pub-1234567890/222',
+      VITE_ADMOB_ANDROID_INTERSTITIAL: 'ca-app-pub-1234567890/333',
+      VITE_REVENUECAT_ANDROID_KEY: 'goog_abcdef',
+    };
+    const js = 'a="ca-app-pub-1234567890/222";b="ca-app-pub-1234567890/333";c="goog_abcdef"';
+    const xml = (id: string) => `<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${id}" />`;
+    expect(manifestAdmobAppId(xml('ca-app-pub-1234567890~111'))).toBe('ca-app-pub-1234567890~111');
+    expect(storeBuildProblems(env, js, xml('ca-app-pub-1234567890~111'))).toEqual([]);
+    expect(storeBuildProblems(env, js + ';"ca-app-pub-3940256099942544/5224354917"', xml('ca-app-pub-1234567890~111')).join()).toMatch(/тестовый ID Google/);
+    expect(storeBuildProblems(env, js + ';"test_abcdefghijklmnopqrstu"', xml('ca-app-pub-1234567890~111')).join()).toMatch(/test_/);
+    expect(storeBuildProblems(env, js.replace('goog_abcdef', ''), xml('ca-app-pub-1234567890~111')).join()).toMatch(/goog_/);
+    expect(storeBuildProblems(env, js, xml('ca-app-pub-3940256099942544~3347511713')).join()).toMatch(/ID приложения AdMob/);
+    expect(storeBuildProblems({ ...env, VITE_ADMOB_TEST: '1' }, '', '')).toEqual([]);
   });
 
   it('SDK: targetSdk и compileSdk 36, minSdk 24', () => {
