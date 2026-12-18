@@ -7,7 +7,7 @@ import { CAPACITY } from '../core/types';
 import { W } from './theme';
 
 export const HUD_Y = 100;
-export const ORDER_Y = 330; // центр заказа-наряда
+export const ORDER_Y = 340; // центр заказа-наряда (после сборки 89 — ниже на 10: зазор до подзаголовка)
 export const ORDER_H = 250;
 export const BOARD_TOP = 490;
 export const BOARD_BOTTOM = 1660;
@@ -129,8 +129,9 @@ export interface LevelLayout {
 export function levelLayout(n: number, bounds: { top: number; bottom: number }): LevelLayout {
   const compact = n >= 7;
   const top = bounds.top;
-  const bandH = compact ? 170 : ORDER_H + 10;
-  const cy = top + (compact ? 265 : ORDER_Y);
+  const bandH = compact ? 150 : ORDER_H + 10;
+  // Зажим планшета не ближе ~16 к подзаголовку (после сборки 89 на 7–8 полках зазор был 2 — на телефоне налезало).
+  const cy = top + (compact ? 281 : ORDER_Y);
   const band = { cy, top: cy - bandH / 2, bottom: cy + bandH / 2 };
   const btnY = bounds.bottom - (1920 - BUTTONS_Y);
   const btnTop = btnY - BTN_H / 2;
