@@ -480,7 +480,6 @@
   "shift_locked": "Today's order appears once you pass a level after the tutorial.",
   "shift_rules": "A new order every day. Close days of the shift: rewards at 3, 6 and 14. A new shift starts every two weeks.",
   "shift_title": "14-Order Shift",
-  "shift_today": "Today",
   "shift_win_again": "Today's order is already closed — tomorrow brings a new one.",
   "shift_win_count": "Shift: {n} of 14 closed",
   "shift_win_milestone": "{n} shift days: {reward}",
