@@ -14,6 +14,7 @@ import { SaveService } from '../save/SaveService';
 import { CAR_STAGES } from '../core/workshopData';
 import { faceImage, myAvatar, raccoonKey } from '../ui/raccoon';
 import { createCarTextures, dreamCarKey } from '../ui/workshopArt';
+import { showCarDone } from '../ui/workshopPanels';
 import { setMusicMood, sfx, worldMood } from '../audio';
 import { Account } from '../cloud/account';
 import { LEVELS, levelByNum, SLOTS, WORLDS, type Slot } from '../levels/index';
@@ -75,6 +76,8 @@ export class MenuScene extends Phaser.Scene {
   private layout!: MapLayout;
   private hudTop = 0;
   private hudBottom = 0;
+  /** Готовая машина мечты «Гаража» на трассе: центр и полуразмеры зоны тапа (координаты карты). */
+  private carTap: { x: number; y: number; w: number; h: number } | null = null;
   private drag: { y0: number; map0: number; moved: boolean; lastY: number; lastT: number; v: number } | null = null;
   private velocity = 0;
   private culled: Cullable[] = [];
@@ -93,6 +96,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create() {
+    this.carTap = null;
     // «Свалка» открылась (уровень 30 пройден или пропущен) и в ней есть уровни — сначала сцена въезда (один раз).
     const prog = loadProgress();
     if (!tipSeen('world_scrapyard') && districtOpen('scrapyard', prog) && LEVELS.some((l) => l.id > 30 && l.id <= 60)) {
@@ -478,6 +482,8 @@ export class MenuScene extends Phaser.Scene {
       const car = this.add.image(spot.x + side * 30, spot.y + 10, dreamCarKey('garage', CAR_STAGES.length)).setFlipX(spot.flip);
       car.setScale(150 / car.width);
       this.map.add(car);
+      // Тап по готовой машине — окно «Готово» (после сборки 89): лента этапов и награда района.
+      this.carTap = { x: car.x, y: car.y, w: car.displayWidth / 2 + 20, h: car.displayHeight / 2 + 20 };
     }
     // Рисованный енот (этап 10Б.4) — поза «idle»; у аватаров не по умолчанию — енот в коде.
     const idle = raccoonArt(this, 'idle');
@@ -918,6 +924,12 @@ export class MenuScene extends Phaser.Scene {
     // Тап: кружок под пальцем.
     const lx = ptr.worldX;
     const ly = ptr.worldY - this.map.y;
+    const car = this.carTap;
+    if (car && Math.abs(lx - car.x) < car.w && Math.abs(ly - car.y) < car.h) {
+      sfx.tap();
+      showCarDone(this, 'garage', 90);
+      return;
+    }
     // Тап по воротам мира — что откроет следующий мир.
     const gate = this.layout.gates.findIndex((gy) => Math.abs(ly - (gy - 120)) < 200 && Math.abs(lx - this.gateX[this.layout.gates.indexOf(gy)]) < 260);
     if (gate >= 0) return this.gateInfo(gate);

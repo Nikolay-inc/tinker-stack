@@ -129,6 +129,7 @@
   "car.sedan": "Dream sedan",
   "car_build": "Build: {stage}",
   "car_done": "The car is done and cruising the track!",
+  "car_done_reward": "District reward received — {slot}: “{name}”. Wear it in Shop → Skins.",
   "car_free": "Stages are free: your reward for restoring the district",
   "car_need": "Unlocks when you restore {n, plural, one {# building} other {# buildings}} (now {have})",
   "car_next": "Next stage: {stage}",

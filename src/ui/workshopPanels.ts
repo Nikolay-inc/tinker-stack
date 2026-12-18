@@ -10,6 +10,8 @@ import { t, tk } from '../i18n';
 import { buildCar, buyBuilding, buyRoadStep, claimTuning, removeDecor, setDecor, tuningGift, workshopNow } from '../workshopStore';
 import { richText } from './currency';
 import { Button, drawIcon, drawStar, HAND_TIP, text } from './draw';
+import { SKINS } from '../core/skins';
+import { skinIcon } from './skinPreview';
 import { Modal } from './Modal';
 import { showNotEnough } from './notEnough';
 import { C } from './theme';
@@ -528,14 +530,11 @@ function carRibbon(scene: Phaser.Scene, d: DistrictId, done: number, width: numb
   return { c, h };
 }
 
-/** Окно машины мечты: рисунок, этапы, следующий этап — «Собрать» (бесплатно) или сколько построек нужно. */
-export function showCar(host: WorkshopHost) {
-  const scene = host;
-  const d = host.district;
+/** Общее начало окна машины: заголовок, кадр текущего этапа и лента этапов (добавляется вызовом ribbon). */
+function carWindow(scene: Phaser.Scene, d: DistrictId, m: Modal) {
   const v = workshopNow();
   const done = carStage(v.w, d);
   createCarTextures(scene, d);
-  const m = track(host, new Modal(scene, { w: 900 }));
   const title = uiText(scene, 0, 0, tk(`car.${CAR_OF[d]}`), { w: m.titleW, lines: 1, size: TYPE.title * 1.1 });
   m.addTitle(title, title.height);
   const img = scene.add.image(0, 0, dreamCarKey(d, done));
@@ -548,13 +547,49 @@ export function showCar(host: WorkshopHost) {
     const prog = uiText(scene, 0, 0, t('car_progress', { n: done, total: CAR_STAGES.length }), { w: m.inner, lines: 1, size: TYPE.caption, color: C.textDim, bold: false });
     m.add(prog, prog.height);
   };
-  if (carDone(v.w, d)) {
+  return { v, done, ribbon };
+}
+
+/**
+ * Окно готовой машины мечты (после сборки 89): финальный кадр, «Готово», полная лента и уже полученная награда
+ * района. Открывается тапом по машине во дворе и по седану на трассе (за енотом).
+ */
+export function showCarDone(scene: Phaser.Scene, d: DistrictId, depth?: number) {
+  const m = new Modal(scene, { w: 900, depth });
+  const { ribbon } = carWindow(scene, d, m);
+  {
     const txt = uiText(scene, 0, 0, t('car_done'), { w: m.inner, lines: 2, size: TYPE.body, color: '#ffd45a' });
     m.add(txt, txt.height);
     ribbon();
+    const prize = SKINS.find((x) => x.source === 'district' && x.district === d);
+    if (prize) {
+      const row = scene.add.container(0, 0);
+      const icon = skinIcon(scene, prize.id, 110).setPosition(-m.inner / 2 + 70, 0);
+      const label = uiText(scene, -m.inner / 2 + 150, 0, t('car_done_reward', { slot: tk(`skin_slot_${prize.slot}`), name: tk(`skin.${prize.id}`) }), {
+        w: m.inner - 170,
+        lines: 3,
+        size: TYPE.caption,
+        color: C.text,
+        bold: false,
+        originX: 0,
+        align: 'left',
+      });
+      row.add([icon, label]);
+      m.add(row, Math.max(120, label.height));
+    }
     m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), primary: true, onClick: () => m.close() })]);
-    return m.open();
   }
+  m.open();
+  return m;
+}
+
+/** Окно машины мечты: рисунок, этапы, следующий этап — «Собрать» (бесплатно) или сколько построек нужно. */
+export function showCar(host: WorkshopHost) {
+  const scene = host;
+  const d = host.district;
+  if (carDone(workshopNow().w, d)) return track(host, showCarDone(scene, d));
+  const m = track(host, new Modal(scene, { w: 900 }));
+  const { v, done, ribbon } = carWindow(scene, d, m);
   const stage = carStageName(d, done);
   const next = uiText(scene, 0, 0, t('car_next', { stage }), { w: m.inner, lines: 2, size: TYPE.body, color: C.text });
   m.add(next, next.height);
