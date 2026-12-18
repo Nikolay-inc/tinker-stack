@@ -9,7 +9,7 @@ import { CAR_OF, CAR_STAGES, decorType, decorVariantPrice, decorVariants, REP_TI
 import { t, tk } from '../i18n';
 import { buildCar, buyBuilding, buyRoadStep, claimTuning, removeDecor, setDecor, tuningGift, workshopNow } from '../workshopStore';
 import { richText } from './currency';
-import { Button, drawIcon, drawStar, HAND_TIP } from './draw';
+import { Button, drawIcon, drawStar, HAND_TIP, text } from './draw';
 import { Modal } from './Modal';
 import { showNotEnough } from './notEnough';
 import { C } from './theme';
@@ -480,35 +480,52 @@ export function showRoad(host: WorkshopHost) {
 export const carStageName = (d: DistrictId, i: number) => tk(carStageKey(CAR_OF[d], i));
 
 /**
- * Лента этапов (10В.2): 8 миниатюр машины по кадрам — собранные яркие, будущие затемнены, следующий — в рамке.
+ * Лента этапов (10В.2, после сборки 89 — два ряда по 4): миниатюра кадра машины в каждой ячейке (ячейка не ниже
+ * `CAR_CELL_H` — 36 pt): собранные — ярко, следующий — в жёлтой рамке, будущие — затемнены.
  */
+export const CAR_CELL_H = 108;
+export function carRibbonCells(n: number, width: number, gap = 14) {
+  const cols = Math.ceil(n / 2);
+  const cw = (width - gap * (cols - 1)) / cols;
+  const ch = Math.max(CAR_CELL_H, cw * 0.62);
+  return Array.from({ length: n }, (_, i) => ({
+    x: -width / 2 + cw / 2 + (i % cols) * (cw + gap),
+    y: (Math.floor(i / cols) - 0.5) * (ch + gap),
+    w: cw,
+    h: ch,
+  }));
+}
 function carRibbon(scene: Phaser.Scene, d: DistrictId, done: number, width: number) {
   const c = scene.add.container(0, 0);
   const n = CAR_STAGES.length;
-  const gap = 10;
-  const cw = (width - gap * (n - 1)) / n;
-  const ch = cw * 0.72;
+  const cells = carRibbonCells(n, width);
   const g = scene.add.graphics();
+  const frames = scene.add.graphics();
   c.add(g);
   for (let i = 0; i < n; i++) {
-    const x = -width / 2 + cw / 2 + i * (cw + gap);
+    const { x, y, w: cw, h: ch } = cells[i];
     const built = i < done;
     // Картинками (10В.5) — миниатюра в ячейке slot, следующий этап — жёлтая рамка подсветкой.
-    if (uiOn(scene, 'slot')) c.addAt(plate(scene, 'slot', x, 0, cw, ch, 0.3).setAlpha(built ? 1 : 0.7), 0);
+    if (uiOn(scene, 'slot')) c.add(plate(scene, 'slot', x, y, cw, ch, 0.3).setAlpha(built ? 1 : 0.75));
     else {
-      g.fillStyle(0x000000, built ? 0.35 : 0.5);
-      g.fillRoundedRect(x - cw / 2, -ch / 2, cw, ch, 12);
+      g.fillStyle(0x000000, built ? 0.3 : 0.45);
+      g.fillRoundedRect(x - cw / 2, y - ch / 2, cw, ch, 12);
     }
     if (i === done) {
-      g.lineStyle(4, 0xffc23d, 1);
-      g.strokeRoundedRect(x - cw / 2, -ch / 2, cw, ch, 12);
+      frames.lineStyle(5, 0xffc23d, 1);
+      frames.strokeRoundedRect(x - cw / 2 - 2, y - ch / 2 - 2, cw + 4, ch + 4, 14);
     }
-    const im = scene.add.image(x, ch / 2 - 6, dreamCarKey(d, i + 1)).setOrigin(0.5, 1);
-    im.setScale(Math.min((cw - 10) / im.width, (ch - 12) / im.height));
-    if (!built) im.setTint(0x8a7a6a).setAlpha(i === done ? 0.8 : 0.5);
+    const im = scene.add.image(x, y + 4, dreamCarKey(d, i + 1));
+    im.setScale(Math.min((cw - 22) / im.width, (ch - 26) / im.height));
+    if (!built) im.setTint(i === done ? 0xb8ab9c : 0x5c5248).setAlpha(i === done ? 0.95 : 0.6);
     c.add(im);
+    // Номер этапа в углу ячейки.
+    const num = text(scene, x - cw / 2 + 20, y - ch / 2 + 20, String(i + 1), TYPE.caption * 0.8, built ? '#ffd45a' : '#a89a88', true);
+    c.add(num);
   }
-  return { c, h: ch };
+  c.add(frames);
+  const h = cells[n - 1].y + cells[n - 1].h / 2 - (cells[0].y - cells[0].h / 2);
+  return { c, h };
 }
 
 /** Окно машины мечты: рисунок, этапы, следующий этап — «Собрать» (бесплатно) или сколько построек нужно. */
@@ -527,7 +544,7 @@ export function showCar(host: WorkshopHost) {
   // Под картинкой — следующий этап и условие, ниже — лента этапов миниатюрами (10В.2).
   const ribbon = () => {
     const r = carRibbon(scene, d, done, Math.min(m.inner, 820));
-    m.add(r.c, r.h + 8);
+    m.add(r.c, r.h + 12);
     const prog = uiText(scene, 0, 0, t('car_progress', { n: done, total: CAR_STAGES.length }), { w: m.inner, lines: 1, size: TYPE.caption, color: C.textDim, bold: false });
     m.add(prog, prog.height);
   };
