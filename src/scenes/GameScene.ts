@@ -398,10 +398,10 @@ export class GameScene extends Phaser.Scene {
     new Button(this, W - 90, top, { w: 120, h: 120, icon: 'restart', onClick: () => this.restartLevel() });
     if (this.daily) {
       text(this, W / 2, top - 22, t('shift_level_title'), 58, C.text, true, { w: W - 360 });
-      text(this, W / 2, top + 36, tk(`world.${this.daily.world}`), 34, C.textDim, false, { w: W - 360 });
+      text(this, W / 2, top + 36, tk(`world.${this.daily.world}`), 34, C.textDim, false, { w: W - 360 }).setShadow(0, 2, '#000', 6, true, true);
     } else {
       text(this, W / 2, top - 22, t('level_title', { n: this.level.id }), 58, C.text, true, { w: W - 360 });
-      text(this, W / 2, top + 36, tk(`level.${this.level.id}`), 34, C.textDim, false, { w: W - 360 });
+      text(this, W / 2, top + 36, tk(`level.${this.level.id}`), 34, C.textDim, false, { w: W - 360 }).setShadow(0, 2, '#000', 6, true, true);
     }
 
     // Счётчик ходов — манометр: стрелка показывает, сколько ходов осталось, цифра — точно.
