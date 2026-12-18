@@ -57,6 +57,27 @@ describe('облачко знакомства (10В.1)', () => {
     expect(p.by).toBeGreaterThan(1560);
   });
 
+  it('скины (после сборки 89): рука у вкладки «Скины», облачко — под карточками, не на слотах', () => {
+    // Снято с экрана 430×932: заголовок, «Покупки | Скины», ряд слотов, 4 карточки в 2 ряда, панель вкладок.
+    const view: Box = { x: 0, y: -210, w: 1080, h: 2341 };
+    const title = { x: 353, y: -31, w: 375, h: 92 };
+    const tabs = [{ x: 88, y: 65, w: 440, h: 103 }, { x: 552, y: 65, w: 440, h: 103 }];
+    const slots = [40, 242, 444, 646, 848].map((x) => ({ x, y: 181, w: 190, h: 103 }));
+    const cards: Box[] = [];
+    for (const y of [302, 784]) for (const x of [40, 561]) cards.push({ x, y, w: 499, h: 460 });
+    const tabBar = { x: 0, y: 1980, w: 1080, h: 400 };
+    const obs = [title, ...tabs, ...slots, ...cards, tabBar];
+    const target = { x: 540 + 232 + 150, y: 116 };
+    const p = placeTour(target, bubble, obs, view);
+    expect(p.overlap).toBe(0);
+    expect(clear(box(p), obs)).toBe(true);
+    expect(p.by - bubble.h / 2).toBeGreaterThan(1244);
+    const hand = handBox(target.x, target.y, p.hand, p.shift);
+    expect(clear(hand, [title, tabs[0], ...slots, ...cards])).toBe(true);
+    // Кончик пальца — на вкладке «Скины».
+    expect(overlapArea(hand, tabs[1])).toBeGreaterThan(0);
+  });
+
   it('облачко не выходит за экран', () => {
     for (const target of [{ x: 30, y: 200 }, { x: 1050, y: 1880 }, { x: 540, y: 60 }]) {
       const b = box(placeTour(target, bubble, [], view));

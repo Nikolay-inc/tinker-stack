@@ -20,13 +20,14 @@ export interface TourStep {
   text: string;
 }
 
-export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], delay = 600) {
+export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], delay = 600, avoid: Box[] = []) {
   if (tipSeen(id) || !steps.length) return;
   scene.time.delayedCall(delay, () => {
     if (!scene.scene.isActive()) return;
     markTip(id);
     // Тексты и кнопки экрана — до появления облачка (10В.1): пузырь и рука их не закрывают.
-    const obstacles = screenBoxes(scene);
+    // avoid — то, что не текст и не кнопка, но закрывать нельзя (карточки витрины скинов, панель вкладок).
+    const obstacles = [...screenBoxes(scene), ...avoid];
     const v = scene.cameras.main.worldView;
     const view = { x: Math.max(v.x, 0), y: v.y, w: Math.min(v.right, W) - Math.max(v.x, 0), h: v.height };
     const c = scene.add.container(0, 0).setDepth(80);
