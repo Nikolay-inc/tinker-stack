@@ -66,6 +66,11 @@ function prizeIcon(scene: Phaser.Scene, r: Give, ch: number) {
   return c;
 }
 
+/** Скин 7-го дня в клетке высотой ch: енот — портретом почти на всю высоту, машина — по ширине. */
+function skinPrize(scene: Phaser.Scene, id: string, ch: number) {
+  return skinIcon(scene, id, ch * 1.1);
+}
+
 /**
  * Неделя — 7 клеток в 2 ряда по 4 колонки: 1–4 сверху, внизу 5, 6 и 7-й день на две колонки (главный приз).
  * Забранные — значок притушен, сверху галочка; сегодня — оранжевая рамка, свет за значком и мягкая пульсация.
@@ -113,14 +118,26 @@ function weekGrid(scene: Phaser.Scene, inner: number, shownDay: number, claimed:
       g.strokeRoundedRect(-w / 2 + 3, -ch / 2 + 3, w - 6, ch - 6, 18);
     }
     const give = effective(r);
-    const icon = big ? prizeIcon(scene, give, ch) : rewardIcon(scene, give, ch * 0.46);
-    icon.setPosition(0, -ch * 0.02);
+    // Скин 7-го дня (после сборки 89): портрет или образец слева крупно, номер дня и название — справа в 2 строки
+    // (подпись под значком вылезала за рамку клетки).
+    const side = big && !!give.skin && skinById(give.skin)?.slot !== 'car';
+    const iconX = side ? -w / 2 + ch * 0.44 : 0;
+    const icon = big ? (side ? skinPrize(scene, give.skin!, ch) : prizeIcon(scene, give, ch)) : rewardIcon(scene, give, ch * 0.46);
+    icon.setPosition(iconX, side ? 0 : -ch * 0.02);
     if (done) icon.setAlpha(0.35);
     cell.add(icon);
-    cell.add(text(scene, 0, -ch / 2 + 44, String(i + 1), TYPE.body, now ? '#ffd36b' : C.textDim, true, { w: w - 20 }));
-    cell.add(text(scene, 0, ch / 2 - 44, cellLabel(give), TYPE.caption * 1.15, done ? C.textDim : '#ffd36b', true, { w: w - 20 }));
+    if (side) {
+      const left = iconX + ch * 0.38;
+      const tx = (left + w / 2 - 16) / 2;
+      const tw = w / 2 - 16 - left;
+      cell.add(text(scene, tx, -ch / 2 + 50, String(i + 1), TYPE.body, now ? '#ffd36b' : C.textDim, true, { w: tw }));
+      cell.add(text(scene, tx, 14, cellLabel(give), TYPE.caption * 1.15, done ? C.textDim : '#ffd36b', true, { w: tw, lines: 2 }));
+    } else {
+      cell.add(text(scene, 0, -ch / 2 + 44, String(i + 1), TYPE.body, now ? '#ffd36b' : C.textDim, true, { w: w - 20 }));
+      cell.add(text(scene, 0, ch / 2 - 46, cellLabel(give), TYPE.caption * (big ? 1 : 1.15), done ? C.textDim : '#ffd36b', true, { w: w - 40, lines: 1 }));
+    }
     if (done) {
-      const ck = scene.add.graphics().setPosition(0, -ch * 0.02);
+      const ck = scene.add.graphics().setPosition(iconX, -ch * 0.02);
       drawIcon(ck, 'check', ch * 0.42, C.good);
       cell.add(ck);
     }

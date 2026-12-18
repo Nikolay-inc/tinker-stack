@@ -6,7 +6,7 @@ import { drawSteelBar, drawSteelPill, drawSteelPlate, steelRivet, steelWindows }
 import { addLevelBackground } from './artLevel';
 import { keepFitted, type ViewRect } from './viewport';
 import { ordersReadyCount } from '../orders';
-import { avatarArt, faceImage, myAvatar } from './raccoon';
+import { avatarTexture, faceImage, myAvatar } from './raccoon';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { Account } from '../cloud/account';
@@ -23,7 +23,6 @@ import { C, H, W } from './theme';
 import { uiText } from './UIText';
 import { TYPE } from './typo';
 import { plate, uiImage, uiOn } from './uiArt';
-import { hasArt } from './art';
 
 type G = Phaser.GameObjects.Graphics;
 
@@ -294,8 +293,7 @@ export function tabCenter(key: Tab, y: number) {
 export function addHeader(scene: Phaser.Scene, y: number, go: (key: Tab) => void) {
   // Кнопка профиля — голова енота-аватара (этап 9.1).
   // Картинками (10В.5) — аватар avatars/avatar_N в своей рамке, без плашки кнопки.
-  const artAvatar = avatarArt(myAvatar().id);
-  const bare = !!artAvatar && hasArt(scene, artAvatar);
+  const bare = !!avatarTexture(scene, myAvatar().id);
   const prof = new Button(scene, 82, y, { w: 112, h: 112, bare, onClick: () => go('Profile') }).setDepth(21);
   prof.add(faceImage(scene, 0, bare ? 0 : 2, bare ? 124 : 118 / 1.15));
   const w = addWallet(scene, W / 2 - 20, y);

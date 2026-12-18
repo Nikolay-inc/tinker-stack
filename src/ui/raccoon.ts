@@ -313,11 +313,64 @@ export function createRaccoonTextures(scene: Phaser.Scene) {
 /** Картинка аватара (10В.5): еноты 0…5 — avatars/avatar_1..6, остальные (Хром, одежда магазина) — в коде. */
 export const avatarArt = (id: number): string | null => (id >= 0 && id < 6 ? ART.avatar(id + 1) : null);
 
+/**
+ * Металлические еноты без своей картинки (после сборки 89: «Хром» в награде дня был енотом в коде) — портрет из
+ * `avatars/avatar_1`, перекрашенный внутри рамки в металл: хром — холодная сталь, золотой — золото; красное
+ * (бандана) остаётся, по диагонали — блики. Цвета металла — `METAL_TONE`.
+ */
+const METAL_TONE: Record<number, [number, number, number, number, number, number]> = {
+  6: [215, 28, 228, 26, 240, 30],
+  10: [222, 33, 186, 26, 92, 14],
+};
+const metalKey = (id: number) => `avatar-metal-${id}`;
+
+/** Ключ текстуры портрета енота id в рисованной графике: картинка аватара или перекрашенный металл; иначе null. */
+export function avatarTexture(scene: Phaser.Scene, id: number): string | null {
+  const art = avatarArt(id);
+  if (art) return hasArt(scene, art) ? artKey(art) : null;
+  const tone = METAL_TONE[id];
+  const base = ART.avatar(1);
+  if (!tone || !hasArt(scene, base)) return null;
+  const key = metalKey(id);
+  if (scene.textures.exists(key)) return key;
+  const src = scene.textures.get(artKey(base)).getSourceImage() as HTMLImageElement;
+  const w = src.width;
+  const h = src.height;
+  const tex = scene.textures.createCanvas(key, w, h);
+  if (!tex) return null;
+  const ctx = tex.getContext();
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const R = w * 0.4;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (Math.hypot(x - w / 2, y - h / 2) >= R) continue;
+      const i = (y * w + x) * 4;
+      if (d[i + 3] === 0) continue;
+      const r = d[i] / 255;
+      const g = d[i + 1] / 255;
+      const b = d[i + 2] / 255;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      // Насыщенный красный (бандана) не трогаем.
+      if (max > 0.35 && (max - min) / max > 0.45 && r === max && (g - b) / (max - min) < 0.25) continue;
+      let l = Math.min(1, Math.max(0, (0.3 * r + 0.59 * g + 0.11 * b - 0.08) * 1.5));
+      l = Math.min(1, l + 0.35 * Math.max(0, Math.cos(((x + y) / w) * 7)) ** 12);
+      d[i] = l * tone[0] + tone[1];
+      d[i + 1] = l * tone[2] + tone[3];
+      d[i + 2] = l * tone[4] + tone[5];
+    }
+  ctx.putImageData(img, 0, 0);
+  tex.refresh();
+  return key;
+}
+
 /** Голова енота id размером size (в облачках и плашках): картинка аватара или текстура в коде. */
 export function faceImage(scene: Phaser.Scene, x: number, y: number, size: number, id = myAvatar().id): Phaser.GameObjects.Image {
-  const art = avatarArt(id);
-  if (art && hasArt(scene, art)) {
-    const img = scene.add.image(x, y, artKey(art));
+  const tex = avatarTexture(scene, id);
+  if (tex) {
+    const img = scene.add.image(x, y, tex);
     return img.setScale(size / Math.max(img.width, img.height));
   }
   createRaccoonTextures(scene);
@@ -335,9 +388,9 @@ export function addRaccoonBadge(scene: Phaser.Scene, x: number, y: number, r: nu
   const c = scene.add.container(x, y);
   // Картинками (10В.5) — первые шесть енотов — аватары avatars/avatar_1..6 в своей стальной рамке; выбранный —
   // жёлтое кольцо подсветкой, закрытый — затемнён.
-  const art = avatarArt(id);
-  if (art && hasArt(scene, art)) {
-    const img = scene.add.image(0, 0, artKey(art));
+  const tex = avatarTexture(scene, id);
+  if (tex) {
+    const img = scene.add.image(0, 0, tex);
     img.setScale((r * 2.24) / Math.max(img.width, img.height));
     if (opts.selected) {
       const ring = scene.add.graphics();
