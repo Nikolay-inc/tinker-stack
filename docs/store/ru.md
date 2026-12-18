@@ -3,7 +3,7 @@
 ## Google Play
 
 ### Title
-Tinker Stack: Гаражный пазл
+Tinker Stack: Workshop Puzzle
 
 ### Short description
 Уютный гаражный пазл: собирай гайки в шестерёнки, а шестерёнки — в колёса.
@@ -42,6 +42,9 @@ Tinker Stack — спокойная головоломка-мастерская 
 ## App Store
 
 Игры в App Store пока нет; поля — на будущее.
+
+### Название (Name)
+Tinker Stack: Workshop Puzzle
 
 ### Лицензионное соглашение (EULA)
 Стандартное соглашение Apple (Standard EULA) — своё не загружаем.

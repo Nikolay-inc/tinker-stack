@@ -3,7 +3,7 @@
 ## Google Play
 
 ### Title
-Tinker Stack: Garage Puzzle
+Tinker Stack: Workshop Puzzle
 
 ### Short description
 A cozy garage puzzle: merge nuts into gears and gears into wheels.
@@ -42,6 +42,9 @@ Free to play. Reward videos only when you choose; the shop offers coin and hint 
 ## App Store
 
 The game isn’t in the App Store yet; these fields are for later.
+
+### Name
+Tinker Stack: Workshop Puzzle
 
 ### License Agreement (EULA)
 Apple’s Standard EULA — no custom agreement.

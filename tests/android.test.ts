@@ -97,6 +97,8 @@ describe('Тексты Google Play', () => {
     const short = section(md, 'Short description');
     // Полное описание — до следующего раздела (## App Store).
     const full = (md.split('### Full description\n')[1] ?? '').split('\n## ')[0];
+    // Название — одно и то же, по-английски, на всех языках карточки.
+    expect(title).toBe('Tinker Stack: Workshop Puzzle');
     expect(title.length).toBeGreaterThan(0);
     expect(title.length).toBeLessThanOrEqual(30);
     expect(short.length).toBeGreaterThan(0);
