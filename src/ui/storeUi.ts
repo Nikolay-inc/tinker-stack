@@ -206,6 +206,8 @@ export function showBuyCoins(scene: Phaser.Scene, onClose?: () => void) {
  * карточки (значки, тексты, кнопки), — не ближе к краю.
  */
 export const CARD_IN = 40;
+/** Мелкий текст карточек магазина и скинов: ~11,3 pt на экране 375 pt (после сборки 89 было 8–9 pt). */
+export const SMALL = 34;
 
 /** Карточка витрины: картинками (10В.5) — panel_small, в стальной графике — стальная плашка, иначе — тёмная доска. */
 export function card(scene: Phaser.Scene, x: number, y: number, w: number, h: number, accent?: number) {
@@ -243,10 +245,10 @@ export function drawPurchases(scene: Phaser.Scene, area: { top: number; bottom: 
   logStoreView('shop');
   // Высоты карточек по содержимому; не влезают — сжимаются промежутки, потом карточки (не меньше 0,85).
   const noteH = app ? 0 : 96;
-  const starterH = starterAvailable() ? 220 : 0;
-  const noadsH = has('noads') || noAdsOwned() ? 190 : 0;
+  const starterH = starterAvailable() ? 250 : 0;
+  const noadsH = has('noads') || noAdsOwned() ? 260 : 0;
   const pairs = ([['hints_10', 'hints_30'], ['coins_s', 'coins_l']] as const).filter((pair) => pair.some(has));
-  const pairH = 300;
+  const pairH = 290;
   const restoreH = restoreShown() ? 120 : 0;
   const blocks = [starterH, noadsH, ...pairs.map(() => pairH)].filter(Boolean);
   const need = noteH + blocks.reduce((a, b) => a + b, 0) + restoreH;
@@ -268,7 +270,7 @@ export function drawPurchases(scene: Phaser.Scene, area: { top: number; bottom: 
     btn.setPosition(R - P - btn.buttonWidth / 2, y + h / 2);
     const tw = R - P - 20 - btn.buttonWidth - tx;
     uiText(scene, tx, y + P + 26, t('starter_title'), { w: tw, h: 52, lines: 1, size: 40, color: '#ffd36b', originX: 0, align: 'left' });
-    uiText(scene, tx, y + P + 58, t('starter_short', { n: PRODUCT_GRANTS.starter.hints ?? 0, coins: fmt(PRODUCT_GRANTS.starter.coins ?? 0) }), { w: tw, h: h - 2 * P - 62, lines: 3, size: 26, color: C.textDim, bold: false, originX: 0, originY: 0, align: 'left' });
+    uiText(scene, tx, y + P + 58, t('starter_short', { n: PRODUCT_GRANTS.starter.hints ?? 0, coins: fmt(PRODUCT_GRANTS.starter.coins ?? 0) }), { w: tw, h: h - 2 * P - 62, lines: 3, size: SMALL, color: C.textDim, bold: false, originX: 0, originY: 0, align: 'left' });
     y += h + gap;
   }
   if (noadsH) {
@@ -286,7 +288,7 @@ export function drawPurchases(scene: Phaser.Scene, area: { top: number; bottom: 
     }
     const tw = R - P - 20 - bw - tx;
     uiText(scene, tx, y + P + 24, t('store_noads'), { w: tw, h: 48, lines: 1, size: 36, originX: 0, align: 'left' });
-    uiText(scene, tx, y + P + 54, t('store_noads_descr'), { w: tw, h: h - 2 * P - 58, lines: 3, size: 24, color: C.textDim, bold: false, originX: 0, originY: 0, align: 'left' });
+    uiText(scene, tx, y + P + 54, t('store_noads_descr'), { w: tw, h: h - 2 * P - 58, lines: 4, size: SMALL, color: C.textDim, bold: false, originX: 0, originY: 0, align: 'left' });
     y += h + gap;
   }
   const half = (cw - 24) / 2;

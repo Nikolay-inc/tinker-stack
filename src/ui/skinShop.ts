@@ -15,7 +15,7 @@ import { toast } from './meta';
 import { Modal } from './Modal';
 import { showNotEnough } from './notEnough';
 import { skinIcon } from './skinPreview';
-import { card, CARD_IN } from './storeUi';
+import { card, CARD_IN, SMALL } from './storeUi';
 import { C, W } from './theme';
 import { uiText } from './UIText';
 import { TYPE } from './typo';
@@ -82,19 +82,26 @@ function drawCard(scene: Phaser.Scene, it: SkinItem, x: number, y: number, w: nu
   const top = y - h / 2;
   const inner = w - 2 * P;
   const bh = Math.round(Math.min(84, h * 0.2));
-  const ay = top + h - P - bh / 2;
+  // Мелкий текст карточки — не меньше ~11 pt на 375 (после сборки 89: редкость и «откуда» были 8–9 pt); условие
+  // получения — до 3 строк, под него полоса выше кнопки.
+  const cur = skinCurrency(it);
+  const source = !worn && !owned && !cur;
+  const perLine = (inner + 12) / (SMALL * 0.55);
+  const srcLines = source && sourceText(it).length > perLine * 1.9 ? 3 : 2;
+  const srcH = Math.round(SMALL * 1.22 * srcLines);
+  const actH = source ? srcH : bh;
+  const ay = top + h - P - actH / 2;
   const nameH = 42;
-  const rarH = 30;
-  const iconH = Math.max(80, ay - bh / 2 - 14 - rarH - nameH - 14 - (top + P));
+  const rarH = 40;
+  const iconH = Math.max(70, ay - actH / 2 - 12 - rarH - nameH - 12 - (top + P));
   // Образец рисуется по ширине size, высотой ~0,4 (детали) или ~0,7 (остальное) от неё — вписываем в полосу iconH.
   const tall = it.slot === 'pieces' ? 0.42 : 0.72;
   const icon = skinIcon(scene, it.id, Math.min(inner, iconH / tall));
   icon.setPosition(x, top + P + iconH / 2);
-  const ny = top + P + iconH + 14 + nameH / 2;
+  const ny = top + P + iconH + 12 + nameH / 2;
   uiText(scene, x, ny, tk(`skin.${it.id}`), { w: inner, h: nameH, lines: 1, size: 38, color: C.text, bold: true });
-  uiText(scene, x, ny + nameH / 2 + rarH / 2, t(`skin_rarity_${it.rarity}`), { w: inner, h: rarH, lines: 1, size: 28, color: RARITY_COLOR[it.rarity], bold: true });
+  uiText(scene, x, ny + nameH / 2 + rarH / 2, t(`skin_rarity_${it.rarity}`), { w: inner, h: rarH, lines: 1, size: SMALL, color: RARITY_COLOR[it.rarity], bold: true });
   // Действие.
-  const cur = skinCurrency(it);
   if (worn) {
     const b = new Button(scene, x, ay, { w: inner, h: bh, maxW: inner, label: t('skin_worn'), fontSize: 30, onClick: () => sfx.tap() });
     b.setEnabled(false).setName(`skin:${it.id}`);
@@ -121,7 +128,7 @@ function drawCard(scene: Phaser.Scene, it: SkinItem, x: number, y: number, w: nu
     const bw = inner - price.width - 16;
     const b = new Button(scene, 0, ay, { w: bw, h: bh, maxW: bw, label: t('skin_buy'), primary: enough, fontSize: 28, onClick: () => confirmBuy(scene, it, refresh) }).setName(`skin:${it.id}`);
     b.setX(x + inner / 2 - b.buttonWidth / 2);
-  } else uiText(scene, x, ay, sourceText(it), { w: inner, h: bh + 10, lines: 2, size: 24, color: C.textDim, bold: false });
+  } else uiText(scene, x, ay, sourceText(it), { w: inner + 12, h: srcH, lines: srcLines, size: SMALL, color: C.textDim, bold: false });
   return new Phaser.Geom.Rectangle(x - w / 2, top, w, h);
 }
 
