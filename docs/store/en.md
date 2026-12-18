@@ -47,9 +47,9 @@ The game isn’t in the App Store yet; these fields are for later.
 Apple’s Standard EULA — no custom agreement.
 
 ### Links
-- Privacy Policy URL: https://nikolay-inc.github.io/tinker-stack/privacy.html#en
-- Support URL: https://nikolay-inc.github.io/tinker-stack/terms.html#en — the page has the support email severgamessupport@gmail.com
+- Privacy Policy URL: https://nikolay-inc.github.io/legal/tinker-stack/privacy.html#en
+- Support URL: https://nikolay-inc.github.io/ — the studio site with the support email severgamessupport@gmail.com
 - Terms of Use — as the last line of the description:
 
 ### Last line of the description
-Terms of Use: https://nikolay-inc.github.io/tinker-stack/terms.html#en · Privacy Policy: https://nikolay-inc.github.io/tinker-stack/privacy.html#en
+Terms of Use: https://nikolay-inc.github.io/legal/tinker-stack/terms.html#en · Privacy Policy: https://nikolay-inc.github.io/legal/tinker-stack/privacy.html#en

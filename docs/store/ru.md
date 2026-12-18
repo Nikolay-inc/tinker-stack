@@ -47,9 +47,9 @@ Tinker Stack — спокойная головоломка-мастерская 
 Стандартное соглашение Apple (Standard EULA) — своё не загружаем.
 
 ### Ссылки
-- Политика конфиденциальности (Privacy Policy URL): https://nikolay-inc.github.io/tinker-stack/privacy.html
-- Поддержка (Support URL): https://nikolay-inc.github.io/tinker-stack/terms.html#ru — на странице почта поддержки severgamessupport@gmail.com
+- Политика конфиденциальности (Privacy Policy URL): https://nikolay-inc.github.io/legal/tinker-stack/privacy.html
+- Поддержка (Support URL): https://nikolay-inc.github.io/ — сайт студии с почтой поддержки severgamessupport@gmail.com
 - Условия использования — последней строкой описания:
 
 ### Строка в конце описания
-Условия использования: https://nikolay-inc.github.io/tinker-stack/terms.html · Политика конфиденциальности: https://nikolay-inc.github.io/tinker-stack/privacy.html
+Условия использования: https://nikolay-inc.github.io/legal/tinker-stack/terms.html · Политика конфиденциальности: https://nikolay-inc.github.io/legal/tinker-stack/privacy.html

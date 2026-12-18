@@ -2,8 +2,9 @@
 
 Этап 10А: закрытое тестирование, только Android. С этапа 11 — реклама AdMob и покупки (раздел «Этап 11» внизу). Устройство проекта — CLAUDE.md, раздел
 «Мобильное приложение Android (этап 10А)». Почта поддержки — `severgamessupport@gmail.com` (`SUPPORT_EMAIL` в
-`src/feedback.ts`), политика — https://nikolay-inc.github.io/tinker-stack/privacy.html, условия использования —
-https://nikolay-inc.github.io/tinker-stack/terms.html (сначала задеплоить `main`).
+`src/feedback.ts`), политика — https://nikolay-inc.github.io/legal/tinker-stack/privacy.html, условия использования —
+https://nikolay-inc.github.io/legal/tinker-stack/terms.html — страницы на сайте студии (репозиторий `Nikolay-inc/nikolay-inc.github.io`, папка
+`legal/tinker-stack/`): после правки `site/*.html` — `npm run legal:sync` и коммит с пушем в репозиторий сайта.
 
 ## Upload key (один раз)
 
@@ -43,9 +44,9 @@ keyPassword=<пароль ключа>
    бесплатное; принять правила. Пакет задаётся первой загрузкой: `com.severgames.tinkerstack` — после неё не меняется.
 2. **Play App Signing** — оставить включённым (Google хранит ключ приложения, наш `.jks` — только upload key).
 3. **Содержание приложения** (Policy → App content):
-   - Политика конфиденциальности: https://nikolay-inc.github.io/tinker-stack/privacy.html
-   - Статус продавца → условия использования: https://nikolay-inc.github.io/tinker-stack/terms.html
-     (страница `site/terms.html` → `terms.html` в сборке; RU/EN/UK, в игре — Профиль → «Условия использования»)
+   - Политика конфиденциальности: https://nikolay-inc.github.io/legal/tinker-stack/privacy.html
+   - Статус продавца → условия использования: https://nikolay-inc.github.io/legal/tinker-stack/terms.html
+     (исходник — `site/terms.html`, выкладка — `npm run legal:sync`; RU/EN/UK, в игре — Профиль → «Условия использования»)
    - Реклама: до этапа 11 — **нет**; с этапа 11 — **да**, рекламный ID используется (раздел «Этап 11» внизу).
    - Доступ к приложению: всё доступно без входа (аккаунт необязателен) — «Без ограничений».
    - Целевая аудитория: 13+ (не выбирать возраст до 13 — иначе нужна программа Families); привлекательность для
@@ -55,7 +56,7 @@ keyPassword=<пароль ключа>
    - **Безопасность данных (Data safety)**:
      - Собираете или передаёте данные: **да**. Все данные шифруются при передаче: **да** (HTTPS, Supabase).
      - Можно запросить удаление: **да** — в игре (Профиль → аккаунт → «Удалить аккаунт») и по ссылке
-       https://nikolay-inc.github.io/tinker-stack/privacy.html#delete
+       https://nikolay-inc.github.io/legal/tinker-stack/privacy.html#delete
      - Личная информация → **адрес электронной почты**: собирается, не передаётся третьим лицам; необязательно
        (только при создании аккаунта); цель — **управление аккаунтом**.
      - Личная информация → **ID пользователя** (ID игрока): собирается, не передаётся; обязательно, если есть

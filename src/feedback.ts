@@ -3,7 +3,7 @@
 // mailto-ссылки почтовые программы обрезают), в само письмо уходит её начало.
 
 import { Account } from './cloud/account';
-import { isNative, WEB_URL } from './platform';
+import { isNative, LEGAL_URL } from './platform';
 import { t } from './i18n';
 import { LEVELS } from './levels/index';
 import { SaveService } from './save/SaveService';
@@ -13,9 +13,9 @@ import { APP_BUILD, APP_VERSION } from './version';
 /** Почта поддержки (публичный адрес, тот же, что у Glowtrail; он же — в site/privacy.html, сверяет тест). */
 export const SUPPORT_EMAIL = 'severgamessupport@gmail.com';
 
-/** Политика конфиденциальности (site/privacy.html → privacy.html в сборке). В приложении — страница веб-версии. */
+/** Политика конфиденциальности (site/privacy.html → privacy.html в сборке). В приложении — страница на сайте студии (`LEGAL_URL`). */
 export function privacyUrl(): string {
-  return isNative() ? `${WEB_URL}privacy.html` : `${import.meta.env.BASE_URL}privacy.html`;
+  return isNative() ? `${LEGAL_URL}privacy.html` : `${import.meta.env.BASE_URL}privacy.html`;
 }
 
 /** Открыть политику: в браузере — новая вкладка, в приложении — системный браузер (внешний адрес Capacitor открывает сам). */
@@ -23,9 +23,9 @@ export function openPrivacy() {
   window.open(privacyUrl(), '_blank');
 }
 
-/** Условия использования (site/terms.html → terms.html в сборке, по образцу Glowtrail). В приложении — страница веб-версии. */
+/** Условия использования (site/terms.html → terms.html в сборке, по образцу Glowtrail). В приложении — страница на сайте студии (`LEGAL_URL`). */
 export function termsUrl(): string {
-  return isNative() ? `${WEB_URL}terms.html` : `${import.meta.env.BASE_URL}terms.html`;
+  return isNative() ? `${LEGAL_URL}terms.html` : `${import.meta.env.BASE_URL}terms.html`;
 }
 
 /** Открыть условия использования — как политику. */

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { privacyUrl, SUPPORT_EMAIL, termsUrl } from '../src/feedback';
 import { SITE_PAGES, sitePages } from '../scripts/sitePages';
+import { LEGAL_URL } from '../src/platform';
 import { backAction, openWindows, popBack, pushBack } from '../src/backNav';
 import { haptics, isVibrationOn, setVibration, WEB_PATTERNS } from '../src/haptics';
 import { createPreferencesBackend, type PrefsApi } from '../src/save/preferencesBackend';
@@ -207,6 +208,14 @@ describe('Условия использования (страница terms.html
 
   it('товары и реклама — как в игре: «Без рекламы», «Стартовый набор», восстановление, AdMob', () => {
     for (const w of ['Без рекламы', 'Стартовый набор', 'Восстановить покупки', 'No Ads', 'Starter pack', 'Restore purchases', 'Без реклами', 'Стартовий набір', 'Відновити покупки', 'AdMob', '15']) expect(html).toContain(w);
+  });
+
+  it('адреса для магазинов — на сайте студии (LEGAL_URL), в чек-листе и текстах стора те же', () => {
+    expect(LEGAL_URL).toBe('https://nikolay-inc.github.io/legal/tinker-stack/');
+    const checklist = readFileSync('docs/release-checklist.md', 'utf8');
+    expect(checklist).toContain(`${LEGAL_URL}terms.html`);
+    expect(checklist).toContain(`${LEGAL_URL}privacy.html`);
+    for (const lang of ['ru', 'en']) expect(readFileSync(`docs/store/${lang}.md`, 'utf8')).toContain(`${LEGAL_URL}terms.html`);
   });
 
   it('в веб-версии условия открываются из своей сборки', () => {
