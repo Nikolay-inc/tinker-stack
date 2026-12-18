@@ -58,7 +58,8 @@ function grid(scene: Phaser.Scene, s: ShiftStatus, width: number) {
   const c = scene.add.container(0, 0);
   const gap = 8;
   const cw = (width - gap * 6) / 7;
-  const ch = Math.max(cw * 1.35, 120);
+  // Бланк не ниже дня недели, числа и штампа под ними (на 375 штамп ложился на число).
+  const ch = Math.max(cw * 1.35, Math.round(TYPE.caption * 1.2 + TYPE.body * 1.25 + 66));
   const tagH = Math.round(TYPE.caption * 1.25 + 26);
   const rowH = tagH + ch;
   const h = rowH * 2 + gap;
@@ -98,15 +99,16 @@ function grid(scene: Phaser.Scene, s: ShiftStatus, width: number) {
     c.add(uiText(scene, x, top + TYPE.caption * 0.6, names[col], { w: cw - 8, size: TYPE.caption, color: C.ink, bold: false, lines: 1 }));
     c.add(uiText(scene, x, top + TYPE.caption * 1.2 + TYPE.body * 0.6, String(+d.day.slice(8, 10)), { w: cw - 8, size: TYPE.body, color: C.ink, bold: true, lines: 1 }));
     const m = MILESTONES.find((k) => k === i + 1);
-    const sy = y + ch / 2 - 30;
+    const sy = y + ch / 2 - 32;
     if (st === 'done') {
-      const ck = scene.add.graphics().setPosition(m ? x - cw * 0.18 : x, sy);
+      const ck = scene.add.graphics().setPosition(x, sy);
       ck.lineStyle(5, 0xc0392b, 0.9);
       ck.strokeCircle(0, 0, 22);
       drawIcon(ck, 'check', 40, 0xc0392b);
       c.add(ck);
     }
-    if (m) c.add(milestoneBadge(scene, m, s.claimed.includes(m), 26).setPosition(x + cw / 2 - 26, sy));
+    // Значок награды порога — в правом нижнем углу бланка, наполовину ниже края (после сборки 89 лежал на числе даты).
+    if (m) c.add(milestoneBadge(scene, m, s.claimed.includes(m), 24).setPosition(x + cw / 2 - 20, y + ch / 2 - 4));
   });
   return { c, h };
 }
