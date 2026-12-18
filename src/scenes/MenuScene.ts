@@ -82,6 +82,7 @@ export class MenuScene extends Phaser.Scene {
   private velocity = 0;
   private culled: Cullable[] = [];
   private worldTitle!: Phaser.GameObjects.Text;
+  private worldRibbon?: ReturnType<typeof plate>;
   private shownWorld = '';
   private current = 1;
   private syncedOnce = false;
@@ -177,8 +178,11 @@ export class MenuScene extends Phaser.Scene {
       });
     };
     this.openDaily = openDaily;
-    this.worldTitle = text(this, W / 2, topY + 100, '', 44, C.textDim, true, { w: W - 200 }).setDepth(21);
-    this.worldTitle.setShadow(0, 0, '#ff9f43', 18, true, true);
+    // Название мира (после сборки 89 сливалось с фоном): картинками — на ленте ui/ribbon, иначе — с тёмной обводкой.
+    this.worldTitle = text(this, W / 2, topY + 100, '', 44, uiOn(this, 'ribbon') ? '#fff4dc' : C.text, true, { w: W - 260 }).setDepth(21);
+    this.worldTitle.setStroke('#1a0e06', 10).setShadow(0, 3, '#000', 8, true, true);
+    this.worldRibbon = uiOn(this, 'ribbon') ? plate(this, 'ribbon', W / 2, topY + 102, 360, 92).setDepth(20) : undefined;
+    this.worldRibbon?.setVisible(false);
 
     // Все готовые уровни пройдены — «Играть» не повторяет последний, а говорит, что новые уровни скоро.
     const playNext = () => {
@@ -882,6 +886,7 @@ export class MenuScene extends Phaser.Scene {
     if (id !== this.shownWorld) {
       this.shownWorld = id;
       this.worldTitle.setText(tk(`world.${id}`));
+      this.worldRibbon?.resize(Math.min(W - 160, this.worldTitle.displayWidth + 200), 92).setVisible(true);
       // Радио — в настроении мира, который сейчас посередине экрана (этап 10.4).
       setMusicMood(worldMood(id));
     }
