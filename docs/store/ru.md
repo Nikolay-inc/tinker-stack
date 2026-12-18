@@ -38,3 +38,18 @@ Tinker Stack — спокойная головоломка-мастерская 
 • Русский, английский и украинский языки
 
 Игра бесплатная. Ролики с наградой — только по твоей кнопке; в магазине — наборы монет и подсказок и «Без рекламы».
+
+## App Store
+
+Игры в App Store пока нет; поля — на будущее.
+
+### Лицензионное соглашение (EULA)
+Стандартное соглашение Apple (Standard EULA) — своё не загружаем.
+
+### Ссылки
+- Политика конфиденциальности (Privacy Policy URL): https://nikolay-inc.github.io/tinker-stack/privacy.html
+- Поддержка (Support URL): https://nikolay-inc.github.io/tinker-stack/terms.html#ru — на странице почта поддержки severgamessupport@gmail.com
+- Условия использования — последней строкой описания:
+
+### Строка в конце описания
+Условия использования: https://nikolay-inc.github.io/tinker-stack/terms.html · Политика конфиденциальности: https://nikolay-inc.github.io/tinker-stack/privacy.html

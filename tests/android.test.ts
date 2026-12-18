@@ -74,7 +74,8 @@ describe('Тексты Google Play', () => {
     const md = readFileSync(`docs/store/${lang}.md`, 'utf8');
     const title = section(md, 'Title');
     const short = section(md, 'Short description');
-    const full = md.split('### Full description\n')[1] ?? '';
+    // Полное описание — до следующего раздела (## App Store).
+    const full = (md.split('### Full description\n')[1] ?? '').split('\n## ')[0];
     expect(title.length).toBeGreaterThan(0);
     expect(title.length).toBeLessThanOrEqual(30);
     expect(short.length).toBeGreaterThan(0);

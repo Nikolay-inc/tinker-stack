@@ -1,7 +1,8 @@
 // Приложение Android (этапы 10А.2–10А.3): сохранение в Preferences, «Назад», вибрация, политика конфиденциальности.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { privacyUrl, SUPPORT_EMAIL } from '../src/feedback';
+import { privacyUrl, SUPPORT_EMAIL, termsUrl } from '../src/feedback';
+import { SITE_PAGES, sitePages } from '../scripts/sitePages';
 import { backAction, openWindows, popBack, pushBack } from '../src/backNav';
 import { haptics, isVibrationOn, setVibration, WEB_PATTERNS } from '../src/haptics';
 import { createPreferencesBackend, type PrefsApi } from '../src/save/preferencesBackend';
@@ -176,5 +177,39 @@ describe('Политика конфиденциальности и поддер�
 
   it('в веб-версии политика открывается из своей сборки', () => {
     expect(privacyUrl()).toMatch(/privacy\.html$/);
+  });
+});
+
+describe('Условия использования (страница terms.html)', () => {
+  const html = readFileSync('site/terms.html', 'utf8');
+
+  it('сборка кладёт privacy.html и terms.html рядом с игрой', () => {
+    expect(SITE_PAGES).toEqual(expect.arrayContaining(['privacy', 'terms']));
+    const files: { fileName: string; source: string }[] = [];
+    const plugin = sitePages();
+    (plugin.generateBundle as unknown as (this: unknown) => void).call({ emitFile: (f: { fileName: string; source: string }) => files.push(f) });
+    const terms = files.find((f) => f.fileName === 'terms.html');
+    expect(terms?.source).toContain(`mailto:${SUPPORT_EMAIL}`);
+    expect(files.map((f) => f.fileName)).toContain('privacy.html');
+  });
+
+  it('три языка с якорями, разработчик, удаление аккаунта, ссылки на политику и обратно', () => {
+    for (const id of ['id="ru"', 'id="en"', 'id="uk"', 'href="#ru"', 'href="#en"', 'href="#uk"']) expect(html).toContain(id);
+    expect(html).toContain('Tinker Stack — условия использования');
+    expect(html).toContain('Sever Games');
+    expect(html).toContain('privacy.html#delete');
+    expect(html).toMatch(/Удалить аккаунт/);
+    expect(html).toMatch(/Delete account/);
+    expect(html).toMatch(/Видалити акаунт/);
+    expect(readFileSync('site/privacy.html', 'utf8')).toContain('terms.html');
+    expect(html).not.toMatch(/Glowtrail|Lumo/);
+  });
+
+  it('товары и реклама — как в игре: «Без рекламы», «Стартовый набор», восстановление, AdMob', () => {
+    for (const w of ['Без рекламы', 'Стартовый набор', 'Восстановить покупки', 'No Ads', 'Starter pack', 'Restore purchases', 'Без реклами', 'Стартовий набір', 'Відновити покупки', 'AdMob', '15']) expect(html).toContain(w);
+  });
+
+  it('в веб-версии условия открываются из своей сборки', () => {
+    expect(termsUrl()).toMatch(/terms\.html$/);
   });
 });

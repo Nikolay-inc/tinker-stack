@@ -8,7 +8,7 @@ import { getMusicVolume, getSfxVolume, isMusicOn, isMuted, setMusicOn, setMusicV
 import { Account } from '../cloud/account';
 import { AVATARS, isAvatarUnlocked } from '../core/avatars';
 import { skinOfAvatar } from '../core/skins';
-import { openPrivacy, sendFeedback } from '../feedback';
+import { openPrivacy, openTerms, sendFeedback } from '../feedback';
 import { LANGS, setLocale, systemLang, t, type Lang } from '../i18n';
 import { displayName, getProfile, levelsPassed, ownedSkins, setAvatar, totalStars } from '../profile';
 import { openedRules } from '../rules';
@@ -111,20 +111,37 @@ export class ProfileScene extends Phaser.Scene {
 
     // Поддержка и конфиденциальность.
     const sy = at(1010);
+    // Три кнопки в ряд без значков (со значками «Конфиденциальность» не помещалась и рвалась переносом).
+    // Ширины по подписям: «Написать в поддержку» и «Условия использования» — в 2 строки, «Конфиденциальность» —
+    // одно слово, ей — остаток ряда (W − 60 − промежутки).
+    const narrow = 280;
+    const wide = W - 100 - narrow * 2;
     const support = new Button(this, 0, sy, {
-      w: 400,
-      h: 104,
-      icon: 'mail',
+      w: 300,
+      h: 112,
+      maxW: narrow,
       label: t('profile_support'),
-      fontSize: 32,
+      fontSize: 30,
       onClick: () => {
         sfx.tap();
         void sendFeedback();
         this.toast(t('profile_support_copied'));
       },
     });
-    const privacy = new Button(this, 0, sy, { w: 400, h: 104, icon: 'shield', label: t('profile_privacy'), fontSize: 32, onClick: () => this.showPrivacy() });
-    layoutRow([support, privacy], W / 2, 24);
+    const privacy = new Button(this, 0, sy, { w: 300, h: 112, maxW: wide, label: t('profile_privacy'), fontSize: 30, onClick: () => this.showPrivacy() });
+    // Условия использования (страница terms.html) — рядом с «Конфиденциальностью»; ряд сжимается по ширине экрана.
+    const terms = new Button(this, 0, sy, {
+      w: 300,
+      h: 112,
+      maxW: narrow,
+      label: t('profile_terms'),
+      fontSize: 30,
+      onClick: () => {
+        sfx.tap();
+        openTerms();
+      },
+    });
+    layoutRow([support, privacy, terms], W / 2, 20);
 
     text(this, W / 2, rowY - 110, t('profile_id_version', { version: versionLabel(), id: profile.playerId.slice(0, 8) }), 28, C.textDim, false, { w: W - 160 });
 

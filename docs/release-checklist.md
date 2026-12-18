@@ -2,7 +2,8 @@
 
 Этап 10А: закрытое тестирование, только Android. С этапа 11 — реклама AdMob и покупки (раздел «Этап 11» внизу). Устройство проекта — CLAUDE.md, раздел
 «Мобильное приложение Android (этап 10А)». Почта поддержки — `severgamessupport@gmail.com` (`SUPPORT_EMAIL` в
-`src/feedback.ts`), политика — https://nikolay-inc.github.io/tinker-stack/privacy.html (сначала задеплоить `main`).
+`src/feedback.ts`), политика — https://nikolay-inc.github.io/tinker-stack/privacy.html, условия использования —
+https://nikolay-inc.github.io/tinker-stack/terms.html (сначала задеплоить `main`).
 
 ## Upload key (один раз)
 
@@ -43,6 +44,8 @@ keyPassword=<пароль ключа>
 2. **Play App Signing** — оставить включённым (Google хранит ключ приложения, наш `.jks` — только upload key).
 3. **Содержание приложения** (Policy → App content):
    - Политика конфиденциальности: https://nikolay-inc.github.io/tinker-stack/privacy.html
+   - Статус продавца → условия использования: https://nikolay-inc.github.io/tinker-stack/terms.html
+     (страница `site/terms.html` → `terms.html` в сборке; RU/EN/UK, в игре — Профиль → «Условия использования»)
    - Реклама: до этапа 11 — **нет**; с этапа 11 — **да**, рекламный ID используется (раздел «Этап 11» внизу).
    - Доступ к приложению: всё доступно без входа (аккаунт необязателен) — «Без ограничений».
    - Целевая аудитория: 13+ (не выбирать возраст до 13 — иначе нужна программа Families); привлекательность для

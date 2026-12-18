@@ -22,6 +22,16 @@ export function privacyUrl(): string {
 export function openPrivacy() {
   window.open(privacyUrl(), '_blank');
 }
+
+/** Условия использования (site/terms.html → terms.html в сборке, по образцу Glowtrail). В приложении — страница веб-версии. */
+export function termsUrl(): string {
+  return isNative() ? `${WEB_URL}terms.html` : `${import.meta.env.BASE_URL}terms.html`;
+}
+
+/** Открыть условия использования — как политику. */
+export function openTerms() {
+  window.open(termsUrl(), '_blank');
+}
 /** Сколько символов статистики кладём прямо в письмо. */
 const BODY_STATS = 1400;
 

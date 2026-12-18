@@ -38,3 +38,18 @@ PLAY YOUR WAY
 • English, Russian and Ukrainian
 
 Free to play. Reward videos only when you choose; the shop offers coin and hint packs and No Ads.
+
+## App Store
+
+The game isn’t in the App Store yet; these fields are for later.
+
+### License Agreement (EULA)
+Apple’s Standard EULA — no custom agreement.
+
+### Links
+- Privacy Policy URL: https://nikolay-inc.github.io/tinker-stack/privacy.html#en
+- Support URL: https://nikolay-inc.github.io/tinker-stack/terms.html#en — the page has the support email severgamessupport@gmail.com
+- Terms of Use — as the last line of the description:
+
+### Last line of the description
+Terms of Use: https://nikolay-inc.github.io/tinker-stack/terms.html#en · Privacy Policy: https://nikolay-inc.github.io/tinker-stack/privacy.html#en
