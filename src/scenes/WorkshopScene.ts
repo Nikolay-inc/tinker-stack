@@ -59,6 +59,10 @@ const DRAWN: readonly DistrictId[] = ['garage', 'scrapyard', 'factory'];
 /** Земля и задняя стена двора по районам: «Гараж» — бетон и кирпич, «Свалка» — земля и гофролист. */
 const YARD: Partial<Record<DistrictId, { ground: string; wall: string }>> = { scrapyard: { ground: 'ws_dirt', wall: 'ws_fence' }, factory: { ground: 'ws_factory_floor', wall: 'ws_factory_wall' } };
 const GOAL_H = 96;
+/** Строка шапки двора между стрелками районов: название района слева, полоса репутации справа. */
+const HEAD_L = SPACE.pad + 120;
+const HEAD_R = W - SPACE.pad - 124;
+const TITLE_W = 290;
 
 export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   district: DistrictId = 'garage';
@@ -302,7 +306,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
 
   private get rows() {
     const y = this.topY;
-    return { title: y + 135, rep: y + 222, goal: y + 318, bottom: y + 318 + GOAL_H / 2 };
+    // Название района и репутация — одной строкой (сборка 89: три плашки закрывали верхний ряд построек).
+    return { title: y + 135, rep: y + 135, goal: y + 240, bottom: y + 240 + GOAL_H / 2 };
   }
 
   private drawHeader() {
@@ -311,7 +316,11 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const r = this.rows;
     const d = this.district;
     const idx = DISTRICTS.indexOf(d);
-    hd.add(text(this, W / 2, r.title, tk(`world.${d}`), 60, C.text, true, { w: W - 2 * (SPACE.pad + 130) }).setShadow(0, 0, '#ffb347', 18, true, true));
+    // Закрытый район — название по центру; открытый — слева, справа от него полоса репутации.
+    const shown = this.districtShown();
+    const titleX = shown ? HEAD_L + TITLE_W / 2 : W / 2;
+    const titleW = shown ? TITLE_W : W - 2 * (SPACE.pad + 130);
+    hd.add(text(this, titleX, r.title, tk(`world.${d}`), 56, C.text, true, { w: titleW }).setShadow(0, 0, '#ffb347', 18, true, true));
     const arrow = (dir: -1 | 1) => {
       const target = DISTRICTS[idx + dir];
       const b = new Button(this, dir < 0 ? SPACE.pad + 55 : W - SPACE.pad - 55, r.title, { w: 104, h: 96, icon: 'back', onClick: () => this.switchDistrict(target) });
@@ -329,16 +338,16 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.drawGoal(r.goal);
   }
 
-  /** Полоса репутации: «Репутация N» и сколько покупок до следующих болтов. */
+  /** Полоса репутации справа от названия района: звезда с уровнем и сколько очков до следующих болтов. */
   private drawRep(y: number) {
     const rep = repNow();
-    const w = 620;
+    const x0 = HEAD_L + TITLE_W + 20;
+    const w = HEAD_R - x0;
     const h = 56;
-    const x0 = W / 2 - w / 2;
     const g = this.add.graphics();
     if (uiOn(this, 'progressFrame')) {
       // Картинками (10В.5) — рамка progress_frame и заполнение progress_fill.
-      const bar = progressBar(this, W / 2, y, w, h + 14);
+      const bar = progressBar(this, x0 + w / 2, y, w, h + 14);
       bar.set(rep.into / rep.step);
       this.header.add(bar);
     } else if (steelWindows()) {
@@ -356,11 +365,12 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       g.lineStyle(3, C.brassDark, 0.9);
       g.strokeRoundedRect(x0, y - h / 2, w, h, h / 2);
     }
+    // Уровень репутации — числом на звезде (подпись «Репутация N» — в окне по тапу).
     const star = this.add.graphics();
-    drawStar(star, x0 + 34, y, 20, C.star);
-    const label = uiText(this, x0 + 66, y, t('ws_rep', { n: rep.level }), { w: w - 230, lines: 1, size: TYPE.caption, color: '#ffffff', originX: 0, align: 'left' }).setShadow(0, 2, '#000', 4, true, true);
-    const val = richText(this, x0 + w - 90, y, `${rep.into}/${rep.step} {bolt}`, TYPE.caption, '#ffffff', true, 150);
-    const zone = this.add.zone(W / 2, y, w, h + 20).setInteractive({ useHandCursor: true });
+    drawStar(star, x0 + 6, y, 38, C.star);
+    const label = text(this, x0 + 6, y + 3, String(rep.level), TYPE.caption, '#3a1d05', true);
+    const val = richText(this, x0 + w / 2 + 22, y, `${rep.into}/${rep.step} {bolt}`, TYPE.caption, '#ffffff', true, w - 90);
+    const zone = this.add.zone(x0 + w / 2, y, w + 40, h + 20).setInteractive({ useHandCursor: true });
     zone.on('pointerup', () => !this.modal && showReputation(this));
     this.header.add([g, star, label, val, zone]);
   }
@@ -455,8 +465,17 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       // Верх двора можно опустить под шапку (район, репутация, цель): самая верхняя бирка, табличка, дорога или слот
       // украшения выходят из-под неё; над картинкой тогда видна её зеркальная копия (drawArtYard).
       const bs = this.Y.badge ?? { w: BADGE_W, h: BADGE_H, font: 30 };
+      // Рисунки построек выше своих бирок — двор опускается так, чтобы и они целиком выходили из-под шапки.
+      const v = workshopNow();
+      const spriteTop = (i: number) => {
+        const sp = this.Y.spots[i];
+        const id = districtBuildings(this.district)[i]?.id;
+        const key = id && buildingKey(id, buildingStep(v.w, id));
+        const tex = key && this.textures.exists(key) ? this.textures.get(key).getSourceImage() : null;
+        return tex ? sp.base - (tex.height * sp.scale) / ART_RES : badgeRect(sp, bs).y0;
+      };
       const highest = Math.min(
-        ...this.Y.spots.map((sp) => badgeRect(sp, bs).y0),
+        ...this.Y.spots.map((sp, i) => Math.min(badgeRect(sp, bs).y0, spriteTop(i))),
         signRect(this.Y.sign).y0,
         ...(this.Y.road ?? []).map(([, y]) => y - PATH_W / 2),
         ...this.Y.slots.map((p) => p.base - 100),
