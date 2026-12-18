@@ -171,15 +171,50 @@ export function fallBack(file: string) {
   for (const fn of fallbackHooks) fn();
 }
 
-/** Поставить в очередь загрузчика сцены картинки по именам (нет в наборе или уже загружено — пропускает). */
+/**
+ * Картинки, которые сейчас грузит загрузчик какой-то сцены (имя → промис конца его загрузки). Две сцены не ставят одну
+ * картинку дважды (после сборки 89: седан витрины на трассе ещё грузился, а мастерская ставила его снова — «Texture key
+ * already in use»).
+ */
+const inFlight = new Map<string, Promise<void>>();
+const ART_WAIT_MS = 20000;
+
+/** Промис, который выполнится, когда догрузятся картинки из names, начатые другой сценой; таких нет — null. */
+export function artInFlight(names: readonly string[]): Promise<void> | null {
+  const waits = names.map((n) => inFlight.get(n)).filter((p): p is Promise<void> => !!p);
+  return waits.length ? Promise.all(waits).then(() => undefined) : null;
+}
+
+/**
+ * Поставить в очередь загрузчика сцены картинки по именам: нет в наборе, уже загружено или уже грузится другой сценой
+ * (`artInFlight`) — пропускает.
+ */
 export function queueArt(scene: Phaser.Scene, names: readonly string[]): ArtFile[] {
   if (!artOn()) return [];
   const queued: ArtFile[] = [];
+  const mine: string[] = [];
   for (const name of names) {
     const f = byName.get(name);
-    if (!f || scene.textures.exists(artKey(name))) continue;
+    if (!f || scene.textures.exists(artKey(name)) || inFlight.has(name)) continue;
     scene.load.image(artKey(name), artUrl(f.p));
     queued.push(f);
+    mine.push(name);
+  }
+  // Загрузчик ушедшей сцены догружает начатые файлы и всё равно кладёт их в текстуры (Phaser 3.90), поэтому «грузится»
+  // заканчивается, когда текстура появилась; не появилась (ошибка, обрыв) — через ART_WAIT_MS.
+  for (const name of mine) {
+    const key = artKey(name);
+    const done = new Promise<void>((resolve) => {
+      const finish = () => {
+        scene.textures.off(`addtexture-${key}`, finish);
+        clearTimeout(timer);
+        if (inFlight.get(name) === done) inFlight.delete(name);
+        resolve();
+      };
+      const timer = setTimeout(finish, ART_WAIT_MS);
+      scene.textures.once(`addtexture-${key}`, finish);
+    });
+    inFlight.set(name, done);
   }
   return queued;
 }
@@ -196,15 +231,17 @@ export function checkLoaded(scene: Phaser.Scene, queued: readonly ArtFile[]): bo
 
 /** Догрузить картинки из `create` (например, фон мира на уровне); готово — промис выполняется. */
 export function loadArt(scene: Phaser.Scene, names: readonly string[]): Promise<void> {
+  const other = artInFlight(names);
   const queued = queueArt(scene, names);
-  if (queued.length === 0) return Promise.resolve();
-  return new Promise((resolve) => {
+  if (queued.length === 0) return other ?? Promise.resolve();
+  const own = new Promise<void>((resolve) => {
     scene.load.once('complete', () => {
       checkLoaded(scene, queued);
       resolve();
     });
     if (!scene.load.isLoading()) scene.load.start();
   });
+  return other ? Promise.all([own, other]).then(() => undefined) : own;
 }
 
 /** Набор картинок экрана загрузки (без догружаемого). */

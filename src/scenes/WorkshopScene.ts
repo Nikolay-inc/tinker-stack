@@ -30,7 +30,7 @@ import { SPACE, TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
 import { currentView, edgeRows, stretchLayout } from '../ui/viewport';
 import { applyWorkshopArt, showcaseKey, SHOWCASE_FADE, artYardOn, workshopArtNames, yardArt } from '../ui/artWorkshop';
-import { artKey, checkLoaded, hasArt as artReady, queueArt } from '../ui/art';
+import { artInFlight, artKey, checkLoaded, hasArt as artReady, loadArt, queueArt } from '../ui/art';
 import {
   ART_RES,
   buildingKey,
@@ -134,6 +134,14 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     for (const d of DRAWN) createCarTextures(this, d, this.Y.car.w);
     checkLoaded(this, this.artQueued);
     applyWorkshopArt(this);
+    // Часть картинок ещё догружает другая сцена (седан витрины на трассе) — когда придут, двор перерисуется.
+    // Не дождались (та сцена не успела начать файл) — догружаем сами.
+    artInFlight(workshopArtNames(this.district))?.then(() => (this.scene.isActive() ? loadArt(this, workshopArtNames(this.district)) : undefined)).then(() => {
+      if (!this.scene.isActive()) return;
+      applyWorkshopArt(this);
+      for (const d of DRAWN) createCarTextures(this, d, this.Y.car.w);
+      if (!this.modal) this.refresh();
+    });
     this.bottom = [];
     const go = (k: Tab) => goTab(this, k);
     const h = addHeader(this, topY, go);
