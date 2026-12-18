@@ -675,19 +675,38 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       const label = next!.bolts ? `${next!.bolts} {bolt}` : t('ws_free');
       c.add(richText(this, 0, 0, label, bs.font, can ? '#3a1d05' : C.text, true, BW - 20));
     } else {
-      const pips = this.add.graphics();
+      // Ступени (после сборки 89 — заново: кружки сливались с плашкой, первый не был виден): звёзды ступени и цена
+      // следующей. Хватает болтов — жёлтая плашка (как у цены восстановления), тёмные звёзды и «N [болт]»; не хватает — тёмная плашка,
+      // золотые звёзды с обводкой и цена светлым; «Тюнинг» (последняя ступень) — три звезды по центру.
+      const yellow = can;
+      const row = this.add.container(0, 0);
+      const sg = this.add.graphics();
+      const r = BH * 0.29;
+      const sp = r * 2.2;
       for (let k = 0; k < 3; k++) {
-        pips.fillStyle(k < step ? 0xffc23d : 0x5a4636, 1);
-        pips.fillCircle((k - 1) * 34, 0, 11);
+        const x = r + k * sp;
+        if (k < step) {
+          if (!yellow) drawStar(sg, x, 1, r * 1.32, 0x1a0e06);
+          drawStar(sg, x, 0, r, yellow ? 0x3a1d05 : 0xffc23d);
+        } else {
+          // Пустая ступень — контур звезды: тёмный на жёлтой плашке, светлый на тёмной.
+          drawStar(sg, x, 0, r * 1.1, yellow ? 0x3a1d05 : 0xb8a58e, yellow ? 0.75 : 1);
+          drawStar(sg, x, 0, r * 0.62, yellow ? 0xf7c23e : 0x2a1f17, 1);
+        }
       }
-      if (can) {
-        pips.setX(-18);
-        const up = this.add.graphics();
-        up.fillStyle(0x3a1d05, 1);
-        up.fillTriangle(54, 9, 70, 9, 62, -9);
-        c.add(up);
+      row.add(sg);
+      let w = r * 2 + sp * 2;
+      if (next) {
+        const col = can ? '#3a1d05' : '#e6d8c4';
+        w += r * 1.1;
+        const price = richText(this, 0, 0, `${next.bolts} {bolt}`, bs.font * 0.82, col, true);
+        price.setX(w + price.width / 2);
+        row.add(price);
+        w += price.width;
       }
-      c.add(pips);
+      row.each((o: Phaser.GameObjects.Components.Transform) => (o.x -= w / 2));
+      row.setScale(Math.min(1, (BW - 34) / w));
+      c.add(row);
     }
     const zone = this.add.zone(0, 0, BW, BH + 10).setInteractive({ useHandCursor: true });
     zone.on('pointerup', () => this.openBuilding(id));
