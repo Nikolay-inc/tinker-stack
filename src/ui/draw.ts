@@ -767,9 +767,9 @@ export class Button extends Phaser.GameObjects.Container {
       drawIcon(this.iconG, icon, h * 0.62, primary ? 0x3a1d05 : 0xfff4dc);
       this.iconG.setAlpha(alpha);
     }
-    // Центр лицевой части: у стальной плашки картинкой — её середина (плашка сдвинута на 4 вниз), у жёлтой — над
-    // полосой «осторожно»; иконка и подпись — на одной высоте.
-    const cy = this.face && !(this.face instanceof Phaser.GameObjects.Image) ? (primary ? -h * 0.06 : 4) : -3;
+    // Центр лицевой части: у плашки картинкой — её середина (плашка сдвинута на 4 вниз; полосы «осторожно» на жёлтой
+    // с исправлений после сборки 89 нет, низ плашки — тёмный борт); иконка и подпись — на одной высоте.
+    const cy = this.face && !(this.face instanceof Phaser.GameObjects.Image) ? (primary ? 0 : 4) : -3;
     if (this.labelT && icon) {
       // Иконка и подпись — одной группой по центру кнопки.
       const left = -(iconW + gap + labelW) / 2;
@@ -806,7 +806,7 @@ export class Button extends Phaser.GameObjects.Container {
       }
       this.face.setScale(Math.min((w * 1.12) / this.face.width, (h * 1.12) / this.face.height));
     } else {
-      // Картинка кнопки с тенью и полосой «осторожно» снизу — плашка чуть выше кнопки, подпись — над полосой.
+      // Картинка кнопки с тенью и тёмным бортом снизу — плашка чуть выше кнопки.
       const ph = h * 1.12;
       if (!this.face || this.face instanceof Phaser.GameObjects.Image) {
         this.face?.destroy();
@@ -824,7 +824,7 @@ export class Button extends Phaser.GameObjects.Container {
     this.face.setAlpha(a);
     this.facePressed?.setAlpha(a);
     if (this.labelT) {
-      this.labelT.setY(this.opts.primary ? -h * 0.06 : 4);
+      this.labelT.setY(this.opts.primary ? 0 : 4);
       if (!this.opts.primary) this.labelT.setColor('#ffffff').setShadow(0, 2, '#1a1d20', 4, true, true);
     }
     return true;
