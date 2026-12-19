@@ -16,6 +16,8 @@ import { openAuthDialog, setGameInputHooks } from './ui/AuthDialog';
 import { loadProgress, logEvent } from './storage';
 import { createTextures } from './ui/draw';
 import { repaintPieces } from './ui/artLevel';
+import { artOn, forceCodeArt } from './ui/art';
+import { currentLevel } from './ui/mapLayout';
 import { C, H, W } from './ui/theme';
 import { refreshScaleOnRotate } from './ui/viewport';
 import { recordPlayDay } from './profile';
@@ -27,6 +29,8 @@ import { Preferences } from '@capacitor/preferences';
 import { initLifecycle } from './lifecycle';
 import { createPreferencesBackend } from './save/preferencesBackend';
 import { SaveService } from './save/SaveService';
+import { patchTileSprite } from './ui/tileSprite';
+import { bootGuard, markEnter, markSettled, SETTLE_MS, type BootPlan } from './crashGuard';
 import { LANGS, setLocale, systemLang, type Locale } from './i18n';
 
 /** Готовит текстуры и решает, куда идти: новичок сразу попадает в уровень 1. */
@@ -52,9 +56,28 @@ class BootScene extends Phaser.Scene {
     const fromUrl = Math.floor(Number(new URLSearchParams(location.search).get('level')));
     // Сначала — картинки из public/art/ (этап 10Б.1, экран загрузки), потом нужный экран.
     if (fromUrl >= 1 && fromUrl <= LEVELS.length) this.scene.start('Preload', { next: 'Game', data: { levelIndex: fromUrl - 1 } });
-    else this.scene.start('Preload', { next: firstTime ? 'Game' : 'Menu', data: { levelIndex: 0 } });
+    else if (guard.safeStart) {
+      // Прошлый запуск упал на экране guard.crashedIn — сразу на текущий уровень, а не в цикл падений.
+      logEvent({ ev: 'crash_recover', id: guard.crashedIn ?? '', amount: guard.count, value: artOn() ? 'art' : 'code' });
+      const index = Math.max(0, LEVELS.findIndex((l) => l.id === currentLevel(LEVELS.map((x) => x.id), p)));
+      this.scene.start('Preload', { next: 'Game', data: { levelIndex: index } });
+    } else this.scene.start('Preload', { next: firstTime ? 'Game' : 'Menu', data: { levelIndex: 0 } });
   }
 }
+
+/** Экраны, на входе в которые ставится отметка защиты от цикла перезагрузок (`crashGuard.ts`). */
+const GUARDED = ['Preload', 'Menu', 'Game', 'Workshop', 'Shop', 'Profile', 'Stats', 'ScrapyardIntro', 'FactoryIntro'];
+
+function watchScenes(g: Phaser.Game) {
+  for (const key of GUARDED) {
+    const scene = g.scene.getScene(key);
+    if (!scene) continue;
+    scene.sys.events.on(Phaser.Scenes.Events.START, () => markEnter(key));
+    scene.sys.events.on(Phaser.Scenes.Events.CREATE, () => scene.time.delayedCall(SETTLE_MS, () => markSettled(key)));
+  }
+}
+
+let guard: BootPlan = { crashedIn: null, count: 0, safeStart: false, codeArt: false };
 
 /** Язык: ?lang=ru|en|uk|qps (qps — псевдо-язык для проверки вёрстки), иначе выбранный игроком, иначе язык системы. */
 function initLocale() {
@@ -101,6 +124,9 @@ async function boot() {
   }
   initLocale();
   await fontsReady();
+  guard = bootGuard();
+  if (guard.codeArt) forceCodeArt();
+  patchTileSprite();
   game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
@@ -119,6 +145,7 @@ async function boot() {
     banner: false,
     scene: [BootScene, PreloadScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene, RulesScene, ScrapyardIntroScene, FactoryIntroScene],
   });
+  game.events.once(Phaser.Core.Events.READY, () => watchScenes(game));
   // Поворот экрана: Phaser иногда не замечает новый размер — перечитываем сами (из Glowtrail).
   refreshScaleOnRotate(game);
   // Звук и «гаражное радио» (этап 10.4): первое касание разрешает звук.

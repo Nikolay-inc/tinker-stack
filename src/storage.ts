@@ -184,6 +184,7 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   skin_equip: 'скин надет',
   skin_grant: 'скин получен',
   art_fallback: 'картинка не загрузилась — графика в коде',
+  crash_recover: 'прошлый запуск упал — сразу уровень',
   ad_offer_show: 'предложен ролик',
   ad_unavailable: 'ролика нет',
   ad_reward: 'досмотрел ролик',
@@ -216,6 +217,7 @@ export function eventLine(e: LogEvent): string {
     e.coins !== undefined && `+${e.coins} монет, +${e.bolts ?? 0} болтов`,
     e.method,
     e.ev === 'art_fallback' && e.id,
+    e.ev === 'crash_recover' && `экран ${e.id}, раз подряд ${e.amount ?? 1}, графика ${e.value ?? ''}`,
     e.what && `${e.what} ${e.id ?? ''}${e.step !== undefined ? ` ступень ${e.step}` : ''}${e.price ? ` −${e.price} ${e.currency === 'coins' ? 'монет' : 'болтов'}` : ''}`,
   ]
     .filter(Boolean)

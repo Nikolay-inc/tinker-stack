@@ -45,7 +45,7 @@ import {
   type Prop,
   type Zone,
 } from '../ui/mapLayout';
-import { createMapTextures, GROUND_TILE, groundKey, LIGHT_AT, propKey } from '../ui/mapScenery';
+import { createMapTextures, groundKey, LIGHT_AT, propKey } from '../ui/mapScenery';
 import { WORLD_SIZE } from '../levels/worlds';
 import { ART, artKey, hasArt, loadArt } from '../ui/art';
 import { applyWorkshopArt, carArtNames } from '../ui/artWorkshop';
@@ -331,16 +331,14 @@ export class MenuScene extends Phaser.Scene {
     const { pos, height } = this.layout;
     this.gateX = this.layout.gates.map((gy) => roadX(this.layout, gy));
 
-    // Земля участков (кирпич, утоптанная земля, бетон): полоса мира от ворот до ворот, кусками — для отсечения.
+    // Земля участков (кирпич, утоптанная земля, бетон): одна полоса мира от ворот до ворот.
     const edges = [height + 600, ...this.layout.gates, -600];
     for (let wi = 0; wi < edges.length - 1; wi++) {
       const zone = SLOTS[wi * WORLD_SIZE].world.id as Zone;
-      for (let y0 = edges[wi + 1]; y0 < edges[wi]; y0 += GROUND_TILE * 4) {
-        const h = Math.min(GROUND_TILE * 4, edges[wi] - y0);
-        const ts = this.add.tileSprite(-W, y0, W * 3, h, groundKey(zone)).setOrigin(0, 0);
-        ts.tilePositionY = y0;
-        this.addCulled(ts, y0, y0 + h);
-      }
+      const y0 = edges[wi + 1];
+      const ts = this.add.tileSprite(-W, y0, W * 3, edges[wi] - y0, groundKey(zone)).setOrigin(0, 0);
+      ts.tilePositionY = y0;
+      this.addCulled(ts, y0, edges[wi]);
     }
 
     this.buildRoad(pos);
@@ -375,7 +373,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /**
-   * Участок мира от y0 до y1: земля плиткой на всю ширину, кусками по высоте экрана (для отсечения), и дорога —
+   * Участок мира от y0 до y1: земля плиткой на всю ширину одной полосой, и дорога —
    * змейкой по кривой (`drawCurvedRoad`) или прямая по оси. Над воротами (blend) земля и дорога мира выше заходят
    * на мир ниже и тают за BLEND — у ворот дорога прямая, поэтому полоса перехода тоже прямая.
    */
@@ -397,7 +395,9 @@ export class MenuScene extends Phaser.Scene {
       }
     };
     const curved = this.curve.length > 0;
-    for (let y = y0; y < y1; y += 1920) strip(y, Math.min(1920, y1 - y), !curved);
+    // Одна полоса на мир: у каждого TileSprite своя копия плитки в видеопамяти (~8 МБ у плитки земли), полосы по
+    // высоте экрана на всю трассу стоили ~200 МБ. GPU рисует только видимую часть полосы — резать её незачем.
+    strip(y0, y1 - y0, !curved);
     if (curved) this.drawCurvedRoad(zone, y0, y1);
     if (blend) strip(y1, BLEND, true, [1, 0]);
   }

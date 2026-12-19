@@ -78,6 +78,7 @@ export type EventType =
   | 'order_claim'
   /** Картинка не загрузилась — игра перешла на графику в коде (этап 10Б.1), id — имя картинки. */
   | 'art_fallback'
+  | 'crash_recover'
   // Реклама и покупки (этап 11.1, имена — как в Glowtrail).
   | 'ad_offer_show'
   | 'ad_unavailable'

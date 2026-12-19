@@ -24,7 +24,7 @@ export interface ArtFile {
 
 export type ArtMode = 'art' | 'code';
 /** Почему графика в коде: флаг в адресе, картинок нет, картинка не загрузилась. */
-export type ArtReason = 'flag' | 'empty' | 'load_error';
+export type ArtReason = 'flag' | 'empty' | 'load_error' | 'crash';
 
 const EXT = /\.(png|webp|jpe?g)$/i;
 
@@ -163,6 +163,15 @@ export function onArtFallback(fn: () => void) {
 }
 
 /** Картинка не загрузилась — дальше вся игра в графике в коде, в лог — что не загрузилось. */
+/**
+ * Запуск без картинок: прошлые запуски подряд падали на одном экране (`crashGuard.ts`) — графика в коде просит
+ * в разы меньше памяти. Только до загрузки картинок (зовёт `main.ts` до создания игры).
+ */
+export function forceCodeArt() {
+  if (state.mode === 'code') return;
+  state = { mode: 'code', reason: 'crash' };
+}
+
 export function fallBack(file: string) {
   if (state.mode === 'code') return;
   state = { mode: 'code', reason: 'load_error' };
