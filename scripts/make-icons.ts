@@ -1,6 +1,6 @@
 // npm run icons — иконка и заставка приложения из кода (этап 10А.3, по образцу Glowtrail). Рисунок —
 // scripts/icon-art.ts: голова енота-механика в кепке, гаечный ключ, стальной стеллаж. SVG → PNG через sharp, дальше
-// `capacitor-assets generate --android` нарежет размеры иконки; монохромный слой (тематические значки Android 13+)
+// `capacitor-assets generate --android` (и `--ios`, если есть ios/) нарежет размеры иконки; монохромный слой (тематические значки Android 13+)
 // и значок заставки (SplashScreen API) — здесь же, их capacitor-assets не делает. Заодно — public/favicon.svg.
 //
 // Адаптивная иконка Android: фон (стеллаж) и передний слой (енот с ключом) в одном масштабе (ADAPTIVE_K), чтобы
@@ -12,7 +12,7 @@
 // по-прежнему из кода. Нет файла — иконка из кода, как раньше.
 
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { BG, doc, head, rack, S, scaled, vignette, wrench } from './icon-art';
 
@@ -112,6 +112,14 @@ execSync(`npx capacitor-assets generate --android --iconBackgroundColor '${BG}' 
 if (keep !== null) writeFileSync(manifest, keep);
 console.log('✓ capacitor-assets: размеры для Android');
 patchAdaptive();
+// iOS (если платформа добавлена): иконка 1024 без прозрачности и заставка Splash.imageset — из тех же assets/.
+const SPLASH = 'ios/App/App/Assets.xcassets/Splash.imageset';
+if (existsSync('ios/App')) {
+  execSync(`npx capacitor-assets generate --ios --iconBackgroundColor '${BG}' --splashBackgroundColor '${BG}' --splashBackgroundColorDark '${BG}'`, { stdio: 'ignore' });
+  // Шаблон Capacitor кладёт свои splash-2732x2732*.png — каталог на них не ссылается, убираем.
+  for (const f of readdirSync(SPLASH)) if (f.startsWith('splash-')) rmSync(`${SPLASH}/${f}`);
+  console.log('✓ capacitor-assets: иконка и заставка iOS');
+}
 
 /**
  * После capacitor-assets (он переписывает mipmap-anydpi-v26/ic_launcher*.xml и форматирование манифеста):

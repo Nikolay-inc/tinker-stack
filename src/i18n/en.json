@@ -643,5 +643,6 @@
   "ws_step_1": "Restored",
   "ws_step_2": "Upgraded",
   "ws_step_3": "Tuned",
-  "ws_step_great": "Great!"
+  "ws_step_great": "Great!",
+  "att_description": "This lets us show ads that are more relevant to you. The game works the same either way."
 }

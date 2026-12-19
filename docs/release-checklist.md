@@ -131,3 +131,34 @@ Google в AAB остаются только в `classes.dex` — констан�
 форма согласия UMP Tinker Stack, ролик и межстраничная загружаются с боевых блоков (эмулятор — тестовое устройство,
 объявление с пометкой «Test Ad»), «×2» в окне победы удваивает монеты. Покупки на эмуляторе без Google Play не
 проверить (`BILLING_UNAVAILABLE`) — проверять на телефоне тестера лицензий из закрытого теста.
+
+## iOS — TestFlight
+
+Вне кода (уже сделано): App ID `com.severgames.tinkerstack` (In-App Purchase), команда R457T4MLSR; в App Store Connect —
+приложение «Tinker Stack: Workshop Puzzle» (Apple ID 6849354771) и 6 покупок с теми же ID, что в Google Play; RevenueCat —
+Tinker Stack iOS, entitlement `no_ads` = noads + starter; AdMob — iOS-приложение, блоки и сообщение GDPR.
+
+Перед каждой загрузкой:
+
+1. `npm run build:app` — номер сборки +1 (`app-build.json` и `CURRENT_PROJECT_VERSION` в `project.pbxproj`), веб-часть `--mode app`.
+2. `npx cap sync ios`.
+3. `npm run ios:check` — версия и номер, команда и подпись, Bundle ID, Info.plist (имя «Tinker Stack», `GADApplicationIdentifier`
+   = `VITE_ADMOB_IOS_APP`, ATT на ru/en/uk, SKAdNetwork, шифрование, портрет, UIScene), PrivacyInfo.xcprivacy, иконка 1024 без
+   прозрачности; в бандле `ios/App/App/public` — только боевые блоки iOS и ключ `appl_…`, без `ca-app-pub-3940256099942544` и `test_…`.
+4. Архив и загрузка (Xcode с аккаунтом команды R457T4MLSR, автоматическая подпись):
+   - `xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath artifacts/ios/tinkerstack-<версия>-<сборка>.xcarchive -allowProvisioningUpdates archive`
+   - `xcodebuild -exportArchive -archivePath artifacts/ios/tinkerstack-<версия>-<сборка>.xcarchive -exportOptionsPlist artifacts/ios/ExportOptions.plist -exportPath artifacts/ios/export -allowProvisioningUpdates`
+     (`ExportOptions.plist`: `method` app-store-connect, `destination` upload, `teamID` R457T4MLSR, `signingStyle` automatic)
+   - или Xcode → Product → Archive → Distribute App → App Store Connect → Upload.
+   Предупреждения «Upload Symbols Failed» для GoogleMobileAds и UserMessagingPlatform — нормально (Google не отдаёт их dSYM).
+5. После загрузки закоммитить `app-build.json` и `project.pbxproj`. Номер сборки общий с Android — растёт с каждой сборкой любой платформы.
+
+### Сборка 62 — первая в TestFlight (19.12.2026)
+
+- Загружена в App Store Connect (Upload succeeded). Боевые блоки AdMob iOS, ключ RevenueCat `appl_…`.
+- Симулятор (iPhone, Release): запуск, форма GDPR (сообщение Tinker Stack), затем системный запрос ATT с нашим текстом;
+  после согласия AdMob загрузил ролик с боевого блока; в магазине все 6 товаров с ценами из App Store. Покупки — не проверены
+  (нужен sandbox-аккаунт на устройстве).
+- Дальше в App Store Connect: дождаться обработки сборки, ответить на вопрос об экспортном шифровании (уже NO в Info.plist),
+  добавить тестеров TestFlight; анкета App Privacy — по `ios/App/App/PrivacyInfo.xcprivacy` и `site/privacy.html`
+  (отслеживание — да, реклама AdMob с IDFA при разрешении ATT).

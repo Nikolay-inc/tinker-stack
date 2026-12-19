@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "postinstall": "patch-package",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:app": "npm run version:bump && tsc --noEmit && vite build --mode app",
@@ -21,7 +22,9 @@
     "sim-economy": "vite-node scripts/sim-economy.ts",
     "i18n-check": "vite-node scripts/i18n-check.ts",
     "android:bundle": "vite-node scripts/android-bundle.ts",
-    "android:check": "vite-node scripts/android-check.ts"
+    "android:check": "vite-node scripts/android-check.ts",
+    "ios:strings": "vite-node scripts/ios-strings.ts",
+    "ios:check": "vite-node scripts/ios-check.ts"
   },
   "dependencies": {
     "@capacitor-community/admob": "7.2.0",
@@ -29,6 +32,7 @@
     "@capacitor/app": "7.1.2",
     "@capacitor/core": "7.6.10",
     "@capacitor/haptics": "7.0.5",
+    "@capacitor/ios": "7.6.10",
     "@capacitor/preferences": "7.0.4",
     "@capacitor/splash-screen": "7.0.5",
     "@fontsource/russo-one": "5.3.0",
@@ -40,6 +44,7 @@
     "@capacitor/assets": "3.0.5",
     "@capacitor/cli": "7.6.10",
     "@types/node": "^20.19.43",
+    "patch-package": "8.0.1",
     "typescript": "^5.9.3",
     "vite": "^6.4.6",
     "vite-node": "^3.2.4",

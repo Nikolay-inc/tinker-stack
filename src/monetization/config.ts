@@ -83,3 +83,9 @@ export const AD_RETRY_MS = 60_000;
 /** Ролик не загрузился — повторная загрузка в фоне через 30–60 с (случайно, чтобы не биться в SDK ровно по таймеру). */
 export const AD_RELOAD_MIN_MS = 30_000;
 export const AD_RELOAD_MAX_MS = 60_000;
+
+/**
+ * Текст системного запроса ATT (NSUserTrackingUsageDescription) — ключ i18n; `npm run ios:strings` пишет его
+ * на всех языках в ios/App/App/<язык>.lproj/InfoPlist.strings, тест сверяет файлы с переводами.
+ */
+export const ATT_TEXT_KEY = 'att_description';

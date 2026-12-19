@@ -343,6 +343,10 @@ export async function showPrivacyOptions(): Promise<ConsentResult | null> {
 export async function startAds() {
   if (!ads.supported || noAdsOwned()) return;
   const c = await ads.gatherConsent();
+  // iOS: системный запрос ATT — после формы Google UMP (как в Glowtrail); статус — не дольше 5 с, чтобы зависший
+  // нативный вызов не держал рекламу. Реклама с идентификатором — только если игрок разрешит, игра — одинаково.
+  const att = await Promise.race([ads.trackingStatus(), new Promise<'unsupported'>((res) => setTimeout(() => res('unsupported'), 5000))]);
+  if (att === 'notDetermined') await ads.requestTracking();
   if (c.canRequestAds) await ads.start();
 }
 
