@@ -974,6 +974,25 @@ function rivetSmall(ctx: Ctx, x: number, y: number) {
   ctx.fill();
 }
 
+/**
+ * Крупный образец украшения для окна выбора: тот же рисунок, что на дворе, но в 2,5 раза чётче (на дворе — ×2, в
+ * карточке окна он втрое крупнее). Ключ начинается с ws_ — уход из мастерской его удаляет (releaseWorkshopArt).
+ */
+export function decorPreviewKey(scene: Phaser.Scene, type: string, v: number): string {
+  const key = `ws_decorbig_${type}_${v}`;
+  if (scene.textures.exists(key)) return key;
+  const draw = DECOR_ART[type];
+  if (!draw) return decorTexKey(type, v);
+  const R = 5;
+  const tex = scene.textures.createCanvas(key, DW * R, DH * R)!;
+  const ctx = tex.getContext();
+  ctx.scale(R, R);
+  groundShadow(ctx, 30, 74, 22, 3, 0.35);
+  draw(ctx, v);
+  tex.refresh();
+  return key;
+}
+
 export function createDecorTextures(scene: Phaser.Scene) {
   for (const [type, draw] of Object.entries(DECOR_ART)) {
     for (let v = 0; v < 5; v++) {

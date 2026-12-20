@@ -182,7 +182,7 @@
   "decor_owned": "Куплено",
   "decor_placed": "Стоит",
   "decor_remove": "Убрать",
-  "decor_text": "Выбери вариант — купленный ставится бесплатно",
+  "decor_text": "Купленное ставится бесплатно",
   "default_name": "Механик",
   "done": "Готово",
   "double_coins_ad": "×2: ещё +{n} {coin}",

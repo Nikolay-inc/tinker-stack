@@ -18,7 +18,7 @@ import { C } from './theme';
 import { TYPE } from './typo';
 import { uiText } from './UIText';
 import { carStageKey } from './carFrames';
-import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, createYardTextures, decorTexKey, dreamCarKey, roadKey } from './workshopArt';
+import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, createYardTextures, decorPreviewKey, dreamCarKey, roadKey } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
 import { card, plate, uiOn } from './uiArt';
 import { artOn } from './art';
@@ -260,41 +260,61 @@ export function showDecor(host: WorkshopHost, slot: number) {
   m.addTitle(title, title.height);
   const hint = uiText(scene, 0, 0, t('decor_text'), { w: m.inner, lines: 2, size: TYPE.caption, color: C.textDim, bold: false });
   m.add(hint, hint.height);
-  const gap = 14;
-  const cw = Math.min(160, (m.inner - gap * (n - 1)) / n);
-  const ch = 230;
+  // Карточки крупные (после аудита сборки 65): три варианта — один ряд во всю ширину окна, 4–5 — два ряда (3 + 1–2).
+  // Сверху — крупный образец украшения, под ним — плашка: цена, «Куплено» или «Стоит» (стоящий — в зелёной рамке).
+  const gap = 20;
+  const cw = Math.floor((m.inner - gap * 2) / 3);
+  const ch = 330;
+  const plateH = 66;
   const cards = Array.from({ length: n }, (_, k) => {
     const c = scene.add.container(0, 0);
     const owned = decorOwned(v.w, d, slot, k);
+    const on = k === placed;
     const g = scene.add.graphics();
     const pl = card(scene, 0, 0, cw, ch, 0.4);
-    if (pl) {
-      c.add(pl);
-      if (k === placed) {
-        g.lineStyle(5, 0x9be37a, 1);
-        g.strokeRoundedRect(-cw / 2 + 3, -ch / 2 + 3, cw - 6, ch - 6, 14);
-      }
-    } else {
-      g.fillStyle(k === placed ? 0x3d5a24 : 0x2a1c12, 1);
+    if (pl) c.add(pl);
+    else {
+      g.fillStyle(on ? 0x3d5a24 : 0x2a1c12, 1);
       g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
-      g.lineStyle(4, k === placed ? 0x9be37a : C.brassDark, 1);
+      g.lineStyle(4, C.brassDark, 1);
       g.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
     }
-    const img = scene.add.image(0, -ch / 2 + 16, decorTexKey(type, k)).setOrigin(0.5, 0);
-    img.setScale(Math.min((cw - 20) / img.width, 140 / img.height));
-    const price = decorVariantPrice(d, k);
-    const label =
-      k === placed
-        ? uiText(scene, 0, ch / 2 - 34, t('decor_placed'), { w: cw - 12, lines: 1, size: TYPE.caption, color: '#9be37a' })
-        : owned
-          ? uiText(scene, 0, ch / 2 - 34, t('decor_owned'), { w: cw - 12, lines: 1, size: TYPE.caption, color: C.text })
-          : richText(scene, 0, ch / 2 - 34, `${price.amount} {${price.currency === 'coins' ? 'coin' : 'bolt'}}`, TYPE.caption, '#ffe8b0', true, cw - 12);
+    if (on || owned) {
+      g.lineStyle(on ? 8 : 4, 0x9be37a, on ? 1 : 0.55);
+      g.strokeRoundedRect(-cw / 2 + 4, -ch / 2 + 4, cw - 8, ch - 8, 18);
+    }
+    // Образец — всё место над плашкой.
+    const top = -ch / 2 + 26;
+    const ph = ch - 26 - 22 - plateH - 16;
+    const img = scene.add.image(0, top + ph / 2, decorPreviewKey(scene, type, k));
+    img.setScale(Math.min((cw - 56) / img.width, ph / img.height));
+    const py = ch / 2 - 22 - plateH / 2;
+    const pw = cw - 44;
+    const back = uiOn(scene, 'pill') ? plate(scene, 'pill', 0, py, pw, plateH) : null;
+    if (!back) {
+      g.fillStyle(0x120a05, 0.75);
+      g.fillRoundedRect(-pw / 2, py - plateH / 2, pw, plateH, plateH / 2);
+    }
+    const parts: Phaser.GameObjects.GameObject[] = [g, img];
+    if (back) parts.splice(0, 0, back);
+    if (on || owned) {
+      const color = on ? '#9be37a' : '#e8f0d0';
+      const label = uiText(scene, 0, py, t(on ? 'decor_placed' : 'decor_owned'), { w: pw - 78, lines: 1, size: TYPE.caption, color });
+      const tick = scene.add.graphics();
+      drawIcon(tick, 'check', 34, on ? 0x9be37a : 0xe8f0d0);
+      label.setX(20);
+      tick.setPosition(20 - label.width / 2 - 26, py);
+      parts.push(label, tick);
+    } else {
+      const price = decorVariantPrice(d, k);
+      parts.push(richText(scene, 0, py, `${price.amount} {${price.currency === 'coins' ? 'coin' : 'bolt'}}`, TYPE.caption, '#ffe8b0', true, pw - 24));
+    }
     const zone = scene.add.zone(0, 0, cw, ch).setInteractive({ useHandCursor: true });
     zone.on('pointerup', () => pickDecor(host, m, slot, k));
-    c.add([g, img, label, zone]);
+    c.add([...parts, zone]);
     return { obj: c, w: cw };
   });
-  m.row(cards, ch, 24);
+  for (let i = 0; i < cards.length; i += 3) m.row(cards.slice(i, i + 3), ch, gap);
   const btns = [new Button(scene, 0, 0, { w: 280, h: 120, label: t('decor_done'), primary: true, onClick: () => m.close() })];
   if (placed >= 0)
     btns.unshift(

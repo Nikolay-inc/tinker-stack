@@ -182,7 +182,7 @@
   "decor_owned": "Owned",
   "decor_placed": "Placed",
   "decor_remove": "Remove",
-  "decor_text": "Pick a style — the ones you own are free to place",
+  "decor_text": "Owned styles are placed for free",
   "default_name": "Mechanic",
   "done": "Done",
   "double_coins_ad": "×2: +{n} more {coin}",
