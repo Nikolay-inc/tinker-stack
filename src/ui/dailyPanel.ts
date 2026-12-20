@@ -10,7 +10,7 @@ import { ownsSkin, skinById } from '../core/skins';
 import { claimDaily, dailyAvailable, dailyStreak } from '../daily';
 import { fmt, t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
-import { iconObj, richText } from './currency';
+import { iconObj } from './currency';
 import { ART, artKey, hasArt } from './art';
 import { plate, uiOn } from './uiArt';
 import { Button, drawIcon, text } from './draw';
@@ -122,8 +122,8 @@ function weekGrid(scene: Phaser.Scene, inner: number, shownDay: number, claimed:
     // (подпись под значком вылезала за рамку клетки).
     const side = big && !!give.skin && skinById(give.skin)?.slot !== 'car';
     const iconX = side ? -w / 2 + ch * 0.44 : 0;
-    const icon = big ? (side ? skinPrize(scene, give.skin!, ch) : prizeIcon(scene, give, ch)) : rewardIcon(scene, give, ch * 0.46);
-    icon.setPosition(iconX, side ? 0 : -ch * 0.02);
+    const icon = big ? (side ? skinPrize(scene, give.skin!, ch) : prizeIcon(scene, give, ch)) : rewardIcon(scene, give, ch * 0.4);
+    icon.setPosition(iconX, side ? 0 : ch * 0.03);
     if (done) icon.setAlpha(0.35);
     cell.add(icon);
     if (side) {
@@ -133,15 +133,15 @@ function weekGrid(scene: Phaser.Scene, inner: number, shownDay: number, claimed:
       cell.add(text(scene, tx, -ch / 2 + 50, String(i + 1), TYPE.body, now ? '#ffd36b' : C.textDim, true, { w: tw }));
       cell.add(text(scene, tx, 14, cellLabel(give), TYPE.caption * 1.15, done ? C.textDim : '#ffd36b', true, { w: tw, lines: 2 }));
     } else {
-      cell.add(text(scene, 0, -ch / 2 + 44, String(i + 1), TYPE.body, now ? '#ffd36b' : C.textDim, true, { w: w - 20 }));
-      cell.add(text(scene, 0, ch / 2 - 46, cellLabel(give), TYPE.caption * (big ? 1 : 1.15), done ? C.textDim : '#ffd36b', true, { w: w - 40, lines: 1 }));
+      cell.add(text(scene, 0, -ch / 2 + 52, String(i + 1), TYPE.body, now ? '#ffd36b' : C.textDim, true, { w: w - 20 }));
+      cell.add(text(scene, 0, ch / 2 - 40, cellLabel(give), TYPE.caption * (big ? 1 : 1.15), done ? C.textDim : '#ffd36b', true, { w: w - 40, lines: 1 }));
     }
     if (done) {
-      const ck = scene.add.graphics().setPosition(iconX, -ch * 0.02);
+      const ck = scene.add.graphics().setPosition(iconX, side ? 0 : ch * 0.04);
       drawIcon(ck, 'check', ch * 0.42, C.good);
       cell.add(ck);
     }
-    if (now) scene.tweens.add({ targets: cell, scale: 1.05, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    if (now) scene.tweens.add({ targets: cell, scale: 1.03, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     c.add(cell);
   });
   // Сегодняшняя клетка — поверх соседей (пульсирует и чуть вылезает за свой край).
@@ -172,11 +172,7 @@ export function showDaily(scene: Phaser.Scene, onClose: () => void) {
     head.add([face, title]);
     m.add(head, 130);
   }
-  if (!claimed) {
-    const today = effective(DAILY[shownDay - 1]);
-    m.add(rewardIcon(scene, today, 130), 130);
-    m.add(richText(scene, 0, 0, dailyLabel(today), TYPE.title, '#ffd36b', true, m.inner), TYPE.title + 10);
-  }
+  // Сегодняшняя награда — только в своей клетке недели (после аудита сборки 65 она дублировалась крупно над сеткой).
   const week = weekGrid(scene, m.inner, shownDay, claimed);
   m.add(week.c, week.h, 28);
   // Пояснение — под неделей, над кнопкой.
