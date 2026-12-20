@@ -8,9 +8,11 @@ import { myAvatar } from './raccoon';
  * Рисованный енот в позе — только у енота по умолчанию (синий комбинезон, как на картинках): у остальных аватаров
  * свой цвет комбинезона, они остаются в графике в коде. null — рисовать прежнего енота.
  */
-export function raccoonArt(scene: Phaser.Scene, pose: RaccoonPose): string | null {
+export function raccoonArt(scene: Phaser.Scene, pose: RaccoonPose, mascot = false): string | null {
   const name = ART.raccoon(pose);
-  return myAvatar().id === 0 && hasArt(scene, name) ? artKey(name) : null;
+  // mascot — енот-механик мастерской (окно победы, «Почти!», праздник постройки): рисованный у любого аватара.
+  // Без этого у игрока с другим аватаром (сборка 65 на iPhone) в окне победы енота не было вовсе.
+  return (mascot || myAvatar().id === 0) && hasArt(scene, name) ? artKey(name) : null;
 }
 
 /** Размер текстуры «голова и плечи» в круге (как `raccoon_face_<id>`). */

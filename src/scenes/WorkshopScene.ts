@@ -895,7 +895,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
 
   /** Енот радуется рядом с машиной (поза cheer; у аватаров не по умолчанию — енот в коде). */
   private cheer(car: Phaser.GameObjects.Image, ch: number) {
-    const key = raccoonArt(this, 'cheer') ?? raccoonKey(myAvatar().id);
+    const key = raccoonArt(this, 'cheer', true) ?? raccoonKey(myAvatar().id);
     const left = car.x - car.displayWidth / 2 > 160;
     const x = left ? car.x - car.displayWidth / 2 - 30 : car.x + car.displayWidth / 2 + 30;
     const r = this.add.image(x, car.y + 6, key).setOrigin(0.5, 1).setFlipX(!left);
@@ -1056,7 +1056,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     // Потом — яркое окно «Восстановлено!» с постройкой крупно (надпись над постройкой на краю экрана не помещалась).
     this.time.delayedCall(900, () => {
       if (!this.scene.isActive()) return;
-      showStepDone(this, id, to, raccoonArt(this, 'cheer'), () => this.afterStep(from));
+      showStepDone(this, id, to, raccoonArt(this, 'cheer', true), () => this.afterStep(from));
     });
   }
 

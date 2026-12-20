@@ -2388,7 +2388,7 @@ export class GameScene extends Phaser.Scene {
   /** Плашка с текстом — реплика енота-механика: его голова слева от текста (этап 9.1). */
   /** Рисованный енот в позе (только енот по умолчанию — см. artRaccoon.ts) или null. */
   private raccoonPose(pose: RaccoonPose) {
-    return raccoonArt(this, pose);
+    return raccoonArt(this, pose, true);
   }
 
   private raccoonSays(str: string) {
@@ -2823,25 +2823,32 @@ export class GameScene extends Phaser.Scene {
       m.add(row, RH, SPACE.gap);
       return;
     }
-    const gap = 40;
+    // Пара «значок + число» плотно (зазор 14), между парами — явный зазор 80; обе пары — по центру места.
+    // Ширина значка — видимая (у болта картинка узкая в квадратной рамке), а не размер рамки.
+    const GAP_IN = 14;
+    const gap = 80;
     const items = parts.map((p) => {
       const c = this.add.container(0, 0);
       const ig = iconObj(this, p.kind, 0, 0, 58);
-      const label = text(this, 76, 0, t('plus_n', { n: p.n }), 100, p.color).setOrigin(0, 0.5);
+      const iw = 'displayWidth' in ig && ig.displayWidth > 0 ? ig.displayWidth : 116;
+      const label = text(this, iw / 2 + GAP_IN, 0, t('plus_n', { n: p.n }), 100, p.color).setOrigin(0, 0.5);
       label.setShadow(0, 4, '#000000', 6, true, true);
       c.add([ig, label]);
-      return { c, ig, label, n: p.n, w: 76 + label.width };
+      return { c, ig, label, n: p.n, iw, w: iw + GAP_IN + label.width };
     });
-    // Две награды — одна под другой (крупно), одна — по центру своего места.
+    // Две награды при еноте — одна под другой (крупно), иначе — в строку.
     const stack = pose && items.length > 1;
-    const wMax = Math.max(...items.map((it) => it.w));
+    // В столбик значки — по одной оси, числа — с одного края.
+    const iwMax = Math.max(...items.map((it) => it.iw));
+    if (stack) for (const it of items) it.label.setX(iwMax / 2 + GAP_IN);
+    const wMax = Math.max(...items.map((it) => (stack ? iwMax + GAP_IN + it.label.width : it.w)));
     const total = stack ? wMax : items.reduce((a, it) => a + it.w, 0) + gap * (items.length - 1);
     const k = Math.min(1, (span - 20) / Math.max(1, total));
     let x = x0 + span / 2 - (total * k) / 2;
     items.forEach((it, i) => {
-      if (stack) it.c.setPosition(x0 + span / 2 - (wMax * k) / 2 + 58 * k, (i - 0.5) * 140);
+      if (stack) it.c.setPosition(x0 + span / 2 - (wMax * k) / 2 + (iwMax / 2) * k, (i - 0.5) * 140);
       else {
-        it.c.setPosition(x + 58 * k, 0);
+        it.c.setPosition(x + (it.iw / 2) * k, 0);
         x += (it.w + gap) * k;
       }
       it.c.setScale(0);
