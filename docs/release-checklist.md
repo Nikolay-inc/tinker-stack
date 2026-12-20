@@ -73,7 +73,7 @@ keyPassword=<пароль ключа>
    почта — `severgamessupport@gmail.com`; сайт — https://nikolay-inc.github.io/tinker-stack/
 5. **Закрытое тестирование** (Test and release → Testing → Closed testing): создать трек, страны — все или нужные;
    **тестеры** — список адресов Google (или Google-группа); загрузить AAB из `artifacts/android/`, название
-   выпуска — `0.1.0 (<сборка>)`, заметки — что проверить. Отправить на **проверку** (Publishing overview → Send for
+   выпуска — `<версия> (<сборка>)`, заметки — что проверить. Отправить на **проверку** (Publishing overview → Send for
    review; первая проверка — до нескольких дней).
 6. После проверки — **ссылка для тестеров** на странице трека («Join on the web»). Отправить её с приглашением ниже.
 7. Личный аккаунт разработчика, созданный после ноября 2023: для выхода в рабочую версию нужно не меньше
@@ -174,3 +174,8 @@ Tinker Stack iOS, entitlement `no_ads` = noads + starter; AdMob — iOS-прил
 - Android AAB 63 — те же исправления (`artifacts/android/tinkerstack-0.1.0-63.aab`).
 - Проверить на телефоне: свежая установка из TestFlight → 3 уровня → «В меню» → мастерская → трасса, 5 кругов;
   и поверх сборки 62 со «застрявшим» сохранением — запуск должен сразу открыть трассу.
+
+### Сборка 64 — версия 1.0.0 для App Store (20.12.2026)
+
+- Версия приложения — 1.0.0 (как версия в App Store Connect): `package.json` → `MARKETING_VERSION` iOS и `versionName`
+  Android. Номер сборки — общий счётчик (`app-build.json`). Загружена в App Store Connect (Upload succeeded).
