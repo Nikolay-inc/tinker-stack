@@ -308,11 +308,13 @@ export function showDecor(host: WorkshopHost, slot: number) {
     if (back) parts.splice(0, 0, back);
     if (on || owned) {
       const color = on ? '#9be37a' : '#e8f0d0';
-      const label = uiText(scene, 0, py, t(on ? 'decor_placed' : 'decor_owned'), { w: pw - 64, lines: 1, size: 36, minScale: 0.95, color });
+      const label = uiText(scene, 0, py, t(on ? 'decor_placed' : 'decor_owned'), { w: pw - 54, lines: 1, size: 34, minScale: 1, color });
       const tick = scene.add.graphics();
-      drawIcon(tick, 'check', 34, on ? 0x9be37a : 0xe8f0d0);
-      label.setX(20);
-      tick.setPosition(20 - label.width / 2 - 26, py);
+      drawIcon(tick, 'check', 28, on ? 0x9be37a : 0xe8f0d0);
+      // Галочка и подпись — одной группой по центру плашки.
+      const lw = label.width * label.scaleX;
+      label.setX(17);
+      tick.setPosition(17 - lw / 2 - 20, py);
       parts.push(label, tick);
     } else {
       const price = decorVariantPrice(d, k);

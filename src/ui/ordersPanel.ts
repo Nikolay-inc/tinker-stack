@@ -101,7 +101,7 @@ function card(scene: Phaser.Scene, w: number, q: Order, onClaim: () => void) {
   c.add([name, task]);
   // Большой заказ недели — лента на верхней кромке карточки.
   if (q.big) {
-    const label = uiText(scene, 0, 0, t('orders_big'), { w: w * 0.55, lines: 1, size: TYPE.caption, color: '#3a1d05' });
+    const label = uiText(scene, 0, 0, t('orders_big'), { w: w * 0.7, lines: 1, size: 36, minScale: 0.95, color: '#3a1d05' });
     const lw = label.width * label.scaleX + 36;
     label.setPosition(0, -h / 2 + 2);
     if (uiOn(scene, 'ribbon')) {
