@@ -44,7 +44,7 @@ import {
   hasArt,
   roadKey,
 } from '../ui/workshopArt';
-import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, PATH_W, roadPart, SIGN_H, SIGN_W, signRect, type YardLayout } from '../ui/workshopLayout';
+import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, PATH_W, roadPart, signRect, type YardLayout } from '../ui/workshopLayout';
 import { yardRoadKey } from '../ui/yardRoad';
 import { buildingName, carStageName, drawLampAt, showBuilding, showStepDone, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
 import { tuningGift, workshopNow } from '../workshopStore';
@@ -64,6 +64,9 @@ const GOAL_H = 96;
 const HEAD_L = SPACE.pad + 120;
 const HEAD_R = W - SPACE.pad - 124;
 const TITLE_W = 290;
+
+/** Радиус кружка слота в режиме «Украсить» (единицы экрана). */
+const MARK_R = 36;
 
 export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   district: DistrictId = 'garage';
@@ -91,6 +94,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   editMode = false;
   private decorImgs = new Map<number, Phaser.GameObjects.Image>();
   private bottom: Button[] = [];
+  /** Отметки режима «Украсить» (кружки слотов и табличка дороги) с центром в единицах карты и радиусом на экране. */
+  private marks: { obj: Phaser.GameObjects.Container; y: number; r: number }[] = [];
 
   constructor() {
     super('Workshop');
@@ -196,6 +201,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       this.mapY = Phaser.Math.Clamp(y, this.scrollMin, this.scrollMax);
       this.map.setY(this.mapY);
       this.scrolled = true;
+      this.updateMarks();
     };
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       this.dragMoved = false;
@@ -500,6 +506,13 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
         ...this.Y.slots.map((p) => p.base - 100),
       );
       const maxY = Math.max(yTop, this.rows.bottom + 24 - highest * s);
+      // «Украсить»: двор поднимается ещё выше, чтобы нижние слоты и табличка дороги вышли из-под кнопки «Готово»
+      // (под низом двора — продолжение тёмного пола витрины, drawArtYard).
+      if (this.editMode) {
+        const lowest = Math.max(...this.Y.slots.map((p) => p.base - DECOR_H / 2), this.Y.sign.y);
+        const need = this.marksBottom() - MARK_R - 16 - lowest * s;
+        return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY: Math.min(minY, need), maxY, ext: { top: 0, bottom: 0, side: 0 } };
+      }
       return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY, maxY, ext: { top: 0, bottom: 0, side: 0 } };
     }
     // Двор в коде — между шапкой и нижним рядом кнопок, края до экрана добиты стеной и землёй (ext).
@@ -570,7 +583,9 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     });
     items.push({ base: this.Y.car.base, add: () => this.drawCar() });
     items.sort((p, q) => p.base - q.base).forEach((it) => it.add());
-    for (const [i, b] of list.entries()) map.add(this.badge(b.id, i));
+    // В «Украсить» бирок построек нет: режим про украшения, бирки закрывали кружки слотов.
+    if (!this.editMode) for (const [i, b] of list.entries()) map.add(this.badge(b.id, i));
+    this.marks = [];
     if (this.editMode) this.drawEditMarkers();
     return { x: a.x, y: this.mapY, w: MAP_W * a.s, h: this.Y.h * a.s };
   }
@@ -646,6 +661,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     if (top >= this.Y.h) return;
     const key = showcaseKey(this, this.Y.h - top, this.Y.car.base - top);
     this.map.add(this.add.image(0, top - SHOWCASE_FADE, key).setOrigin(0));
+    // Пол витрины ниже двора — видно, когда в «Украсить» двор поднят над кнопкой «Готово».
+    this.map.add(this.add.rectangle(0, this.Y.h, MAP_W, 900, 0x16110e).setOrigin(0));
   }
 
   /** Бирка под постройкой: цена (следующая к восстановлению), замок (руины не по очереди) или ступени. */
@@ -713,67 +730,94 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     return c;
   }
 
-  /** «Украсить»: кружки слотов (пустой — «+», занятый — кольцо) и таблички дорог со ступенью и ценой. */
+  /** «Украсить»: кружки слотов (пустой — «+», занятый — кольцо) и табличка дороги со ступенями и ценой. */
   private drawEditMarkers() {
     const v = workshopNow();
+    // Отметки — в размере экрана, а не двора (на узком экране двор мельче): кружок с зоной нажатия ≥ 44 pt,
+    // цена на табличке не мельче 34.
+    const k = 1 / this.mapS;
     this.Y.slots.forEach((p, slot) => {
       const filled = decorPlaced(v.w, this.district, slot) >= 0;
-      const c = this.add.container(p.x, p.base - DECOR_H / 2);
+      const y = p.base - DECOR_H / 2;
+      const c = this.add.container(p.x, y).setScale(k);
       const g = this.add.graphics();
       if (filled) {
-        g.lineStyle(4, 0x9be37a, 0.9);
-        g.strokeCircle(0, 0, 40);
+        g.lineStyle(5, 0x9be37a, 0.95);
+        g.strokeCircle(0, 0, MARK_R + 4);
       } else {
-        g.fillStyle(0x000000, 0.45);
-        g.fillCircle(0, 0, 30);
-        g.lineStyle(4, 0xffd45a, 1);
-        g.strokeCircle(0, 0, 30);
+        g.fillStyle(0x000000, 0.5);
+        g.fillCircle(0, 0, MARK_R);
+        g.lineStyle(5, 0xffd45a, 1);
+        g.strokeCircle(0, 0, MARK_R);
         g.fillStyle(0xffd45a, 1);
-        g.fillRect(-12, -3, 24, 6);
-        g.fillRect(-3, -12, 6, 24);
-        this.tweens.add({ targets: c, scale: 1.1, duration: 600 + (slot % 4) * 90, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+        g.fillRect(-15, -4, 30, 8);
+        g.fillRect(-4, -15, 8, 30);
+        this.tweens.add({ targets: c, scale: k * 1.1, duration: 600 + (slot % 4) * 90, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
       }
-      const zone = this.add.zone(0, 0, 80, 80).setInteractive({ useHandCursor: true });
+      const zone = this.add.zone(0, 0, 132, 132).setInteractive({ useHandCursor: true });
       zone.on('pointerup', () => this.openDecor(slot));
       c.add([g, zone]);
       this.map.add(c);
+      this.marks.push({ obj: c, y, r: MARK_R + 8 });
     });
     {
       // Табличка дороги двора (одна на район): участки кружками по покрытию и цена следующего.
       const p = this.Y.sign;
       const steps = roadSteps(v.w, this.district);
       const step = Math.min(...steps);
-      const c = this.add.container(p.x, p.y);
+      const SW = 200;
+      const SH = 76;
+      const c = this.add.container(p.x, p.y).setScale(k);
       const g = this.add.graphics();
       // Картинками (10В.5) — табличка на карточке panel_small, готовая дорога — зелёный оттенок, иначе синий.
-      const pl = card(this, 0, 0, SIGN_W, SIGN_H, 0.35);
+      const pl = card(this, 0, 0, SW, SH, 0.35);
       if (pl) c.add(pl.setTint(step >= 3 ? 0x9fd88a : 0x8fb8ee));
       else {
         g.fillStyle(0x000000, 0.4);
-        g.fillRoundedRect(-SIGN_W / 2 + 3, -SIGN_H / 2 + 5, SIGN_W, SIGN_H, 12);
+        g.fillRoundedRect(-SW / 2 + 3, -SH / 2 + 5, SW, SH, 12);
         g.fillStyle(step >= 3 ? 0x3d5a24 : 0x2f6fb0, 1);
-        g.fillRoundedRect(-SIGN_W / 2, -SIGN_H / 2, SIGN_W, SIGN_H, 12);
+        g.fillRoundedRect(-SW / 2, -SH / 2, SW, SH, 12);
         g.lineStyle(3, 0xf2efe6, 1);
-        g.strokeRoundedRect(-SIGN_W / 2 + 5, -SIGN_H / 2 + 5, SIGN_W - 10, SIGN_H - 10, 9);
+        g.strokeRoundedRect(-SW / 2 + 5, -SH / 2 + 5, SW - 10, SH - 10, 9);
       }
       c.add(g);
       if (step >= 3) {
         const ok = this.add.graphics();
-        drawIcon(ok, 'check', 36, 0xffffff);
+        drawIcon(ok, 'check', 40, 0xffffff);
         c.add(ok);
       } else {
         const SEG = [0x14324f, 0xb9a184, 0x5c5752, 0xffd45a];
-        steps.forEach((s, k) => {
+        steps.forEach((s, i) => {
           g.fillStyle(SEG[s], 1);
-          g.fillCircle(-SIGN_W / 2 + 18 + (k % 2) * 16, (k < 2 ? -8 : 8), 6);
+          g.fillCircle(-SW / 2 + 32 + (i % 2) * 20, i < 2 ? -10 : 10, 7);
         });
         const price = roadNextPrice(v.w, this.district) ?? 0;
-        c.add(richText(this, 18, 0, `${price}{coin}`, 26, '#ffffff', true, SIGN_W - 62));
+        c.add(richText(this, 26, 0, `${price}{coin}`, 36, '#ffffff', true, SW - 84));
       }
-      const zone = this.add.zone(0, 0, SIGN_W, SIGN_H + 10).setInteractive({ useHandCursor: true });
+      const zone = this.add.zone(0, 0, SW, 132).setInteractive({ useHandCursor: true });
       zone.on('pointerup', () => this.openRoad());
       c.add(zone);
       this.map.add(c);
+      this.marks.push({ obj: c, y: p.y, r: 66 });
+    }
+    this.updateMarks();
+  }
+
+  /** Верх нижнего ряда кнопок (в мировых координатах). */
+  private marksBottom() {
+    return this.rowY - 118 - 55 - 10;
+  }
+
+  /** Отметки «Украсить» под шапкой или под кнопкой «Готово» прячутся: прокрутка выводит их на открытое место. */
+  private updateMarks() {
+    const top = this.rows.bottom + 10;
+    const bottom = this.marksBottom();
+    for (const m of this.marks) {
+      const y = this.mapY + m.y * this.mapS;
+      const show = y - m.r > top && y + m.r < bottom;
+      m.obj.setVisible(show);
+      const z = m.obj.list.find((o) => o instanceof Phaser.GameObjects.Zone) as Phaser.GameObjects.Zone | undefined;
+      if (z?.input) z.input.enabled = show;
     }
   }
 
