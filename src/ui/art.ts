@@ -253,6 +253,18 @@ export function loadArt(scene: Phaser.Scene, names: readonly string[]): Promise<
   return other ? Promise.all([own, other]).then(() => undefined) : own;
 }
 
+/** Картинки трассы (земля миров и декор) — грузятся на старте; мастерская их освобождает (`releaseTrackArt`). */
+export const trackArtNames = () => preloadNames().filter((n) => n.startsWith('track/'));
+
+/**
+ * Освободить трассу на время мастерской (сборка 64): картинки `track/` и нарезанные из них холсты `track_*`.
+ * На iPhone трасса и мастерская вместе выгружали WebView. Трасса при входе догружает их снова (`MenuScene.preload`).
+ */
+export function releaseTrackArt(scene: Phaser.Scene) {
+  const tex = scene.textures;
+  for (const key of tex.getTextureKeys()) if (key.startsWith('art:track/') || key.startsWith('track_')) tex.remove(key);
+}
+
 /** Набор картинок экрана загрузки (без догружаемого). */
 export const preloadNames = () => preloadList(files).map((f) => artName(f.p));
 export const ART_FILES: readonly ArtFile[] = files;

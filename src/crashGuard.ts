@@ -1,9 +1,10 @@
 // Защита от цикла перезагрузок (сборка 62, iOS). Если система выгружает страницу (WebView) при входе на экран —
 // например, не хватило памяти, — приложение загружается заново, сохранение ведёт на тот же экран, и игрок застревает
 // в кругу «загрузка → чёрный экран → загрузка». Поэтому перед тяжёлым экраном пишем отметку «вхожу в X», а когда
-// экран спокойно проработал несколько секунд, — стираем. Отметка осталась при запуске — прошлый запуск умер
-// на этом экране: ведём игрока на безопасный экран (уровень), со второго раза подряд — ещё и графика в коде
-// (без картинок памяти нужно в разы меньше).
+// экран спокойно проработал несколько секунд, — стираем. Отметка осталась при запуске — прошлый запуск умер на этом
+// экране. Игра всё равно открывается как обычно — трасса с картинками (мастерскую, магазин и прочее сама не открывает),
+// кроме двух случаев (сборка 64): упала сама трасса — открываем текущий уровень; дважды подряд упала загрузка
+// картинок — этот один запуск без картинок. Любой экран, спокойно проработавший SETTLE_MS, сбрасывает счётчики.
 
 export const GUARD_KEY = 'tinker-stack.guard';
 /** Сколько экран должен проработать, чтобы считаться «вошли благополучно». */
@@ -25,9 +26,9 @@ export interface BootPlan {
   crashedIn: string | null;
   /** Сколько раз подряд на нём падали. */
   count: number;
-  /** Не вести на этот экран сразу — открыть уровень. */
+  /** Не открывать трассу — упала она: сразу текущий уровень. */
   safeStart: boolean;
-  /** Отключить картинки на этот запуск. */
+  /** Этот запуск — без картинок: дважды подряд упала их загрузка. */
   codeArt: boolean;
 }
 
@@ -48,24 +49,23 @@ export function parseRecord(raw: string | null): GuardRecord {
 /** Запуск: что делать по отметке прошлого запуска. Возвращает и новую запись (отметка снята, счётчик учтён). */
 export function planBoot(rec: GuardRecord, now: number): { plan: BootPlan; next: GuardRecord } {
   const crashedIn = rec.entering && now - rec.at >= 0 && now - rec.at < STALE_MS ? rec.entering : null;
-  const crashes = { ...rec.crashes };
-  if (crashedIn) crashes[crashedIn] = (crashes[crashedIn] ?? 0) + 1;
-  const count = crashedIn ? crashes[crashedIn] : 0;
-  // Без картинок — со второго падения подряд на том же экране (один раз могли просто закрыть приложение).
-  const codeArt = !!crashedIn && count >= 2;
-  const safeStart = !!crashedIn && crashedIn !== 'Game';
-  return { plan: { crashedIn, count, safeStart, codeArt }, next: { entering: null, at: 0, crashes } };
+  // Падения подряд — только на одном экране: упали на другом — счёт заново.
+  const count = crashedIn ? (rec.crashes[crashedIn] ?? 0) + 1 : 0;
+  // Без картинок — только если падает сама загрузка картинок, со второго раза подряд (один раз могли просто закрыть
+  // приложение) и на один запуск: следующий снова пробует картинки.
+  const codeArt = crashedIn === 'Preload' && count >= 2;
+  const crashes: Record<string, number> = crashedIn && !codeArt ? { [crashedIn]: count } : {};
+  return { plan: { crashedIn, count, safeStart: crashedIn === 'Menu', codeArt }, next: { entering: null, at: 0, crashes } };
 }
 
 /** Вход в экран: отметка «вхожу». */
 export const enterScene = (rec: GuardRecord, key: string, now: number): GuardRecord => ({ ...rec, entering: key, at: now });
 
-/** Экран проработал SETTLE_MS: отметку снять, счётчик падений этого экрана — обнулить. */
+/** Экран проработал SETTLE_MS — запуск удачный: отметку этого экрана снять, счётчики падений — обнулить. */
 export function settleScene(rec: GuardRecord, key: string): GuardRecord {
-  if (rec.entering !== key && !rec.crashes[key]) return rec;
-  const crashes = { ...rec.crashes };
-  delete crashes[key];
-  return { entering: rec.entering === key ? null : rec.entering, at: rec.entering === key ? 0 : rec.at, crashes };
+  const mine = rec.entering === key;
+  if (!mine && Object.keys(rec.crashes).length === 0) return rec;
+  return { entering: mine ? null : rec.entering, at: mine ? 0 : rec.at, crashes: {} };
 }
 
 // ---------------------------------------------------------------------------

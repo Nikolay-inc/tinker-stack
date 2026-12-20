@@ -47,7 +47,7 @@ import {
 } from '../ui/mapLayout';
 import { createMapTextures, groundKey, LIGHT_AT, propKey } from '../ui/mapScenery';
 import { WORLD_SIZE } from '../levels/worlds';
-import { ART, artKey, hasArt, loadArt } from '../ui/art';
+import { ART, artKey, checkLoaded, hasArt, loadArt, queueArt, trackArtNames, type ArtFile } from '../ui/art';
 import { applyWorkshopArt, carArtNames } from '../ui/artWorkshop';
 import { BLEND, BOX_H, CHALLENGE_BOX_H, decorName, decorPlan, GROUND, groundScale, roadCx, ROAD_W as ART_ROAD_W, ROAD_X, trackLayout, type CurvePoint } from '../ui/trackArt';
 import { raccoonArt } from '../ui/artRaccoon';
@@ -96,7 +96,14 @@ export class MenuScene extends Phaser.Scene {
     super('Menu');
   }
 
+  /** Картинки трассы, если их освободила мастерская (`releaseTrackArt`); обычно уже загружены — очередь пустая. */
+  private trackQueued: ArtFile[] = [];
+  preload() {
+    this.trackQueued = queueArt(this, trackArtNames());
+  }
+
   create() {
+    checkLoaded(this, this.trackQueued);
     this.carTap = null;
     // «Свалка» открылась (уровень 30 пройден или пропущен) и в ней есть уровни — сначала сцена въезда (один раз).
     const prog = loadProgress();

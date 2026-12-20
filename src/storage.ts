@@ -184,7 +184,7 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   skin_equip: 'скин надет',
   skin_grant: 'скин получен',
   art_fallback: 'картинка не загрузилась — графика в коде',
-  crash_recover: 'прошлый запуск упал — сразу уровень',
+  crash_recover: 'прошлый запуск упал',
   ad_offer_show: 'предложен ролик',
   ad_unavailable: 'ролика нет',
   ad_reward: 'досмотрел ролик',

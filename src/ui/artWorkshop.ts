@@ -18,14 +18,15 @@ const carKind = (d: DistrictId) => CAR_OF[d];
 
 /**
  * Картинки мастерской — догружаются при входе в мастерскую (isLazy: workshop/, cars/): двор и постройки открытого
- * района (без района — всех; смена района перезапускает сцену и догружает свой) и машины мечты всех районов.
+ * района (без района — всех; смена района перезапускает сцену и догружает свой) и его машина мечты.
  */
 export function workshopArtNames(only?: DistrictId): string[] {
   const of = (d: DistrictId) =>
     d === 'garage'
       ? [ART.yard, ...GARAGE_BUILDINGS.flatMap((n) => [ART.building(n), ART.ruins(n), ART.restored(n)])]
       : [ART.districtYard(d), ...districtArtNames(d).flatMap((n) => [ART.restored(n, d), ART.ruins(n, d)])];
-  return [...(only ? [only] : DISTRICTS).flatMap(of), ...CAR_KINDS.flatMap(carArtNames)];
+  // Машина — только своего района (сборка 64): кадры всех трёх машин — ещё ~25 МБ холстов и картинок.
+  return [...(only ? [only] : DISTRICTS).flatMap(of), ...(only ? [carKind(only)] : CAR_KINDS).flatMap(carArtNames)];
 }
 
 /** Основа ступеней 1–3 постройки: у «Гаража» — `restored/` или общая картинка, у остальных районов — `restored/`. */
@@ -128,6 +129,18 @@ function drawCarStage(scene: Phaser.Scene, ctx: Ctx, w: number, h: number, kind:
   if (!name) return false;
   drawCarFrame(ctx, w, h, img(scene, name), s);
   return true;
+}
+
+/**
+ * Освободить мастерскую (уход со сцены, сборка 64): холсты `ws_*` (постройки, машины, двор, дорога, украшения) и
+ * картинки `workshop/` и `cars/`. На iPhone мастерская с трассой и уровнем в памяти выгружала WebView. Нужное снова
+ * создаётся при входе (мастерская — `create` и `preload`, трасса — машина «Гаража» в `addRaccoon`).
+ */
+export function releaseWorkshopArt(scene: Phaser.Scene) {
+  const tex = scene.textures;
+  for (const key of tex.getTextureKeys())
+    if (key.startsWith('ws_') || key.startsWith('art:workshop/') || key.startsWith('art:cars/')) tex.remove(key);
+  done.clear();
 }
 
 let hooked = false;

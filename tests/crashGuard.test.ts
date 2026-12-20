@@ -8,36 +8,48 @@ describe('защита от цикла перезагрузок', () => {
     expect(plan).toEqual({ crashedIn: null, count: 0, safeStart: false, codeArt: false });
   });
 
-  it('упал на трассе — первый раз уровень с картинками, второй подряд — без картинок', () => {
+  it('упала трасса — открываем уровень, и всегда с картинками', () => {
     let rec = enterScene(emptyRecord(), 'Menu', 1000);
     let r = planBoot(rec, 3000);
-    expect(r.plan).toMatchObject({ crashedIn: 'Menu', count: 1, safeStart: true, codeArt: false });
+    expect(r.plan).toEqual({ crashedIn: 'Menu', count: 1, safeStart: true, codeArt: false });
     expect(r.next.entering).toBeNull();
     rec = enterScene(r.next, 'Menu', 5000);
     r = planBoot(rec, 6000);
-    expect(r.plan).toMatchObject({ crashedIn: 'Menu', count: 2, safeStart: true, codeArt: true });
+    expect(r.plan).toEqual({ crashedIn: 'Menu', count: 2, safeStart: true, codeArt: false });
   });
 
-  it('трасса проработала спокойно — счётчик её падений обнуляется', () => {
-    let rec = planBoot(enterScene(emptyRecord(), 'Menu', 0), 10).next;
-    expect(rec.crashes.Menu).toBe(1);
+  it('упала мастерская (или магазин, уровень) — обычная трасса с картинками', () => {
+    for (const key of ['Workshop', 'Shop', 'Profile', 'Game']) {
+      let rec = emptyRecord();
+      for (let i = 1; i <= 3; i++) {
+        const r = planBoot(enterScene(rec, key, i * 100), i * 100 + 10);
+        expect(r.plan).toEqual({ crashedIn: key, count: i, safeStart: false, codeArt: false });
+        rec = r.next;
+      }
+    }
+  });
+
+  it('удачный экран — запуск удачный: счётчики падений обнуляются', () => {
+    let rec = planBoot(enterScene(emptyRecord(), 'Workshop', 0), 10).next;
+    expect(rec.crashes.Workshop).toBe(1);
     rec = settleScene(enterScene(rec, 'Menu', 100), 'Menu');
     expect(rec).toEqual(emptyRecord());
-    expect(planBoot(rec, 200).plan.crashedIn).toBeNull();
+    expect(planBoot(enterScene(rec, 'Workshop', 200), 210).plan.count).toBe(1);
   });
 
-  it('успех другого экрана не обнуляет падения трассы (иначе снова круг)', () => {
-    let rec = planBoot(enterScene(emptyRecord(), 'Menu', 0), 10).next;
-    rec = settleScene(enterScene(rec, 'Game', 20), 'Game');
-    rec = enterScene(rec, 'Menu', 30);
-    expect(planBoot(rec, 40).plan).toMatchObject({ count: 2, codeArt: true });
+  it('падение на другом экране — счёт подряд заново', () => {
+    const rec = planBoot(enterScene(emptyRecord(), 'Preload', 0), 10).next;
+    expect(planBoot(enterScene(rec, 'Workshop', 20), 30).plan.count).toBe(1);
   });
 
-  it('упал экран загрузки — уровень, без картинок со второго раза; упал уровень — открываем уровень как обычно', () => {
+  it('загрузка картинок падает второй раз подряд — один запуск без картинок, следующий снова с ними', () => {
     const first = planBoot(enterScene(emptyRecord(), 'Preload', 0), 10);
-    expect(first.plan).toMatchObject({ codeArt: false, safeStart: true });
-    expect(planBoot(enterScene(first.next, 'Preload', 20), 30).plan).toMatchObject({ codeArt: true, count: 2 });
-    expect(planBoot(enterScene(emptyRecord(), 'Game', 0), 10).plan).toMatchObject({ crashedIn: 'Game', safeStart: false, codeArt: false });
+    expect(first.plan).toEqual({ crashedIn: 'Preload', count: 1, safeStart: false, codeArt: false });
+    const second = planBoot(enterScene(first.next, 'Preload', 20), 30);
+    expect(second.plan).toMatchObject({ codeArt: true, count: 2 });
+    expect(second.next.crashes).toEqual({});
+    // Без картинок экрана загрузки нет — следующий запуск снова пробует картинки.
+    expect(planBoot(second.next, 40).plan.codeArt).toBe(false);
   });
 
   it('старая отметка (приложение выгрузили из фона позже) — не падение', () => {
@@ -57,6 +69,22 @@ describe('защита от цикла перезагрузок', () => {
     expect(at('patchTileSprite()')).toBeGreaterThan(0);
     expect(at('guard = bootGuard()')).toBeLessThan(at('new Phaser.Game('));
     expect(at('patchTileSprite()')).toBeLessThan(at('new Phaser.Game('));
+  });
+
+  it('main.ts: после падения трасса не открывает мастерскую и въезд в мир сама', () => {
+    const main = readFileSync('src/main.ts', 'utf8');
+    expect(main).toMatch(/crashedIn === 'ScrapyardIntro'\) markTip\('world_scrapyard'\)/);
+    expect(main).toMatch(/crashedIn === 'FactoryIntro'\) markTip\('world_factory'\)/);
+    expect(main).not.toMatch(/start\('Workshop'/);
+  });
+
+  it('мастерская освобождает свои холсты и картинки трассы, рисует только открытый район', () => {
+    const ws = readFileSync('src/scenes/WorkshopScene.ts', 'utf8');
+    expect(ws).toMatch(/SHUTDOWN, \(\) => releaseWorkshopArt\(this\)\)/);
+    expect(ws).toMatch(/releaseTrackArt\(this\)/);
+    expect(ws).not.toMatch(/for \(const d of DRAWN\) createCarTextures/);
+    expect(ws).not.toMatch(/DISTRICTS\.flatMap\(\(d\) => districtBuildings/);
+    expect(readFileSync('src/scenes/MenuScene.ts', 'utf8')).toMatch(/queueArt\(this, trackArtNames\(\)\)/);
   });
 
   it('трасса: земля мира — одной полосой, а не кусками по экрану', () => {

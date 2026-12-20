@@ -31,6 +31,7 @@ import { createPreferencesBackend } from './save/preferencesBackend';
 import { SaveService } from './save/SaveService';
 import { patchTileSprite } from './ui/tileSprite';
 import { bootGuard, markEnter, markSettled, SETTLE_MS, type BootPlan } from './crashGuard';
+import { markTip } from './tutorial';
 import { LANGS, setLocale, systemLang, type Locale } from './i18n';
 
 /** Готовит текстуры и решает, куда идти: новичок сразу попадает в уровень 1. */
@@ -55,10 +56,16 @@ class BootScene extends Phaser.Scene {
     // ?level=N — открыть уровень сразу (для проверки и видео).
     const fromUrl = Math.floor(Number(new URLSearchParams(location.search).get('level')));
     // Сначала — картинки из public/art/ (этап 10Б.1, экран загрузки), потом нужный экран.
+    // Прошлый запуск упал на экране guard.crashedIn (`crashGuard.ts`) — в лог; сцена въезда в мир второй раз
+    // сама не запустится (иначе трасса снова начнёт с неё).
+    if (guard.crashedIn) {
+      logEvent({ ev: 'crash_recover', id: guard.crashedIn, amount: guard.count, value: artOn() ? 'art' : 'code' });
+      if (guard.crashedIn === 'ScrapyardIntro') markTip('world_scrapyard');
+      if (guard.crashedIn === 'FactoryIntro') markTip('world_factory');
+    }
     if (fromUrl >= 1 && fromUrl <= LEVELS.length) this.scene.start('Preload', { next: 'Game', data: { levelIndex: fromUrl - 1 } });
     else if (guard.safeStart) {
-      // Прошлый запуск упал на экране guard.crashedIn — сразу на текущий уровень, а не в цикл падений.
-      logEvent({ ev: 'crash_recover', id: guard.crashedIn ?? '', amount: guard.count, value: artOn() ? 'art' : 'code' });
+      // Упала сама трасса — сразу на текущий уровень, а не в цикл падений.
       const index = Math.max(0, LEVELS.findIndex((l) => l.id === currentLevel(LEVELS.map((x) => x.id), p)));
       this.scene.start('Preload', { next: 'Game', data: { levelIndex: index } });
     } else this.scene.start('Preload', { next: firstTime ? 'Game' : 'Menu', data: { levelIndex: 0 } });

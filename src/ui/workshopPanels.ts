@@ -18,7 +18,7 @@ import { C } from './theme';
 import { TYPE } from './typo';
 import { uiText } from './UIText';
 import { carStageKey } from './carFrames';
-import { ART_RES, buildingKey, createCarTextures, decorTexKey, dreamCarKey, roadKey } from './workshopArt';
+import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, createYardTextures, decorTexKey, dreamCarKey, roadKey } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
 import { card, plate, uiOn } from './uiArt';
 import { artOn } from './art';
@@ -350,6 +350,7 @@ export function roadSwatch(scene: Phaser.Scene, d: DistrictId, step: number, w: 
     c.add(g);
     return c;
   }
+  createYardTextures(scene); // уход из мастерской их удаляет (releaseWorkshopArt), а окно бывает и на уровне
   const ts = scene.add.tileSprite(0, 0, w, h, roadKey(step));
   if (step >= 2) {
     g.fillStyle(0x9b958c, 1);
@@ -652,6 +653,8 @@ export function showChallengeReward(scene: Phaser.Scene, gift: { road: string | 
 export function showTuningGift(host: WorkshopHost) {
   const scene = host;
   const gift = tuningGift();
+  // Холсты есть только у построек открытого района (сборка 64) — постройки других районов рисуем здесь.
+  createBuildingTextures(scene, gift.candidates);
   const m = track(host, new Modal(scene, { w: 940 }));
   const title = uiText(scene, 0, 0, t('gift_title'), { w: m.titleW, lines: 2, size: TYPE.title, color: '#ffd45a' });
   m.addTitle(title, title.height);

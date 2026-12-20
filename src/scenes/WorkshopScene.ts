@@ -29,8 +29,8 @@ import { showTour } from '../ui/tour';
 import { SPACE, TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
 import { currentView, edgeRows, stretchLayout } from '../ui/viewport';
-import { applyWorkshopArt, showcaseKey, SHOWCASE_FADE, artYardOn, workshopArtNames, yardArt } from '../ui/artWorkshop';
-import { artInFlight, artKey, checkLoaded, hasArt as artReady, loadArt, queueArt } from '../ui/art';
+import { applyWorkshopArt, releaseWorkshopArt, showcaseKey, SHOWCASE_FADE, artYardOn, workshopArtNames, yardArt } from '../ui/artWorkshop';
+import { artInFlight, artKey, checkLoaded, hasArt as artReady, loadArt, queueArt, releaseTrackArt } from '../ui/art';
 import {
   ART_RES,
   buildingKey,
@@ -109,7 +109,14 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private artQueued: ReturnType<typeof queueArt> = [];
 
   preload() {
-    this.artQueued = queueArt(this, workshopArtNames(this.district));
+    // Трасса и мастерская в памяти не вместе (сборка 64): картинки трассы освобождаем, она догрузит их при возврате.
+    releaseTrackArt(this);
+    this.artQueued = queueArt(this, this.artNames());
+  }
+
+  /** Картинки района: закрытый район показывает только вывеску «скоро» — его двор и постройки не нужны. */
+  private artNames(): string[] {
+    return this.districtShown() ? workshopArtNames(this.district) : [];
   }
 
   init(data: { district?: DistrictId; edit?: boolean; gift?: boolean }) {
@@ -129,17 +136,20 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.cameras.main.fadeIn(200, 34, 21, 13);
     createYardTextures(this);
     createMapTextures(this);
-    createBuildingTextures(this, DISTRICTS.flatMap((d) => districtBuildings(d).map((x) => x.id)).filter(hasArt));
+    // Только открытый район (сборка 64): постройки и машины всех трёх районов — ~150 холстов и ~110 МБ, на iPhone
+    // WebView с ними и трассой выгружался. Уходим со сцены — холсты и картинки мастерской удаляются.
+    createBuildingTextures(this, districtBuildings(this.district).map((x) => x.id).filter(hasArt));
     createDecorTextures(this);
-    for (const d of DRAWN) createCarTextures(this, d, this.Y.car.w);
+    createCarTextures(this, this.district, this.Y.car.w);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => releaseWorkshopArt(this));
     checkLoaded(this, this.artQueued);
     applyWorkshopArt(this);
     // Часть картинок ещё догружает другая сцена (седан витрины на трассе) — когда придут, двор перерисуется.
     // Не дождались (та сцена не успела начать файл) — догружаем сами.
-    artInFlight(workshopArtNames(this.district))?.then(() => (this.scene.isActive() ? loadArt(this, workshopArtNames(this.district)) : undefined)).then(() => {
+    artInFlight(this.artNames())?.then(() => (this.scene.isActive() ? loadArt(this, this.artNames()) : undefined)).then(() => {
       if (!this.scene.isActive()) return;
       applyWorkshopArt(this);
-      for (const d of DRAWN) createCarTextures(this, d, this.Y.car.w);
+      createCarTextures(this, this.district, this.Y.car.w);
       if (!this.modal) this.refresh();
     });
     this.bottom = [];
