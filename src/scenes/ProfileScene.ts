@@ -41,14 +41,15 @@ export class ProfileScene extends Phaser.Scene {
     const { topY, rowY } = edgeRows(b);
     this.cameras.main.fadeIn(200, 34, 21, 13);
     const go = (k: Tab) => goTab(this, k);
-    addHeader(this, topY, go);
+    // «Войти» в шапке не нужна: на этом экране есть большая кнопка аккаунта.
+    addHeader(this, topY, go, { login: false });
     const save = SaveService.load();
     const profile = getProfile();
 
     // Енот-аватар и имя. Тап по еноту — выбор цвета, карандаш — сменить имя.
     const y0 = topY + 210;
     // На высоком экране промежутки между блоками растут (до 1,4×), а не пустой низ.
-    const span = 1050;
+    const span = 1150;
     const k = Math.max(1, Math.min(1.4, (rowY - 170 - y0) / span));
     const at = (dy: number) => y0 + dy * k;
     const badge = addRaccoonBadge(this, 210, y0, 100);
@@ -67,9 +68,9 @@ export class ProfileScene extends Phaser.Scene {
       { v: String(Math.max(1, profile.dayStreak)), label: t('profile_streak') },
       { v: String(profile.hintsUsed), label: t('profile_hints') },
     ];
-    const cw = 225;
+    const cw = 242;
     const cy = at(236);
-    cards.forEach((c, i) => this.summaryCard(W / 2 + (i - 1.5) * (cw + 20), cy, cw, c.v, c.label, c.icon === 'star'));
+    cards.forEach((c, i) => this.summaryCard(W / 2 + (i - 1.5) * (cw + 12), cy, cw, c.v, c.label, c.icon === 'star'));
 
     // Аккаунт.
     new Button(this, W / 2, at(430), {
@@ -109,41 +110,36 @@ export class ProfileScene extends Phaser.Scene {
     const langs = LANGS.map((l) => new Button(this, 0, ly + 90, { w: 230, h: 104, label: t(`lang_${l}`), fontSize: 34, primary: l === current, onClick: () => this.setLanguage(l) }));
     layoutRow(langs, W / 2, 24);
 
-    // Поддержка и конфиденциальность.
-    const sy = at(1010);
-    // Три кнопки в ряд без значков (со значками «Конфиденциальность» не помещалась и рвалась переносом).
-    // Ширины по подписям: «Написать в поддержку» и «Условия использования» — в 2 строки, «Конфиденциальность» —
-    // одно слово, ей — остаток ряда (W − 60 − промежутки).
-    const narrow = 280;
-    const wide = W - 100 - narrow * 2;
-    const support = new Button(this, 0, sy, {
-      w: 300,
-      h: 112,
-      maxW: narrow,
+    // Поддержка — отдельным рядом, политика и условия — вторым (после аудита сборки 65: в один ряд подписи шли в
+    // 2 строки мелким шрифтом); подписи — в одну строку нормального размера.
+    const sy = at(950);
+    new Button(this, W / 2, sy, {
+      w: 560,
+      h: 104,
+      icon: 'mail',
       label: t('profile_support'),
-      fontSize: 30,
+      fontSize: 34,
       onClick: () => {
         sfx.tap();
         void sendFeedback();
         this.toast(t('profile_support_copied'));
       },
     });
-    const privacy = new Button(this, 0, sy, { w: 300, h: 112, maxW: wide, label: t('profile_privacy'), fontSize: 30, onClick: () => this.showPrivacy() });
-    // Условия использования (страница terms.html) — рядом с «Конфиденциальностью»; ряд сжимается по ширине экрана.
-    const terms = new Button(this, 0, sy, {
+    const privacy = new Button(this, 0, sy + 124, { w: 300, h: 104, label: t('profile_privacy'), fontSize: 34, onClick: () => this.showPrivacy() });
+    // Условия использования (страница terms.html) — рядом с «Конфиденциальностью».
+    const terms = new Button(this, 0, sy + 124, {
       w: 300,
-      h: 112,
-      maxW: narrow,
+      h: 104,
       label: t('profile_terms'),
-      fontSize: 30,
+      fontSize: 34,
       onClick: () => {
         sfx.tap();
         openTerms();
       },
     });
-    layoutRow([support, privacy, terms], W / 2, 20);
+    layoutRow([privacy, terms], W / 2, 20);
 
-    text(this, W / 2, rowY - 110, t('profile_id_version', { version: versionLabel(), id: profile.playerId.slice(0, 8) }), 28, C.textDim, false, { w: W - 160 });
+    text(this, W / 2, rowY - 110, t('profile_id_version', { version: versionLabel(), id: profile.playerId.slice(0, 8) }), 34, C.textDim, false, { w: W - 160 });
 
     addTabBar(this, 'Profile', rowY + 40, go);
     addTabBackground(this, topY, rowY);
@@ -159,7 +155,7 @@ export class ProfileScene extends Phaser.Scene {
   }
 
   private summaryCard(x: number, y: number, w: number, value: string, label: string, star: boolean) {
-    const h = 200;
+    const h = 230;
     // Картинками (10В.5) — карточка panel_small; в стальной графике — утопленная табличка; иначе — панель.
     const pl = card(this, x, y, w, h, 0.4);
     const g = this.add.graphics();
@@ -175,12 +171,13 @@ export class ProfileScene extends Phaser.Scene {
       g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 28);
     }
     // Число и подпись — внутри рамки (рамка ~22, воздух — ещё ~20 по краям).
-    const v = text(this, x, y - 26, value, 54, C.text, true, { w: w - (star ? 120 : 70) });
+    const v = text(this, x, y - 40, value, 54, C.text, true, { w: w - (star ? 120 : 70) });
     if (star) {
       v.setX(x + 20);
-      drawStar(g, x + 20 - v.width * v.scaleX / 2 - 30, y - 28, 24, C.star);
+      drawStar(g, x + 20 - v.width * v.scaleX / 2 - 30, y - 42, 24, C.star);
     }
-    uiText(this, x, y + 44, label, { w: w - 56, h: 34, lines: 1, size: 26, color: C.textDim });
+    // Подпись — не мельче общего минимума 34 (после аудита сборки 65 было 26), до 2 строк.
+    uiText(this, x, y + 44, label, { w: w - 40, h: 84, lines: 2, size: 36, minScale: 0.95, color: C.textDim, bold: false, lineSpacing: -4 });
   }
 
   private editName() {

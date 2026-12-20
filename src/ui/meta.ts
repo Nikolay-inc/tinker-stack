@@ -294,7 +294,8 @@ export function tabCenter(key: Tab, y: number) {
  * Шапка экранов с вкладками на линии y: слева — кнопка профиля, по центру — монеты и болты,
  * справа — «Войти» (гость) или облачко (вошёл; открывает управление аккаунтом).
  */
-export function addHeader(scene: Phaser.Scene, y: number, go: (key: Tab) => void) {
+/** Шапка экрана с вкладками: профиль, кошелёк и «Войти»/облако (login: false — без неё: в профиле своя большая кнопка). */
+export function addHeader(scene: Phaser.Scene, y: number, go: (key: Tab) => void, opts: { login?: boolean } = {}) {
   // Кнопка профиля — голова енота-аватара (этап 9.1).
   // Картинками (10В.5) — аватар avatars/avatar_N в своей рамке, без плашки кнопки.
   const bare = !!avatarTexture(scene, myAvatar().id);
@@ -302,6 +303,7 @@ export function addHeader(scene: Phaser.Scene, y: number, go: (key: Tab) => void
   prof.add(faceImage(scene, 0, bare ? 0 : 2, bare ? 124 : 118 / 1.15));
   const w = addWallet(scene, W / 2 - 20, y);
   const user = Account.user;
+  if (opts.login === false) return { wallet: w, login: null };
   const login = new Button(scene, 0, y, {
     w: 112,
     h: 96,
