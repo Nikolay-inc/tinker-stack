@@ -632,7 +632,6 @@
   "ws_locked": "Opens after level {n}",
   "ws_maxed": "Fully tuned — it can't get any better!",
   "ws_not_next": "Restore first: {name}",
-  "ws_price": "Price: {n} {bolt}",
   "ws_rep": "Reputation {n}",
   "ws_rep_text": "Reputation points come from every building step, decoration and customer order. Every {step} points give +{bolts} {bolt}, tiers give extra bolts ({got} {bolt} so far).",
   "ws_rep_title": "Workshop reputation",
@@ -643,6 +642,10 @@
   "ws_step_1": "Restored",
   "ws_step_2": "Upgraded",
   "ws_step_3": "Tuned",
+  "ws_step_of": "Step {n} of 3",
+  "ws_gives_1": "Back in business · +1 reputation",
+  "ws_gives_2": "Lights and new equipment · +1 reputation",
+  "ws_gives_3": "Neon, chrome and hazard stripes · +1 reputation",
   "ws_step_great": "Great!",
   "att_description": "This lets us show ads that are more relevant to you. The game works the same either way."
 }

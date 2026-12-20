@@ -21,6 +21,7 @@ import { carStageKey } from './carFrames';
 import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, createYardTextures, decorPreviewKey, dreamCarKey, roadKey } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
 import { card, plate, uiOn } from './uiArt';
+import { stepStars } from './stepStars';
 import { artOn } from './art';
 import { roadLook, roadSampleKey } from './yardRoad';
 
@@ -56,20 +57,19 @@ export function track(host: WorkshopHost, m: Modal) {
 }
 
 /** Три ступени кружками (закрашены пройденные) — рядом с названием ступени. */
+/**
+ * Ступень постройки в окне (после аудита сборки 65 — вместо точек): те же звёзды, что на бирке во дворе, крупнее, и
+ * подпись «Ступень 2 из 3 · Улучшено» (у руин — «Руины»).
+ */
 function stepPips(scene: Phaser.Scene, step: number) {
   const c = scene.add.container(0, 0);
-  const label = uiText(scene, 0, 0, stepName(step), { w: 420, lines: 1, size: TYPE.body, color: step ? '#ffd45a' : C.textDim, originX: 0, align: 'left' });
-  const g = scene.add.graphics();
-  for (let i = 0; i < 3; i++) {
-    g.fillStyle(0x000000, 0.4);
-    g.fillCircle(i * 40, 0, 15);
-    g.fillStyle(i < step ? 0xffc23d : 0x5a4636, 1);
-    g.fillCircle(i * 40, -2, 12);
-  }
-  const w = 80 + 30 + label.width;
-  g.setX(-w / 2 + 15);
-  label.setX(-w / 2 + 120);
-  c.add([g, label]);
+  const stars = stepStars(scene, step, 30);
+  const str = step ? `${t('ws_step_of', { n: step })} · ${stepName(step)}` : stepName(step);
+  const label = uiText(scene, 0, 0, str, { w: 620, lines: 1, size: TYPE.body, color: step ? '#ffd45a' : C.textDim, originX: 0, align: 'left' });
+  const w = stars.w + 24 + label.width * label.scaleX;
+  stars.c.setX(-w / 2);
+  label.setX(-w / 2 + stars.w + 24);
+  c.add([stars.c, label]);
   return { c, w };
 }
 
@@ -89,7 +89,7 @@ export function showBuilding(host: WorkshopHost, id: string) {
   // Главное в окне — постройка: заголовок на ленте скромнее (в одну строку, если влезает), картинки крупно.
   m.title(buildingName(id), TYPE.title * 0.8);
   const pips = stepPips(scene, step);
-  m.add(pips.c, 40, 14);
+  m.add(pips.c, 64, 14);
   // Было → станет (на тюнинге — одна картинка).
   const IW = 390;
   const imgH = (ART_H / ART_W) * IW;
@@ -106,6 +106,11 @@ export function showBuilding(host: WorkshopHost, id: string) {
       imgH,
     );
   } else m.add(art(scene, id, step, 480), (ART_H / ART_W) * 480);
+  // Что даёт следующая ступень: на картинках «было → станет» разница бывает едва заметна.
+  if (next) {
+    const gives = uiText(scene, 0, 0, tk(`ws_gives_${next.step}`), { w: m.inner, lines: 2, size: TYPE.caption, color: '#ffe8b0', bold: false });
+    m.add(gives, gives.height);
+  }
   const text = uiText(scene, 0, 0, tk(`building.${id}.text`), { w: m.inner, lines: 3, size: TYPE.body, color: C.textDim, bold: false });
   m.add(text, text.height);
   if (!next) {
@@ -123,12 +128,16 @@ export function showBuilding(host: WorkshopHost, id: string) {
     m.open();
     return m;
   }
-  const price = next.bolts ? richText(scene, 0, 0, t('ws_price', { n: next.bolts }), TYPE.body * 1.15, '#ffe8b0', true, m.inner) : uiText(scene, 0, 0, t('ws_free'), { w: m.inner, lines: 1, size: TYPE.body * 1.15, color: '#9be37a' });
-  m.add(price, price.height);
+  // Цена — на кнопке («Улучшить · 3 [болт]»); бесплатное первое восстановление — строкой над ней.
+  if (!next.bolts) {
+    const free = uiText(scene, 0, 0, t('ws_free'), { w: m.inner, lines: 1, size: TYPE.body * 1.15, color: '#9be37a' });
+    m.add(free, free.height);
+  }
   const buy = new Button(scene, 0, 0, {
     w: 420,
     h: 130,
-    label: tk(`ws_do_${next.step}`),
+    label: next.bolts ? `${tk(`ws_do_${next.step}`)} · ${next.bolts}` : tk(`ws_do_${next.step}`),
+    suffix: next.bolts ? 'bolt' : undefined,
     primary: true,
     onClick: () => {
       const r = buyBuilding(id);

@@ -17,6 +17,7 @@ import { artKey, artOn, hasArt } from './art';
 import { plate, uiImage, uiOn, type Plate } from './uiArt';
 import { LAMP_LOOK, paintLampShade } from './skinArt';
 import { equipped } from '../skinStore';
+import { iconObj } from './currency';
 
 export { PIECE_TEX };
 
@@ -616,6 +617,8 @@ export interface ButtonOpts {
   bare?: boolean;
   /** Самая большая ширина кнопки (по умолчанию — ширина экрана с полями): длиннее — подпись в 2 строки и мельче. */
   maxW?: number;
+  /** Значок валюты после подписи — цена на кнопке («Улучшить · 3 [болт]»). */
+  suffix?: 'coin' | 'bolt';
   onClick: () => void;
 }
 
@@ -629,6 +632,7 @@ export class Button extends Phaser.GameObjects.Container {
   private iconG: G;
   private artImg?: Phaser.GameObjects.Image;
   private labelT?: Phaser.GameObjects.Text;
+  private suffixIcon?: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
   private badgeC?: Phaser.GameObjects.Container;
   /** Плашка картинкой (10В.5): ui/button_yellow (+ нажатая), button_steel или круглая button_round. */
   private face?: Plate | Phaser.GameObjects.Image;
@@ -668,6 +672,10 @@ export class Button extends Phaser.GameObjects.Container {
         })
         .setOrigin(0.5);
       this.add(this.labelT);
+      if (opts.suffix) {
+        this.suffixIcon = iconObj(scene, opts.suffix, 0, -3, opts.h * 0.2);
+        this.add(this.suffixIcon);
+      }
       this.fitLabel(opts.label);
     }
     this.redraw();
@@ -699,8 +707,16 @@ export class Button extends Phaser.GameObjects.Container {
   private fitLabel(label: string) {
     const { h, icon } = this.opts;
     const base = this.opts.fontSize ?? Math.round(h * 0.36);
-    const avail = (this.opts.maxW ?? W - 80) - h * 0.6 - (icon ? h * 0.66 : 0);
+    const avail = (this.opts.maxW ?? W - 80) - h * 0.6 - (icon ? h * 0.66 : 0) - this.suffixW();
     setFitted(this.labelT!, label, { w: avail, h: h * 0.84, lines: 2, size: base, lineSpacing: -4 });
+  }
+
+  /** Место под значок цены после подписи (с промежутком). */
+  private suffixW() {
+    const ic = this.suffixIcon;
+    if (!ic) return 0;
+    const w = 'displayWidth' in ic && ic.displayWidth > 0 ? ic.displayWidth : this.opts.h * 0.4;
+    return w + this.opts.h * 0.1;
   }
 
   /** Текущая ширина кнопки (с учётом роста под содержимое). */
@@ -720,8 +736,9 @@ export class Button extends Phaser.GameObjects.Container {
     // Ширина по содержимому: иконка + промежуток + подпись и поля по краям (не меньше заданной).
     const iconW = h * 0.5;
     const gap = h * 0.16;
-    const labelW = this.labelT?.width ?? 0;
-    const content = this.labelT ? (icon ? iconW + gap : 0) + labelW : 0;
+    const labelW = (this.labelT?.width ?? 0) * (this.labelT?.scaleX ?? 1);
+    const sufW = this.suffixW();
+    const content = this.labelT ? (icon ? iconW + gap : 0) + labelW + sufW : 0;
     const w = Math.max(this.minW, Math.ceil(content + h * 0.6));
     if (w !== this.opts.w) {
       this.opts.w = w;
@@ -770,11 +787,16 @@ export class Button extends Phaser.GameObjects.Container {
     // Центр лицевой части: у плашки картинкой — её середина (плашка сдвинута на 4 вниз; полосы «осторожно» на жёлтой
     // с исправлений после сборки 89 нет, низ плашки — тёмный борт); иконка и подпись — на одной высоте.
     const cy = this.face && !(this.face instanceof Phaser.GameObjects.Image) ? (primary ? 0 : 4) : -3;
-    if (this.labelT && icon) {
-      // Иконка и подпись — одной группой по центру кнопки.
-      const left = -(iconW + gap + labelW) / 2;
-      this.iconG.setPosition(left + iconW / 2, cy);
-      this.labelT.setX(left + iconW + gap + labelW / 2);
+    if (this.labelT && (icon || this.suffixIcon)) {
+      // Иконка, подпись и значок цены — одной группой по центру кнопки.
+      const left = -content / 2;
+      const lx = left + (icon ? iconW + gap : 0);
+      if (icon) this.iconG.setPosition(left + iconW / 2, cy);
+      this.labelT.setX(lx + labelW / 2);
+      if (this.suffixIcon) {
+        this.suffixIcon.setPosition(lx + labelW + sufW - (sufW - this.opts.h * 0.1) / 2, cy);
+        this.suffixIcon.setAlpha(this.enabledState ? 1 : 0.5);
+      }
     } else {
       this.iconG.setPosition(0, cy);
       this.labelT?.setX(0);
