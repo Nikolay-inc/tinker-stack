@@ -21,6 +21,7 @@ import { markTip, tipSeen } from '../tutorial';
 import { richText } from '../ui/currency';
 import { Button, drawIcon, drawStar, HAND_TIP, layoutRow, text } from '../ui/draw';
 import { createMapTextures } from '../ui/mapScenery';
+import { stepStars } from '../ui/stepStars';
 import { addComingSoon, addHeader, addTabBackground, addTabBar, TAB_BAR_HALF, type Tab } from '../ui/meta';
 import { drawSteelPill, steelWindows } from '../ui/steelPlate';
 import type { Modal } from '../ui/Modal';
@@ -685,31 +686,18 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       const label = next!.bolts ? `${next!.bolts} {bolt}` : t('ws_free');
       c.add(richText(this, 0, 0, label, bs.font, can ? '#3a1d05' : C.text, true, BW - 20));
     } else {
-      // Ступени (после сборки 89 — заново: кружки сливались с плашкой, первый не был виден): звёзды ступени и цена
-      // следующей. Хватает болтов — жёлтая плашка (как у цены восстановления), тёмные звёзды и «N [болт]»; не хватает — тёмная плашка,
-      // золотые звёзды с обводкой и цена светлым; «Тюнинг» (последняя ступень) — три звезды по центру.
-      const yellow = can;
+      // Ступени (после аудита сборки 65): пройденные — яркие золотые звёзды с тёмной обводкой, непройденные — тусклые
+      // серые (stepStars), рядом цена следующей. Хватает болтов — жёлтая плашка, не хватает — тёмная; «Тюнинг» —
+      // три золотые звезды по центру.
       const row = this.add.container(0, 0);
-      const sg = this.add.graphics();
-      const r = BH * 0.29;
-      const sp = r * 2.2;
-      for (let k = 0; k < 3; k++) {
-        const x = r + k * sp;
-        if (k < step) {
-          if (!yellow) drawStar(sg, x, 1, r * 1.32, 0x1a0e06);
-          drawStar(sg, x, 0, r, yellow ? 0x3a1d05 : 0xffc23d);
-        } else {
-          // Пустая ступень — контур звезды: тёмный на жёлтой плашке, светлый на тёмной.
-          drawStar(sg, x, 0, r * 1.1, yellow ? 0x3a1d05 : 0xb8a58e, yellow ? 0.75 : 1);
-          drawStar(sg, x, 0, r * 0.62, yellow ? 0xf7c23e : 0x2a1f17, 1);
-        }
-      }
-      row.add(sg);
-      let w = r * 2 + sp * 2;
+      const r = BH * 0.24;
+      const stars = stepStars(this, step, r);
+      row.add(stars.c);
+      let w = stars.w;
       if (next) {
         const col = can ? '#3a1d05' : '#e6d8c4';
-        w += r * 1.1;
-        const price = richText(this, 0, 0, `${next.bolts} {bolt}`, bs.font * 0.82, col, true);
+        w += r;
+        const price = richText(this, 0, 0, `${next.bolts} {bolt}`, Math.max(34, bs.font * 0.82), col, true);
         price.setX(w + price.width / 2);
         row.add(price);
         w += price.width;
