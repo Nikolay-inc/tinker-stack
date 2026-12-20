@@ -438,13 +438,25 @@ export class GameScene extends Phaser.Scene {
     this.needle.setRotation(a0 + Math.PI / 2);
     // Число и подпись «ходов» — внутри шкалы (лицевой круг R − 16).
     this.movesText = this.add.text(0, 30, '', { fontFamily: FONT, fontSize: '46px', color: '#3a1d05' }).setOrigin(0.5);
-    this.movesLabel = this.add.text(0, 62, '', { fontFamily: FONT, fontSize: '19px', color: '#6a4a2a' }).setOrigin(0.5);
+    this.movesLabel = this.gaugeLabel(R);
     // Стекло с бликом.
     const glass = this.add.graphics();
     glass.fillStyle(0xffffff, 0.16);
     glass.fillEllipse(-26, -40, 90, 44);
     c.add([g, this.needle, this.movesText, this.movesLabel, glass]);
     this.movesBadge = c;
+  }
+
+  /**
+   * Подпись «ходов» — под спидометром, а не на шкале: на шкале она была ~14 на экране (после аудита сборки 65), здесь —
+   * не мельче 34 (спидометр на 7–8 полках ужат, шрифт растёт обратно).
+   */
+  private gaugeLabel(r: number) {
+    const k = this.L.gauge.scale;
+    return this.add
+      .text(0, r + Math.ceil(24 / k), '', { fontFamily: FONT, fontSize: `${Math.ceil(35 / k)}px`, color: '#fff4dc' })
+      .setOrigin(0.5)
+      .setShadow(0, 2, '#1a0e06', 6, true, true);
   }
 
   /**
@@ -473,7 +485,7 @@ export class GameScene extends Phaser.Scene {
     this.needle.fillCircle(0, 0, 6);
     this.needle.setRotation(Phaser.Math.DegToRad(135) + Math.PI / 2);
     this.movesText = this.add.text(0, R * 0.42, '', { fontFamily: FONT, fontSize: '46px', color: '#3a1d05' }).setOrigin(0.5);
-    this.movesLabel = this.add.text(0, R * 0.8, '', { fontFamily: FONT, fontSize: '17px', color: '#6a4a2a' }).setOrigin(0.5);
+    this.movesLabel = this.gaugeLabel(GAUGE_ART_D / 2);
     c.add([shadow, dial, this.needle, this.movesText, this.movesLabel]);
     this.movesBadge = c;
     return true;
@@ -531,8 +543,19 @@ export class GameScene extends Phaser.Scene {
     }
     const title = queue ? t('order_title_n', { n: this.state.form + 1, total: this.state.forms.length }) : t('order_title');
     // На планшете-картинке середину верха занимает зажим — заголовок слева на листе, мельче.
-    if (board) ticket.add(setFitted(this.add.text(-w / 2 + 44, -h / 2 + 62, '', { fontFamily: FONT, fontSize: '26px', color: C.ink }), title, { w: w / 2 - 150, size: 26 }));
-    else ticket.add(setFitted(this.add.text(-w / 2 + 40, -h / 2 + 36, '', { fontFamily: FONT, fontSize: '28px', color: C.ink }), title, { w: w - 260, size: 28 }));
+    // Надписи на бланке — не мельче 34 на экране (после аудита сборки 65): планшет на 7–8 полках ужат (scale 0,65),
+    // шрифт растёт обратно. Не влезает «ЗАКАЗ-НАРЯД» — в очереди остаётся только номер бланка «1/2», иначе без заголовка.
+    const k = this.L.ticket.scale;
+    const ts = Math.ceil(35 / k);
+    const tx = board ? -w / 2 + 44 : -w / 2 + 40;
+    const tw = board ? w / 2 - 150 : w - 260;
+    const tt = this.add.text(tx, board ? -h / 2 + 62 : -h / 2 + 36, title, { fontFamily: FONT, fontSize: `${ts}px`, color: C.ink });
+    if (tt.width > tw) {
+      if (queue) tt.setText(`${this.state.form + 1}/${this.state.forms.length}`);
+      else tt.setVisible(false);
+    }
+    if (board) tt.setOrigin(0, 0.5);
+    ticket.add(tt);
     this.tweens.add({ targets: ticket, angle: 0.6, duration: 2600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
     // Следующий бланк — справа за чертой, мельче и бледнее: виден, но собирается только текущий.
@@ -543,15 +566,16 @@ export class GameScene extends Phaser.Scene {
       line.lineStyle(3, 0xb89a68, 0.9);
       for (let y = -h / 2 + 40; y < h / 2 - 30; y += 18) line.lineBetween(-side / 2 + 4, y, -side / 2 + 4, y + 9);
       pv.add(line);
-      pv.add(setFitted(this.add.text(10, -82, '', { fontFamily: FONT, fontSize: '24px', color: '#8a6a40' }).setOrigin(0.5), t('order_next'), { w: side - 30, size: 24 }));
+      const ps = Math.ceil(35 / k);
+      pv.add(setFitted(this.add.text(10, -82, '', { fontFamily: FONT, fontSize: `${ps}px`, color: '#8a6a40' }).setOrigin(0.5), t('order_next'), { w: side - 20, size: ps }));
       const nStep = Math.min(92, (side - 40) / next.length);
       next.forEach((o, i) => {
         const x = 10 + (i - (next.length - 1) / 2) * nStep;
         pv.add(this.add.image(x, 8, pieceKey(o.piece)).setScale(74 / PIECE_TEX).setAlpha(0.7));
-        if (o.count > 1) pv.add(this.add.text(x + 30, 40, `×${o.count}`, { fontFamily: FONT, fontSize: '24px', color: '#8a6a40' }).setOrigin(0.5));
+        if (o.count > 1) pv.add(this.add.text(x + 30, 40, `×${o.count}`, { fontFamily: FONT, fontSize: `${ps}px`, color: '#8a6a40' }).setOrigin(0.5));
       });
       const more = this.state.forms.length - this.state.form - 2;
-      if (more > 0) pv.add(this.add.text(10, 72, t('order_more', { n: more }), { fontFamily: FONT, fontSize: '22px', color: '#8a6a40' }).setOrigin(0.5));
+      if (more > 0) pv.add(setFitted(this.add.text(10, 78, '', { fontFamily: FONT, fontSize: `${ps}px`, color: '#8a6a40' }).setOrigin(0.5), t('order_more', { n: more }), { w: side - 20, size: ps }));
       ticket.add(pv);
       this.nextPreview = pv;
     }
@@ -562,7 +586,7 @@ export class GameScene extends Phaser.Scene {
       const ly = 26;
       const box = this.add.container(lx, ly);
       const icon = this.add.image(0, -8, pieceKey(o.piece)).setScale(118 / PIECE_TEX);
-      const count = this.add.text(54, 42, '', { fontFamily: FONT, fontSize: '38px', color: C.ink }).setOrigin(0.5);
+      const count = this.add.text(54, 42, '', { fontFamily: FONT, fontSize: `${Math.max(38, Math.ceil(35 / k))}px`, color: C.ink }).setOrigin(0.5);
       const check = this.add.graphics();
       check.fillStyle(C.good, 1);
       check.fillCircle(0, 0, 34);
@@ -699,7 +723,7 @@ export class GameScene extends Phaser.Scene {
     const xs = rowXs(widths);
     const capW = Math.min(300, (xs.length > 1 ? xs[1] - xs[0] : 340) - 16);
     const shadows = this.add.graphics();
-    const caption = (x: number, s: string, w = capW) => text(this, x, y + 100, s, 32, C.textDim, false, { w, lines: 1 });
+    const caption = (x: number, s: string, w = capW) => text(this, x, y + 100, s, 34, C.textDim, false, { w, lines: 1 });
     // Иконки-картинки на стальных плашках (этап 10Б.2), «Подсказка» — жёлтая; нет картинок — деревянные кнопки.
     const add = (x: number, icon: 'undo' | 'bulb' | 'magnet' | 'wrench', label: string, onClick: () => void, primary = false, art?: string) => {
       shadows.fillStyle(0x0a0806, 0.35);
@@ -772,14 +796,14 @@ export class GameScene extends Phaser.Scene {
       const img = this.add.image(c.x, c.y - 4, pieceKey(grp[0])).setScale(size / PIECE_TEX);
       tr.content.add(img);
       if (grp.length > 1) {
-        if (uiOn(this, 'badge')) tr.content.add(uiImage(this, 'badge', c.x + c.w / 2 - 25, c.y + 36, 54));
+        if (uiOn(this, 'badge')) tr.content.add(uiImage(this, 'badge', c.x + c.w / 2 - 25, c.y + 36, 62));
         else {
           const badge = this.add.graphics();
           badge.fillStyle(0x3a1d05, 1);
           badge.fillRoundedRect(c.x + c.w / 2 - 50, c.y + 18, 50, 36, 12);
           tr.content.add(badge);
         }
-        tr.content.add(text(this, c.x + c.w / 2 - 25, c.y + 36, `×${grp.length}`, 26, '#fff4dc', true));
+        tr.content.add(text(this, c.x + c.w / 2 - 25, c.y + 36, `×${grp.length}`, 34, '#fff4dc', true));
       }
       if (i === pop) {
         img.setScale(0);

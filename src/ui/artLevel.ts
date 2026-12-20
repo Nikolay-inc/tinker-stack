@@ -366,7 +366,7 @@ export function addRack(scene: Phaser.Scene, L: BoardLayout, depth = 0, tags = t
   });
   if (tags && hasArt(scene, ART.rack.tag)) {
     L.shelves.forEach((box, i) => {
-      const tw = Math.max(64, Math.round(L.piece * 0.62));
+      const tw = Math.max(96, Math.round(L.piece * 0.62));
       const tx = L.rackLeft + tw * 0.42;
       const ty = box.baseY + sh * 0.9;
       scene.add.image(tx, ty, artKey(ART.rack.tag)).setDisplaySize(tw, tw * 0.62).setDepth(depth + 2);
