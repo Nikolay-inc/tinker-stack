@@ -96,6 +96,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private bottom: Button[] = [];
   /** Отметки режима «Украсить» (кружки слотов и табличка дороги) с центром в единицах карты и радиусом на экране. */
   private marks: { obj: Phaser.GameObjects.Container; y: number; r: number }[] = [];
+  /** Бирки построек: под шапкой или нижним рядом кнопок прячутся (не торчат из-под них наполовину). */
+  private tags: { obj: Phaser.GameObjects.Container; y: number; r: number }[] = [];
 
   constructor() {
     super('Workshop');
@@ -184,11 +186,12 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const { x, y, w } = currentView(this);
     const v = { x, y, width: w };
     const g = this.add.graphics().setDepth(15);
-    const top = this.rows.bottom + 60;
-    g.fillStyle(0x120a05, 0.55);
-    g.fillRect(v.x, v.y, v.width, this.topY + 70 - v.y);
-    g.fillGradientStyle(0x120a05, 0x120a05, 0x120a05, 0x120a05, 0.55, 0.55, 0, 0);
-    g.fillRect(v.x, this.topY + 70, v.width, top - this.topY - 70);
+    // Подложка шапки (после аудита сборки 65): плотная тёмная до низа цели района, дальше мягко тает.
+    const end = this.rows.bottom + 14;
+    g.fillStyle(0x120a05, 0.78);
+    g.fillRect(v.x, v.y, v.width, end - v.y);
+    g.fillGradientStyle(0x120a05, 0x120a05, 0x120a05, 0x120a05, 0.78, 0.78, 0, 0);
+    g.fillRect(v.x, end, v.width, 70);
     const b0 = this.rowY - 260;
     const b1 = this.rowY + 40 - TAB_BAR_HALF;
     g.fillGradientStyle(0x120a05, 0x120a05, 0x120a05, 0x120a05, 0, 0, 0.6, 0.6);
@@ -366,7 +369,9 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   /** Полоса репутации справа от названия района: звезда с уровнем и сколько очков до следующих болтов. */
   private drawRep(y: number) {
     const rep = repNow();
-    const x0 = HEAD_L + TITLE_W + 20;
+    // Звезда уровня — слева от полосы, не на ней (после аудита сборки 65 она налезала на начало полосы).
+    const sx = HEAD_L + TITLE_W + 14 + 38;
+    const x0 = sx + 38 + 12;
     const w = HEAD_R - x0;
     const h = 56;
     const g = this.add.graphics();
@@ -392,10 +397,10 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     }
     // Уровень репутации — числом на звезде (подпись «Репутация N» — в окне по тапу).
     const star = this.add.graphics();
-    drawStar(star, x0 + 6, y, 38, C.star);
-    const label = text(this, x0 + 6, y + 3, String(rep.level), TYPE.caption, '#3a1d05', true);
-    const val = richText(this, x0 + w / 2 + 22, y, `${rep.into}/${rep.step} {bolt}`, TYPE.caption, '#ffffff', true, w - 90);
-    const zone = this.add.zone(x0 + w / 2, y, w + 40, h + 20).setInteractive({ useHandCursor: true });
+    drawStar(star, sx, y, 38, C.star);
+    const label = text(this, sx, y + 3, String(rep.level), TYPE.caption, '#3a1d05', true);
+    const val = richText(this, x0 + w / 2, y, `${rep.into}/${rep.step} {bolt}`, TYPE.caption, '#ffffff', true, w - 50);
+    const zone = this.add.zone((sx - 38 + x0 + w) / 2, y, x0 + w - sx + 38, h + 30).setInteractive({ useHandCursor: true });
     zone.on('pointerup', () => !this.modal && showReputation(this));
     this.header.add([g, star, label, val, zone]);
   }
@@ -584,9 +589,17 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     items.push({ base: this.Y.car.base, add: () => this.drawCar() });
     items.sort((p, q) => p.base - q.base).forEach((it) => it.add());
     // В «Украсить» бирок построек нет: режим про украшения, бирки закрывали кружки слотов.
-    if (!this.editMode) for (const [i, b] of list.entries()) map.add(this.badge(b.id, i));
+    this.tags = [];
+    if (!this.editMode)
+      for (const [i, b] of list.entries()) {
+        const tag = this.badge(b.id, i);
+        map.add(tag);
+        const bs = this.Y.badge ?? { w: BADGE_W, h: BADGE_H, font: 30 };
+        this.tags.push({ obj: tag, y: tag.y, r: (bs.h * 0.6 * this.mapS) });
+      }
     this.marks = [];
     if (this.editMode) this.drawEditMarkers();
+    this.updateMarks();
     return { x: a.x, y: this.mapY, w: MAP_W * a.s, h: this.Y.h * a.s };
   }
 
@@ -808,11 +821,12 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     return this.rowY - 118 - 55 - 10;
   }
 
+
   /** Отметки «Украсить» под шапкой или под кнопкой «Готово» прячутся: прокрутка выводит их на открытое место. */
   private updateMarks() {
     const top = this.rows.bottom + 10;
     const bottom = this.marksBottom();
-    for (const m of this.marks) {
+    for (const m of [...this.marks, ...this.tags]) {
       const y = this.mapY + m.y * this.mapS;
       const show = y - m.r > top && y + m.r < bottom;
       m.obj.setVisible(show);
