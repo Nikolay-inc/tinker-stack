@@ -21,17 +21,18 @@ import { uiText } from './UIText';
 import { track, type WorkshopHost } from './workshopPanels';
 import { card as cardPlate, plate, progressBar, uiOn } from './uiArt';
 
-const CARD_H = 280;
-// Поля внутри рамки карточки: текст, полоса и кнопка не заходят на рамку panel_small.
-const TOP = 54;
-const BOTTOM = 52;
-const RIGHT = 200;
+const CARD_H = 290;
+// Сетка карточки (после аудита сборки 65 — одна для всех карточек): поля внутри рамки panel_small, справа — колонка
+// фиксированной ширины RIGHT (награда, под ней «Забрать» или галочка), слева — портрет клиента.
+const PAD_Y = 40;
+const RIGHT = 210;
+const EDGE = 26;
 
 /** Награда строкой: значок монеты или болта и «+N», по центру x. */
 function rewardRow(scene: Phaser.Scene, q: Order, x: number, y: number) {
   const c = scene.add.container(x, y);
   const n = 'coins' in q.reward ? q.reward.coins : q.reward.bolts;
-  const label = uiText(scene, 0, 0, `+${n}`, { w: 120, lines: 1, size: TYPE.body * 1.15, color: '#ffd45a', originX: 0, align: 'left' });
+  const label = uiText(scene, 0, 0, `+${n}`, { w: RIGHT - 70, lines: 1, size: TYPE.body * 1.15, color: '#ffd45a', originX: 0, align: 'left' });
   const lw = label.width * label.scaleX;
   const r = 26;
   const total = r * 2 + 12 + lw;
@@ -44,9 +45,10 @@ function rewardRow(scene: Phaser.Scene, q: Order, x: number, y: number) {
 }
 
 /**
- * Карточка заказа: слева портрет, в середине имя клиента, что просит (до 2 строк) и полоса с «N/M», справа — награда
- * (по центру, пока не выполнен), под ней «Забрать» или галочка. Очки репутации на карточке не пишем — про них
- * пояснение при первом открытии и окно репутации.
+ * Карточка заказа — одна сетка для всех: слева портрет; в середине имя клиента, что просит (до 2 строк, уменьшается)
+ * и под ними полоса прогресса со счётчиком на всю ширину средней колонки; справа — колонка RIGHT: награда, под ней
+ * «Забрать» (выполнен) или галочка (забран). Очки репутации на карточке не пишем — про них пояснение при первом
+ * открытии и окно репутации. Большой заказ недели — та же сетка и лента на верхней кромке.
  */
 function card(scene: Phaser.Scene, w: number, q: Order, onClaim: () => void) {
   const h = CARD_H - 14;
@@ -64,43 +66,60 @@ function card(scene: Phaser.Scene, w: number, q: Order, onClaim: () => void) {
     bg.lineStyle(q.big ? 5 : 4, done && !q.claimed ? C.good : C.brass, q.big ? 1 : 0.8);
     bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 26);
   }
-  const px = -w / 2 + 92;
+  // Сверху вниз внутри рамки: yTop…yBot (у большого заказа сверху ещё лента).
+  const yTop = -h / 2 + PAD_Y + (q.big ? 14 : 0);
+  const yBot = h / 2 - PAD_Y;
+  const px = -w / 2 + EDGE + 66;
   const pr = 56;
+  const py = (yTop + yBot) / 2;
   bg.fillStyle(0x000000, 0.3);
-  bg.fillCircle(px, 4, pr + 2);
-  const face = scene.add.image(px, 0, clientKey(q.client));
+  bg.fillCircle(px, py + 4, pr + 2);
+  const face = scene.add.image(px, py, clientKey(q.client));
   face.setScale((pr * 2 - 4) / face.width);
   bg.lineStyle(4, C.brass, 1);
-  bg.strokeCircle(px, 0, pr);
+  bg.strokeCircle(px, py, pr);
   c.add([bg, face]);
-  const tx = px + pr + 26;
-  const tw = w / 2 - RIGHT - 14 - tx;
-  const left = { w: tw, originX: 0, align: 'left' as const };
-  const top = -h / 2 + TOP + (q.big ? 12 : 0);
-  c.add(uiText(scene, tx, top, tk(`client.${q.client}`), { ...left, lines: 1, size: TYPE.caption, color: '#ffd36b' }));
-  c.add(uiText(scene, tx, (top + h / 2 - BOTTOM) / 2, tk(`order_${q.kind}`, { n: q.target }), { ...left, lines: 2, size: TYPE.caption * 1.12, color: C.text, bold: false, lineSpacing: 2 }));
+  // Средняя колонка: tx…tx + tw.
+  const rx0 = w / 2 - EDGE - RIGHT;
+  const tx = px + pr + 24;
+  const tw = rx0 - 18 - tx;
+  const left = { w: tw, originX: 0, originY: 0, align: 'left' as const };
+  const name = uiText(scene, tx, yTop, tk(`client.${q.client}`), { ...left, lines: 1, size: TYPE.caption, color: '#ffd36b' });
+  const barH = 36;
+  const by = yBot - barH / 2;
+  const taskTop = yTop + name.height * name.scaleY + 6;
+  const task = uiText(scene, tx, taskTop, tk(`order_${q.kind}`, { n: q.target }), {
+    ...left,
+    h: by - barH / 2 - 10 - taskTop,
+    lines: 2,
+    size: TYPE.caption,
+    minScale: 0.88,
+    color: C.text,
+    bold: false,
+    lineSpacing: 2,
+  });
+  c.add([name, task]);
   // Большой заказ недели — лента на верхней кромке карточки.
   if (q.big) {
-    const label = uiText(scene, 0, 0, t('orders_big'), { w: w * 0.5, lines: 1, size: TYPE.caption - 4, color: '#3a1d05' });
+    const label = uiText(scene, 0, 0, t('orders_big'), { w: w * 0.55, lines: 1, size: TYPE.caption, color: '#3a1d05' });
     const lw = label.width * label.scaleX + 36;
-    label.setPosition(0, -h / 2);
+    label.setPosition(0, -h / 2 + 2);
     if (uiOn(scene, 'ribbon')) {
       label.setColor('#fff4dc');
-      c.add([plate(scene, 'ribbon', 0, -h / 2 + 4, lw + 120, 64), label]);
+      c.add([plate(scene, 'ribbon', 0, -h / 2 + 4, lw + 120, 66), label]);
     } else {
       const rib = scene.add.graphics();
       rib.fillStyle(0xffc65c, 1);
-      rib.fillRoundedRect(-lw / 2, -h / 2 - 20, lw, 40, 20);
+      rib.fillRoundedRect(-lw / 2, -h / 2 - 22, lw, 48, 24);
       c.add([rib, label]);
     }
   }
-  // Полоса прогресса и «N/M» справа от неё — в пределах средней колонки.
-  const by = h / 2 - BOTTOM;
-  const count = uiText(scene, tx + tw, by, `${q.progress}/${q.target}`, { w: 110, lines: 1, size: TYPE.caption, color: done ? '#9be38a' : C.textDim, originX: 1, align: 'right' });
-  const bw = tw - count.width * count.scaleX - 16;
+  // Полоса прогресса и «N/M» сразу за ней — на всю ширину средней колонки.
+  const count = uiText(scene, tx + tw, by, `${q.progress}/${q.target}`, { w: 120, lines: 1, size: TYPE.caption, color: done ? '#9be38a' : C.textDim, originX: 1, align: 'right' });
+  const bw = tw - count.width * count.scaleX - 14;
   if (uiOn(scene, 'progressFrame')) {
     // Картинками (10В.5) — рамка progress_frame и заполнение progress_fill.
-    const bar = progressBar(scene, tx + bw / 2, by, bw, 36);
+    const bar = progressBar(scene, tx + bw / 2, by, bw, barH);
     bar.set(q.progress / q.target);
     c.add(bar);
   } else {
@@ -112,18 +131,18 @@ function card(scene: Phaser.Scene, w: number, q: Order, onClaim: () => void) {
     c.add(pg);
   }
   c.add(count);
-  // Справа: награда (пока не выполнен — по центру), под ней «Забрать» или галочка.
-  const rx = w / 2 - RIGHT / 2 - 22;
-  const finished = done || q.claimed;
-  const reward = rewardRow(scene, q, rx, finished ? -h / 2 + TOP + 8 : 0);
+  // Правая колонка: награда всегда сверху, под ней — «Забрать» или галочка.
+  const rx = rx0 + RIGHT / 2;
+  const reward = rewardRow(scene, q, rx, yTop + 26);
   if (q.claimed) reward.setAlpha(0.5);
   c.add(reward);
+  const sy = (yTop + 60 + yBot) / 2 + 4;
   if (q.claimed) {
-    const ck = scene.add.graphics().setPosition(rx, 34);
+    const ck = scene.add.graphics().setPosition(rx, sy);
     drawIcon(ck, 'check', 64, C.good);
     c.add(ck);
   } else if (done) {
-    const b = new Button(scene, rx, 36, { w: RIGHT - 10, h: 84, label: t('orders_claim'), primary: true, fontSize: 32, onClick: onClaim });
+    const b = new Button(scene, rx, sy, { w: RIGHT, h: 96, label: t('orders_claim'), primary: true, fontSize: 34, onClick: onClaim });
     b.pulse(true);
     c.add(b);
   }
@@ -182,7 +201,7 @@ export function showOrders(host: WorkshopHost, onClose?: () => void): Modal {
         else again();
       }),
       CARD_H,
-      q.big ? 30 : undefined,
+      q.big ? 48 : undefined,
     );
   }
   m.buttons([new Button(host, 0, 0, { w: 320, h: 110, label: t('close'), onClick: () => m.close() })]);
