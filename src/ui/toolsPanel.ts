@@ -21,55 +21,81 @@ import { TYPE } from './typo';
 import { uiText } from './UIText';
 import { track, type WorkshopHost } from './workshopPanels';
 import { card } from './uiArt';
+import { stepStars } from './stepStars';
 
 const ICON: Record<UpgradeId, IconName> = { magnet: 'magnet', shelf: 'spare', key: 'wrench' };
-const CARD_H = 300;
-// Поля внутри рамки карточки: у panel_small рамка толстая — текст и кнопка не должны на неё заходить.
-const TOP = 62;
-const BOTTOM = 58;
-const BTN_Y = 76;
+const CARD_H = 324;
+// Сетка карточки (после аудита сборки 65 — название налезало на описание, уровни точками липли к рамке): поля внутри
+// рамки panel_small. Слева — значок и под ним уровни звёздами (как ступени построек). Справа от них три строки во
+// всю ширину: название и цена; описание (до 2 строк); «сейчас → после» и кнопка.
+const PAD_Y = 30;
+const EDGE = 30;
+const ICON_X = EDGE + 56;
+const BTN_W = 230;
+const BTN_H = 84;
 
 /** Что даёт уровень прокачки — словами («2 заряда за попытку», «1 место», «нет»). */
 const valueText = (id: UpgradeId, n: number) => tk(`tool_${id}_value`, { n });
+
+interface CardText {
+  name: string;
+  body: string;
+  value: string;
+  /** Цена (монеты) или null — прокачано до конца. */
+  price: number | null;
+  coins: number;
+  buyLabel: string;
+  onBuy: () => void;
+}
+
+/** Три строки справа от значка: название и цена, описание, «сейчас → после» и кнопка (или «Максимум»). */
+function rows(scene: Phaser.Scene, c: Phaser.GameObjects.Container, w: number, h: number, o: CardText) {
+  const tx = -w / 2 + ICON_X + 52 + 24;
+  const xr = w / 2 - EDGE;
+  const yTop = -h / 2 + PAD_Y;
+  const yBot = h / 2 - PAD_Y;
+  const left = { originX: 0, align: 'left' as const };
+  let priceW = 0;
+  if (o.price !== null) {
+    const price = richText(scene, 0, yTop + 26, `${o.price} {coin}`, TYPE.body, o.coins >= o.price ? '#ffe8b0' : '#ff9a8a', true);
+    priceW = price.width;
+    price.setX(xr - priceW / 2);
+    c.add(price);
+  }
+  const title = uiText(scene, tx, yTop, o.name, { ...left, w: xr - tx - priceW - 20, originY: 0, lines: 1, size: TYPE.body * 1.05, color: '#ffe8b0' });
+  const row3 = yBot - BTN_H / 2;
+  const top = yTop + title.height * title.scaleY + 6;
+  const bottom = row3 - BTN_H / 2 - 6;
+  const desc = uiText(scene, tx, (top + bottom) / 2, o.body, { ...left, w: xr - tx, h: bottom - top, lines: 2, size: TYPE.caption, minScale: 0.88, color: C.textDim, bold: false, lineSpacing: 2 });
+  c.add([title, desc]);
+  let valW = xr - tx;
+  if (o.price === null) {
+    const max = uiText(scene, xr, row3, t('tools_max'), { w: BTN_W, lines: 1, size: TYPE.body, color: '#ffd45a', originX: 1, align: 'right' });
+    valW -= max.width * max.scaleX + 20;
+    c.add(max);
+  } else {
+    const b = new Button(scene, 0, row3, { w: BTN_W, h: BTN_H, label: o.buyLabel, primary: o.coins >= o.price, fontSize: 34, onClick: o.onBuy });
+    b.setX(xr - b.buttonWidth / 2);
+    valW -= b.buttonWidth + 20;
+    c.add(b);
+  }
+  c.add(uiText(scene, tx, row3, o.value, { ...left, w: valW, h: BTN_H + 6, lines: 2, size: TYPE.caption, minScale: 0.88, color: '#ffd45a', lineSpacing: -2 }));
+}
 
 /** Карточка бустера; justBought — «пружинка» после покупки. */
 function toolCard(scene: Phaser.Scene, w: number, id: UpgradeId, onBuy: () => void, justBought: boolean) {
   const e = SaveService.load().economy;
   const level = e.upgrades[id];
   const price = upgradePrice(e, id);
-  const coins = workshopNow().coins;
   const h = CARD_H - 14;
-  const c = cardBase(scene, w, h, ICON[id]);
-  // Название, описание, сейчас → после улучшения.
-  const tx = -w / 2 + 168;
-  const right = 220;
-  const tw = w - 168 - right - 26;
-  const left = { w: tw, originX: 0, align: 'left' as const };
+  const c = cardBase(scene, w, h, ICON[id], -20);
   const now = upgradeValue(e, id);
   const value = price === null ? t('tools_now_max', { v: valueText(id, now) }) : t('tools_now_next', { v: valueText(id, now), next: valueText(id, now + 1) });
-  c.add([
-    uiText(scene, tx, -h / 2 + TOP, tk(`tool_${id}_name`), { ...left, lines: 1, size: TYPE.body * 1.1, color: '#ffe8b0' }),
-    uiText(scene, tx, -2, tk(`tool_${id}_text`), { ...left, lines: 3, size: TYPE.caption, color: C.textDim, bold: false, lineSpacing: 2 }),
-    uiText(scene, tx, h / 2 - BOTTOM, value, { ...left, lines: 1, size: TYPE.caption, color: '#ffd45a' }),
-  ]);
-  // Справа: уровни кружками, цена и кнопка (или «Максимум»).
-  const rx = w / 2 - right / 2 - 8;
-  const pips = scene.add.graphics();
-  const n = UPGRADE_PRICES[id].length;
-  for (let i = 0; i < n; i++) {
-    const x = rx + (i - (n - 1) / 2) * 40;
-    pips.fillStyle(0x000000, 0.4);
-    pips.fillCircle(x, -h / 2 + TOP - 4, 15);
-    pips.fillStyle(i < level ? 0xffc23d : 0x5a4636, 1);
-    pips.fillCircle(x, -h / 2 + TOP - 6, 12);
-  }
-  c.add(pips);
-  if (price === null) {
-    c.add(uiText(scene, rx, 20, t('tools_max'), { w: right, lines: 1, size: TYPE.body, color: '#ffd45a' }));
-  } else {
-    c.add(richText(scene, rx, -20, `${price} {coin}`, TYPE.body, coins >= price ? '#ffe8b0' : '#ff9a8a', true));
-    c.add(new Button(scene, rx, h / 2 - BTN_Y, { w: 210, h: 84, label: t('tools_buy'), primary: coins >= price, fontSize: 34, onClick: onBuy }));
-  }
+  rows(scene, c, w, h, { name: tk(`tool_${id}_name`), body: tk(`tool_${id}_text`), value, price, coins: workshopNow().coins, buyLabel: t('tools_buy'), onBuy });
+  // Уровни прокачки — звёздами под значком.
+  const stars = stepStars(scene, level, 18, UPGRADE_PRICES[id].length);
+  stars.c.setPosition(-w / 2 + ICON_X - stars.w / 2, 72);
+  c.add(stars.c);
   if (justBought) {
     c.setScale(0.9);
     scene.tweens.add({ targets: c, scale: 1, duration: 420, ease: 'Back.easeOut' });
@@ -77,8 +103,8 @@ function toolCard(scene: Phaser.Scene, w: number, id: UpgradeId, onBuy: () => vo
   return c;
 }
 
-/** Общая подложка карточки: тёмная плашка с латунной рамкой и значок в латунном круге. */
-function cardBase(scene: Phaser.Scene, w: number, h: number, icon: IconName) {
+/** Общая подложка карточки: тёмная плашка с латунной рамкой и значок в латунном круге (iy — сдвиг значка по y). */
+function cardBase(scene: Phaser.Scene, w: number, h: number, icon: IconName, iy = 0) {
   const c = scene.add.container(0, 0);
   const bg = scene.add.graphics();
   // Картинками (10В.5) — карточка panel_small; иначе тёмная плашка с латунной рамкой.
@@ -90,13 +116,13 @@ function cardBase(scene: Phaser.Scene, w: number, h: number, icon: IconName) {
     bg.lineStyle(3, C.brass, 0.6);
     bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 26);
   }
-  const ix = -w / 2 + 82;
+  const ix = -w / 2 + ICON_X;
   bg.fillStyle(0x3a2516, 1);
-  bg.fillCircle(ix, 0, 62);
+  bg.fillCircle(ix, iy, 52);
   bg.lineStyle(5, C.brass, 1);
-  bg.strokeCircle(ix, 0, 62);
-  const g = scene.add.graphics().setPosition(ix, 0);
-  drawIcon(g, icon, 96, 0xfff4dc);
+  bg.strokeCircle(ix, iy, 52);
+  const g = scene.add.graphics().setPosition(ix, iy);
+  drawIcon(g, icon, 80, 0xfff4dc);
   c.add([bg, g]);
   return c;
 }
@@ -106,18 +132,15 @@ function hintCard(scene: Phaser.Scene, w: number, onBuy: () => void, justBought:
   const h = CARD_H - 14;
   const c = cardBase(scene, w, h, 'bulb');
   const { free, bank } = hintsInfo();
-  const coins = workshopNow().coins;
-  const tx = -w / 2 + 168;
-  const right = 220;
-  const left = { w: w - 168 - right - 26, originX: 0, align: 'left' as const };
-  c.add([
-    uiText(scene, tx, -h / 2 + TOP, t('hints_name'), { ...left, lines: 1, size: TYPE.body * 1.1, color: '#ffe8b0' }),
-    uiText(scene, tx, -2, t('hints_text', { n: FREE_HINTS_PER_DAY }), { ...left, lines: 3, size: TYPE.caption, color: C.textDim, bold: false, lineSpacing: 2 }),
-    uiText(scene, tx, h / 2 - BOTTOM, t('hints_value', { free, total: FREE_HINTS_PER_DAY, bank }), { ...left, lines: 1, size: TYPE.caption, color: '#ffd45a' }),
-  ]);
-  const rx = w / 2 - right / 2 - 8;
-  c.add(richText(scene, rx, -30, `${HINT_PRICE} {coin}`, TYPE.body, coins >= HINT_PRICE ? '#ffe8b0' : '#ff9a8a', true));
-  c.add(new Button(scene, rx, h / 2 - BTN_Y, { w: 210, h: 84, label: t('hints_buy'), primary: coins >= HINT_PRICE, fontSize: 34, onClick: onBuy }));
+  rows(scene, c, w, h, {
+    name: t('hints_name'),
+    body: t('hints_text', { n: FREE_HINTS_PER_DAY }),
+    value: t('hints_value', { free, total: FREE_HINTS_PER_DAY, bank }),
+    price: HINT_PRICE,
+    coins: workshopNow().coins,
+    buyLabel: t('hints_buy'),
+    onBuy,
+  });
   if (justBought) {
     c.setScale(0.9);
     scene.tweens.add({ targets: c, scale: 1, duration: 420, ease: 'Back.easeOut' });
@@ -158,7 +181,7 @@ export function showTools(host: WorkshopHost, justBought?: UpgradeId | 'hint') {
     showTools(host, 'hint');
   };
   m.add(hintCard(scene, m.inner, buyHint, justBought === 'hint'), CARD_H, 0);
-  m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), onClick: () => m.close() })]);
+  // Без кнопки «Понятно»: закрывают крестик и тап мимо окна — четыре карточки помещаются без уменьшения окна.
   m.open();
   return m;
 }
