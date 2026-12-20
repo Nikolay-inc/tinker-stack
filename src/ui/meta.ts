@@ -269,16 +269,16 @@ export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key:
     if (ready > 0) {
       const bx = x + 40;
       const by = y - 60;
-      if (uiOn(scene, 'badge')) bar.add(uiImage(scene, 'badge', bx, by, 56));
+      if (uiOn(scene, 'badge')) bar.add(uiImage(scene, 'badge', bx, by, 64));
       else {
         const dot = scene.add.graphics();
         dot.fillStyle(0xd63a2f, 1);
-        dot.fillCircle(bx, by, 24);
+        dot.fillCircle(bx, by, 28);
         dot.lineStyle(4, 0xfff4dc, 1);
-        dot.strokeCircle(bx, by, 24);
+        dot.strokeCircle(bx, by, 28);
         bar.add(dot);
       }
-      bar.add(text(scene, bx, by, String(ready), 30, '#ffffff', true));
+      bar.add(text(scene, bx, by, String(ready), 34, '#ffffff', true));
     }
   });
   return bar;

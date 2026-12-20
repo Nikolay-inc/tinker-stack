@@ -627,6 +627,9 @@ export interface ButtonOpts {
  * Растёт под содержимое (из Glowtrail): заданная w — минимум, длинная подпись на любом языке не вылезает —
  * сначала кнопка шире, потом 2 строки и до 70% размера. Срабатывает на отпускание, если нажатие началось на ней.
  */
+/** Наименьшая сторона зоны нажатия кнопки, единицы раскладки (44 pt на телефоне 375 × 667 с вырезом и полоской). */
+export const MIN_HIT = 150;
+
 export class Button extends Phaser.GameObjects.Container {
   private bg: G;
   private iconG: G;
@@ -681,6 +684,7 @@ export class Button extends Phaser.GameObjects.Container {
     this.redraw();
     this.setSize(this.opts.w, opts.h);
     this.setInteractive({ useHandCursor: true });
+    this.fitHit();
     let pressed = false;
     this.on('pointerdown', () => {
       if (!this.enabledState) return;
@@ -709,6 +713,20 @@ export class Button extends Phaser.GameObjects.Container {
     const base = this.opts.fontSize ?? Math.round(h * 0.36);
     const avail = (this.opts.maxW ?? W - 80) - h * 0.6 - (icon ? h * 0.66 : 0) - this.suffixW();
     setFitted(this.labelT!, label, { w: avail, h: h * 0.84, lines: 2, size: base, lineSpacing: -4 });
+  }
+
+  /**
+   * Зона нажатия не меньше MIN_HIT по обеим сторонам (после аудита сборки 65: кнопки 96–116 единиц — 34–42 pt на
+   * телефоне, меньше 44 pt) — по центру кнопки, рисунок не меняется.
+   */
+  private fitHit() {
+    const area = this.input?.hitArea as Phaser.Geom.Rectangle | undefined;
+    if (!area) return;
+    const w = this.opts.w;
+    const h = this.opts.h;
+    const hw = Math.max(w, MIN_HIT);
+    const hh = Math.max(h, MIN_HIT);
+    area.setTo((w - hw) / 2, (h - hh) / 2, hw, hh);
   }
 
   /** Место под значок цены после подписи (с промежутком). */
@@ -743,8 +761,7 @@ export class Button extends Phaser.GameObjects.Container {
     if (w !== this.opts.w) {
       this.opts.w = w;
       this.setSize(w, h);
-      const area = this.input?.hitArea as Phaser.Geom.Rectangle | undefined;
-      area?.setTo(0, 0, w, h);
+      this.fitHit();
     }
     const g = this.bg;
     g.clear();
@@ -931,8 +948,8 @@ export class Button extends Phaser.GameObjects.Container {
     if (value === null) return this;
     const { w, h } = this.opts;
     const c = this.scene.add.container(w / 2 - 18, -h / 2 + 14);
-    const t = this.scene.add.text(0, -1, value, { fontFamily: FONT, fontSize: '30px', color: '#fff' }).setOrigin(0.5).setShadow(0, 2, '#5a0a0a', 3, true, true);
-    if (uiOn(this.scene, 'badge')) c.add([uiImage(this.scene, 'badge', 0, 0, 60), t]);
+    const t = this.scene.add.text(0, -1, value, { fontFamily: FONT, fontSize: '34px', color: '#fff' }).setOrigin(0.5).setShadow(0, 2, '#5a0a0a', 3, true, true);
+    if (uiOn(this.scene, 'badge')) c.add([uiImage(this.scene, 'badge', 0, 0, 66), t]);
     else {
       const g = this.scene.add.graphics();
       g.fillStyle(C.bad, 1);

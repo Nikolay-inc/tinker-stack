@@ -104,7 +104,7 @@ const ART_CSS = `
   text-shadow: 0 2px 3px #1a1d20; }
 .ts-art .ts-auth__btn.ts-auth__btn--danger { border-image: none; background: #b8443c; border-radius: 14px; box-shadow: inset 0 -6px 0 #7e2a24;
   color: #fff; padding-bottom: 6px; }
-.ts-art .ts-auth__close { z-index: 2; right: -18px; top: -18px; width: 50px; height: 50px; padding: 0; font-size: 0; color: transparent;
+.ts-art .ts-auth__close { z-index: 2; right: -8px; top: -8px; width: 50px; height: 50px; padding: 0; font-size: 0; color: transparent;
   background: ${ui('button_close')} center / contain no-repeat; filter: drop-shadow(0 3px 4px rgba(0,0,0,.5)); }
 .ts-art .ts-auth__link { color: #f2d48a; }
 .ts-art .ts-auth__avatars button { border-color: #9aa0a6; background: #2b2f33; }
