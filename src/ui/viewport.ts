@@ -71,6 +71,11 @@ let probe: HTMLDivElement | null = null;
 /** Отступы безопасной зоны в CSS-пикселях (env(safe-area-inset-*)); вне телефона — нули. */
 export function readSafeInsets(): Insets {
   if (typeof document === 'undefined') return { top: 0, right: 0, bottom: 0, left: 0 };
+  // Проверка раскладки (npm run ui-check) и ручная проверка в dev: ?safe=48,34 — отступы как у iPhone с вырезом.
+  if (import.meta.env?.DEV) {
+    const m = /[?&]safe=(\d+),(\d+)/.exec(location.search);
+    if (m) return { top: Number(m[1]), right: 0, bottom: Number(m[2]), left: 0 };
+  }
   if (!probe) {
     probe = document.createElement('div');
     probe.style.cssText =
@@ -211,7 +216,7 @@ export function keepFitted(scene: Phaser.Scene, onChange?: (v: ViewRect) => void
  * (под ней — только полоска «домой», закрытая фоном панели).
  */
 export function edgeRows(bounds: LayoutBounds): { topY: number; rowY: number } {
-  return { topY: bounds.top + 85, rowY: bounds.bottom - 135 };
+  return { topY: bounds.top + 85, rowY: bounds.bottom - 117 };
 }
 
 /**

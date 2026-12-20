@@ -69,7 +69,7 @@ describe('computeView — раскладка 1080×1920 в безопасной 
     // Пересчитанные границы: заголовок и вкладки — у краёв видимой области, без пустых полос.
     const v = computeView(1080, 2339, none, now);
     expect(edgeRows(now).topY - 85).toBeCloseTo(v.y);
-    expect(edgeRows(now).rowY + 135).toBeCloseTo(v.y + v.h);
+    expect(edgeRows(now).rowY + 117).toBeCloseTo(v.y + v.h);
     // Мелкое дрожание (пара пикселей) не перестраивает.
     expect(boundsChanged(now, { top: now.top + 3, bottom: now.bottom - 3 })).toBe(false);
   });
