@@ -77,8 +77,12 @@ export function richText(scene: Phaser.Scene, x: number, y: number, str: string,
   for (const part of str.split(TOKEN).filter(Boolean)) {
     if (TOKEN.test(part)) {
       // Значок — в своём контейнере: его левый край там, куда встаёт слово.
-      const g = scene.add.container(0, 0, [iconObj(scene, part === '{star}' ? 'star' : part === '{coin}' ? 'coin' : 'bolt', r, 0, r)]);
-      items.push({ obj: g, w: r * 2.2 + size * 0.12, space: false, glue: true });
+      // Ширина — видимая ширина значка (болт узкий в квадратной рамке): иначе «Где взять 🔩 :» с дырой до двоеточия.
+      const io = iconObj(scene, part === '{star}' ? 'star' : part === '{coin}' ? 'coin' : 'bolt', 0, 0, r);
+      const vw = 'displayWidth' in io && io.displayWidth > 0 ? Math.min(io.displayWidth, r * 2.2) : r * 2;
+      io.setX(vw / 2 + size * 0.06);
+      const g = scene.add.container(0, 0, [io]);
+      items.push({ obj: g, w: vw + size * 0.12, space: false, glue: true });
       continue;
     }
     for (const w of maxLines > 1 ? part.split(/( +)/).filter(Boolean) : [part]) {

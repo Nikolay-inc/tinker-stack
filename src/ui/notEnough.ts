@@ -34,18 +34,22 @@ export function goToLevel(scene: Phaser.Scene, num: number) {
  */
 function hintRow(scene: Phaser.Scene, m: Modal, label: string, reward: string, onClick: () => void) {
   const row = scene.add.container(0, 0);
-  const btn = new Button(scene, 0, 0, { w: 200, h: 84, icon: 'play', label: t('map_play'), primary: true, fontSize: TYPE.caption, maxW: 300, onClick });
-  btn.setX(m.inner / 2 - 20 - btn.buttonWidth / 2);
-  const textW = m.inner - btn.buttonWidth - 70;
+  // Поля внутри рамки карточки panel_small: текст не ложится на рамку (после аудита сборки 65 — заголовок лип к верху,
+  // награда лежала на нижней кромке). Кнопка — по центру строки по вертикали.
+  const PAD_X = 46;
+  const PAD_Y = 44;
+  const btn = new Button(scene, 0, 0, { w: 210, h: 96, icon: 'play', label: t('map_play'), primary: true, fontSize: TYPE.caption, maxW: 300, onClick });
+  btn.setX(m.inner / 2 - PAD_X + 10 - btn.buttonWidth / 2);
+  const textW = m.inner - btn.buttonWidth - PAD_X * 2 - 20;
   const title = richText(scene, 0, 0, label, TYPE.caption, C.text, true, textW, 1);
   const money = richText(scene, 0, 0, reward, TYPE.caption, '#ffd45a', true, textW, 1);
-  const left = -m.inner / 2 + 30;
-  const gap = 8;
+  const left = -m.inner / 2 + PAD_X;
+  const gap = 12;
   const total = title.height + gap + money.height;
   title.setPosition(left + title.width / 2, -total / 2 + title.height / 2);
   money.setPosition(left + money.width / 2, total / 2 - money.height / 2);
   const rt = scene.add.container(0, 0, [title, money]);
-  const h = Math.max(124, total + 40);
+  const h = Math.max(btn.height + PAD_Y, total + PAD_Y * 2);
   const pl = card(scene, 0, 0, m.inner, h, 0.5);
   if (pl) row.add([pl, rt, btn]);
   else {
