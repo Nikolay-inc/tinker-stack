@@ -153,6 +153,8 @@ async function boot() {
     scene: [BootScene, PreloadScene, MenuScene, GameScene, StatsScene, WorkshopScene, ShopScene, ProfileScene, RulesScene, ScrapyardIntroScene, FactoryIntroScene],
   });
   game.events.once(Phaser.Core.Events.READY, () => watchScenes(game));
+  // Проверка раскладки (npm run ui-check) ходит по экранам через игру — только в dev-сервере.
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__tinkerGame = game;
   // Поворот экрана: Phaser иногда не замечает новый размер — перечитываем сами (из Glowtrail).
   refreshScaleOnRotate(game);
   // Звук и «гаражное радио» (этап 10.4): первое касание разрешает звук.

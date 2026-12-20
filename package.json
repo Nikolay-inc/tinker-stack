@@ -13,6 +13,7 @@
     "version:bump": "vite-node scripts/app-version.ts",
     "icons": "vite-node scripts/make-icons.ts",
     "legal:sync": "vite-node scripts/legal-sync.ts",
+    "ui-check": "node --experimental-websocket scripts/ui-check.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "verify": "vite-node scripts/verify.ts",
