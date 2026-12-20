@@ -75,6 +75,8 @@ export class StatsScene extends Phaser.Scene {
     const mask = this.make.graphics({}, false);
     mask.fillRect(W / 2 - 470, top - 4, 940, bottom - top + 4);
     body.setMask(mask.createGeometryMask());
+    // Прокручиваемая таблица: видна только внутри листа (ui-check не считает её налезание на соседей).
+    body.setData('uiScroll', true);
     const minY = Math.min(top, bottom - body.height * k);
     const scrollTo = (y: number) => body.setY(Phaser.Math.Clamp(y, minY, top));
     let drag: { y: number; from: number } | null = null;
@@ -84,7 +86,7 @@ export class StatsScene extends Phaser.Scene {
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => drag && p.isDown && scrollTo(drag.from + p.worldY - drag.y));
     this.input.on('pointerup', () => (drag = null));
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => scrollTo(body.y - dy));
-    text(this, W / 2, 1345, t('stats_help_note'), 30, C.textDim, false, { w: W - 120, lines: 2 });
+    text(this, W / 2, 1350, t('stats_help_note'), 34, C.textDim, false, { w: W - 120, lines: 2 });
 
     const status = text(this, W / 2, b.bottom - 340, '', 38, C.textDim, false);
     new Button(this, W / 2, b.bottom - 450, {

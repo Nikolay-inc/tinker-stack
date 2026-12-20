@@ -78,7 +78,7 @@ function rewardChip(scene: Phaser.Scene, m: Milestone, size: number, color: stri
 function milestoneTrack(scene: Phaser.Scene, s: ShiftStatus, width: number) {
   const c = scene.add.container(0, 0);
   const BAR = 46;
-  const R = 26;
+  const R = 30;
   const chipS = TYPE.caption;
   const chipH = chipS + 34;
   const h = BAR + 16 + chipH;
@@ -94,7 +94,7 @@ function milestoneTrack(scene: Phaser.Scene, s: ShiftStatus, width: number) {
     g.fillCircle(0, 0, R);
     g.lineStyle(4, reached ? 0xffe2a8 : 0x8a7f74, 1);
     g.strokeCircle(0, 0, R);
-    const num = scene.add.text(x, barY, String(m), { fontFamily: FONT, fontSize: `${R * 1.05}px`, color: reached ? '#3a1d05' : '#e8ddd0' }).setOrigin(0.5);
+    const num = scene.add.text(x, barY, String(m), { fontFamily: FONT, fontSize: `${Math.ceil(R * 1.15)}px`, color: reached ? '#3a1d05' : '#e8ddd0' }).setOrigin(0.5);
     c.add([g, num]);
     // Награда — на плашке под отметкой, не выходит за ширину сетки; забранная — с галочкой и притушена.
     const chip = rewardChip(scene, m, chipS, got ? '#bfe8c8' : '#fff4dc');

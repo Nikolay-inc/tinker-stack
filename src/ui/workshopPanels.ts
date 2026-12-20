@@ -308,7 +308,7 @@ export function showDecor(host: WorkshopHost, slot: number) {
     if (back) parts.splice(0, 0, back);
     if (on || owned) {
       const color = on ? '#9be37a' : '#e8f0d0';
-      const label = uiText(scene, 0, py, t(on ? 'decor_placed' : 'decor_owned'), { w: pw - 78, lines: 1, size: TYPE.caption, color });
+      const label = uiText(scene, 0, py, t(on ? 'decor_placed' : 'decor_owned'), { w: pw - 64, lines: 1, size: 36, minScale: 0.95, color });
       const tick = scene.add.graphics();
       drawIcon(tick, 'check', 34, on ? 0x9be37a : 0xe8f0d0);
       label.setX(20);
@@ -552,7 +552,7 @@ function carRibbon(scene: Phaser.Scene, d: DistrictId, done: number, width: numb
     if (!built) im.setTint(i === done ? 0xb8ab9c : 0x5c5248).setAlpha(i === done ? 0.95 : 0.6);
     c.add(im);
     // Номер этапа в углу ячейки.
-    const num = text(scene, x - cw / 2 + 20, y - ch / 2 + 20, String(i + 1), TYPE.caption * 0.8, built ? '#ffd45a' : '#a89a88', true);
+    const num = text(scene, x - cw / 2 + 24, y - ch / 2 + 24, String(i + 1), 36, built ? '#ffd45a' : '#a89a88', true);
     c.add(num);
   }
   c.add(frames);
