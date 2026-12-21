@@ -1,15 +1,20 @@
 // npm run ui-check — проверка раскладки всех экранов и окон в headless Chrome (dev-сервер Vite, графика картинками).
 //
 // Для каждого экрана и окна (SCENARIOS), размера (414×896, 390×844, 375×667), языка (ru, en, uk) и безопасной зоны
-// (48/34 как у iPhone с вырезом и без неё) проверяет:
+// (59/34 как у iPhone с Dynamic Island, 48/34 — с вырезом, и без неё) проверяет:
 // - текст не мельче 34 единиц макета (W = 1080);
 // - текст целиком внутри своей плашки или карточки (самая маленькая плашка под ним, которая содержит его центр);
 // - тексты не налезают друг на друга и на чужие кнопки, не обрезаны краем экрана;
 // - зона нажатия кнопок не меньше 44 pt, и кнопку не перекрывает чужая зона нажатия;
-// - HTML-окна (вход, имя): текст не мельче, ничего не вылезает за окно и экран.
+// - HTML-окна (вход, имя): текст не мельче, ничего не вылезает за окно и экран;
+// - всплывающее (тосты, облачка енота, подсказки — объекты с именем 'popup'): внутри безопасной зоны и не на шапке
+//   экрана (scene.data 'headerBottom', сборка 67: на iPhone с Dynamic Island уходили под вырез).
+// Игра открывается с фейковыми магазином и рекламой (?store=fake&ads=fake): окна покупок, «Спасибо за покупку»,
+// тосты покупки и восстановления, магазин с купленным «Без рекламы».
 // Печатает нарушения и выходит с кодом 1, если они есть.
 //
-// Ключи: --sizes 414x896,375x667  --langs ru,en  --safe on|off|both  --only track,ws_tools  --shots artifacts/ui-check
+// Ключи: --sizes 414x896,375x667  --langs ru,en  --safe on|off|both|all (on — 59/34, both — 59/34 и без зоны,
+//        all — ещё 48/34)  --only track,ws_tools  --shots artifacts/ui-check
 //        --url http://localhost:5174/ (свой dev-сервер; без ключа скрипт сам поднимает Vite на 5179 и гасит его)
 // Нужен Google Chrome (/Applications/Google Chrome.app) и Node 20+ (запуск — через npm run, ключ --experimental-websocket).
 import { spawn } from 'node:child_process';
@@ -23,11 +28,15 @@ const arg = (k, d) => {
 };
 const SIZES = arg('sizes', '414x896,390x844,375x667').split(',').map((s) => s.split('x').map(Number));
 const LANGS = arg('langs', 'ru,en,uk').split(',');
-const SAFE = { on: [true], off: [false], both: [true, false] }[arg('safe', 'both')];
+const ISLAND = { label: 'safe 59/34', q: '59,34' };
+const NOTCH = { label: 'safe 48/34', q: '48,34' };
+const NONE = { label: 'без выреза', q: '' };
+const SAFE = { on: [ISLAND], off: [NONE], both: [ISLAND, NONE], all: [ISLAND, NOTCH, NONE] }[arg('safe', 'both')];
 const ONLY = arg('only', '') ? arg('only').split(',') : null;
 const SHOTS = arg('shots', '');
 const SHOT_SIZE = arg('shot-size', '414x896');
 const SHOT_LANGS = arg('shot-langs', 'ru,en').split(',');
+const SHOT_ONLY = arg('shot-only', '') ? arg('shot-only').split(',') : null;
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -91,6 +100,24 @@ const SCENARIOS = [
   { name: 'level_lose', scene: 'Game', data: { levelIndex: 11, retry: true }, open: `s.showAlmost('stuck')` },
   { name: 'level_nohints', scene: 'Game', data: { levelIndex: 11, retry: true }, open: `s.showBuyHint()` },
   { name: 'level_restart', scene: 'Game', data: { levelIndex: 11, retry: true }, open: `s.state = { ...s.state, moves: 1 }; s.restartLevel()` },
+  // Покупки (фейковый магазин): стартовый набор из магазина, после победы и после «Почти!», «Докупить монеты»,
+  // «Спасибо за покупку», магазин с купленным «Без рекламы», тосты покупки и восстановления.
+  { name: 'starter_shop', scene: 'Shop', data: { tab: 'purchases' }, open: `(await imp('/src/ui/storeUi.ts')).showStarterOffer(s, 'shop')` },
+  { name: 'starter_win', scene: 'Game', data: { levelIndex: 11, retry: true }, open: `s.reward = { coins: 25, bolts: 6, kind: 'first' }; s.showWin(3); await new Promise((r) => setTimeout(r, 900)); (await imp('/src/ui/storeUi.ts')).showStarterOffer(s, 'win')` },
+  { name: 'starter_almost', scene: 'Game', data: { levelIndex: 11, retry: true }, open: `s.showAlmost('moves'); await new Promise((r) => setTimeout(r, 900)); (await imp('/src/ui/storeUi.ts')).showStarterOffer(s, 'almost')` },
+  { name: 'buy_coins', scene: 'Workshop', data: { district: 'garage' }, open: `(await imp('/src/ui/storeUi.ts')).showBuyCoins(s)` },
+  { name: 'thanks_starter', scene: 'Shop', data: { tab: 'purchases' }, open: `(await imp('/src/ui/storeUi.ts')).showThanks(s, 'starter')` },
+  { name: 'thanks_coins', scene: 'Shop', data: { tab: 'purchases' }, open: `(await imp('/src/ui/storeUi.ts')).showThanks(s, 'coins_l')` },
+  { name: 'shop_noads', scene: 'Shop', data: { tab: 'purchases' }, prep: `SaveService.update((d) => void (d.economy.shop = { ...d.economy.shop, noAds: true }))` },
+  { name: 'toast_restored', scene: 'Shop', data: { tab: 'purchases' }, prep: `localStorage.setItem('tinker-stack.teststore', JSON.stringify({ users: { $anon: [{ key: 'noads', txId: 'ui-check-1' }] } }))`, open: `window.confirm = () => true; await (await imp('/src/ui/storeUi.ts')).purchase(s, 'noads')` },
+  { name: 'toast_restore', scene: 'Shop', data: { tab: 'purchases' }, prep: `localStorage.setItem('tinker-stack.teststore', JSON.stringify({ users: { $anon: [{ key: 'starter', txId: 'ui-check-2' }] } }))`, open: `await (await imp('/src/ui/storeUi.ts')).restoreWithToast(s)` },
+  { name: 'toast_profile', scene: 'Profile', open: `(await imp('/src/ui/meta.ts')).toast(s, t('profile_support_copied'))` },
+  { name: 'toast_track', scene: 'Menu', open: `(await imp('/src/ui/meta.ts')).toast(s, t('restore_done'))` },
+  { name: 'toast_level', scene: 'Game', data: { levelIndex: 11, retry: true }, open: `s.showToast(t('rust_stuck'))` },
+  // Облачка знакомства (подсказки к имени, звуку, статистике; магазин, скины) — первый показ.
+  { name: 'tour_profile', scene: 'Profile', prep: `SaveService.update((d) => void (d.profile.tipsSeen = d.profile.tipsSeen.filter((x) => x !== 'tour_profile')))`, wait: 1800 },
+  { name: 'tour_shop', scene: 'Shop', data: { tab: 'purchases' }, prep: `SaveService.update((d) => void (d.profile.tipsSeen = d.profile.tipsSeen.filter((x) => x !== 'tour_shop')))`, wait: 1800 },
+  { name: 'tour_skins', scene: 'Shop', data: { tab: 'skins' }, prep: `SaveService.update((d) => void (d.profile.tipsSeen = d.profile.tipsSeen.filter((x) => x !== 'tour_skins')))`, wait: 1800 },
   { name: 'auth_login', scene: 'Profile', html: true, open: `(await imp('/src/ui/AuthDialog.ts')).openAuthDialog('login')` },
   { name: 'auth_register', scene: 'Profile', html: true, open: `(await imp('/src/ui/AuthDialog.ts')).openAuthDialog('register')` },
   { name: 'auth_prompt', scene: 'Profile', html: true, open: `(await imp('/src/ui/AuthDialog.ts')).openAuthDialog('register', { intro: { title: t('prompt_title'), text: t('prompt_text') }, later: true })` },
@@ -109,6 +136,8 @@ const PAGE_CHECK = String.raw`(() => {
   const scaleOf = (o) => { const m = o.getWorldTransformMatrix(); return Math.hypot(m.a, m.b); };
   const shown = (o) => { for (let p = o; p; p = p.parentContainer) if (p.visible === false || (p.alpha ?? 1) < 0.05) return false; return true; };
   const masked = (o) => { for (let p = o; p; p = p.parentContainer) if (p.mask) return true; return false; };
+  // Всплывающее (тост, облачко) лежит поверх экрана со своей плашкой: его налезание на экран под ним — не ошибка.
+  const popupOf = (o) => { for (let p = o; p; p = p.parentContainer) if (p.name === 'popup') return p; return null; };
   const scroll = (o) => { for (let p = o; p; p = p.parentContainer) if (p.getData?.('uiScroll')) return true; return false; };
   const inside = (a, b, e = 0.5) => a.x >= b.x - e && a.y >= b.y - e && a.x + a.w <= b.x + b.w + e && a.y + a.h <= b.y + b.h + e;
   const cross = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -176,7 +205,7 @@ const PAGE_CHECK = String.raw`(() => {
     if (!masked(t.o) && !scroll(t.o) && cross(t.ink, view) > 0 && !inside(t.ink, view, 1)) add(t, name(t.o) + ' — обрезан краем экрана');
     // Своя плашка: самая маленькая из нарисованных раньше, в которой центр текста.
     const cx = t.ink.x + t.ink.w / 2, cy = t.ink.y + t.ink.h / 2;
-    const mine = plates.filter((p) => p.i < t.i && p.sc === t.sc && has(p.r, cx, cy) && !(p.r.w >= view.w * 0.95 && p.r.h >= view.h * 0.95)).sort((a, b) => a.r.w * a.r.h - b.r.w * b.r.h)[0];
+    const mine = plates.filter((p) => p.i < t.i && p.sc === t.sc && popupOf(p.o) === popupOf(t.o) && has(p.r, cx, cy) && !(p.r.w >= view.w * 0.95 && p.r.h >= view.h * 0.95)).sort((a, b) => a.r.w * a.r.h - b.r.w * b.r.h)[0];
     if (mine) {
       const e = Math.min(mine.inset, mine.r.w / 4, mine.r.h / 4);
       const inner = { x: mine.r.x + e, y: mine.r.y + e, w: mine.r.w - 2 * e, h: mine.r.h - 2 * e };
@@ -186,16 +215,28 @@ const PAGE_CHECK = String.raw`(() => {
   for (let a = 0; a < texts.length; a++)
     for (let b = a + 1; b < texts.length; b++) {
       const A = texts[a], B = texts[b];
-      if (A.sc !== B.sc || scroll(A.o) || scroll(B.o)) continue;
+      if (A.sc !== B.sc || scroll(A.o) || scroll(B.o) || popupOf(A.o) !== popupOf(B.o)) continue;
       if (A.o.text === B.o.text && Math.abs(A.r.x - B.r.x) < 8 && Math.abs(A.r.y - B.r.y) < 8) continue;
       if (cross(A.ink, B.ink) > 6) add(A, name(A.o) + ' налезает на ' + name(B.o));
     }
   for (const t of texts)
     for (const b of buttons) {
-      if (b.sc !== t.sc || isIn(t.o, b.o) || scroll(t.o)) continue;
+      if (b.sc !== t.sc || isIn(t.o, b.o) || scroll(t.o) || popupOf(t.o) !== popupOf(b.o)) continue;
       if (cross(t.ink, b.vis) > 6 && !has(b.vis, t.ink.x + t.ink.w / 2, t.ink.y + t.ink.h / 2)) add(t, name(t.o) + ' налезает на кнопку ' + buttonLabel(b.o));
       else if (has(b.vis, t.ink.x + t.ink.w / 2, t.ink.y + t.ink.h / 2) && t.i > b.i) add(t, name(t.o) + ' лежит на кнопке ' + buttonLabel(b.o));
     }
+  // Всплывающее: внутри безопасной зоны (её задаёт ?safe=верх,низ в CSS px) и ниже шапки экрана.
+  const sq = (new URLSearchParams(location.search).get('safe') || '0,0').split(',').map(Number);
+  for (const it of items) {
+    if (it.o.name !== 'popup') continue;
+    const r = rectOf(it.o), v = it.cam.worldView, k = css * it.cam.zoom;
+    const top = v.y + (sq[0] || 0) / k, bottom = v.y + v.height - (sq[1] || 0) / k;
+    const what = 'всплывающее ' + (it.o.list?.map((c) => c.type === 'Text' ? '«' + c.text.slice(0, 30) + '»' : '').find(Boolean) || it.o.type === 'Text' && '«' + it.o.text.slice(0, 30) + '»' || '');
+    if (r.y < top - 1) add(it, what + ' — под вырезом сверху (' + Math.round(top - r.y) + ')');
+    if (r.y + r.h > bottom + 1) add(it, what + ' — под полоской «домой» (' + Math.round(r.y + r.h - bottom) + ')');
+    const head = it.sc.data?.get('headerBottom');
+    if (head != null && r.y < head - 1 && r.y + r.h > top) add(it, what + ' — на шапке экрана (' + Math.round(head - r.y) + ')');
+  }
   for (const b of buttons) {
     const v = b.cam.worldView;
     const view = { x: v.x, y: v.y, w: v.width, h: v.height };
@@ -297,7 +338,7 @@ const quiet = async (ms = 900) => {
   // Ждём, пока закончатся появления окон (tweens) и загрузка картинок.
   await sleep(250);
   for (let t = 0; t < ms * 4; t += 150) {
-    const busy = await ev(`(() => { const g = window.__tinkerGame; return g.scene.scenes.some((s) => s.sys.isActive() && (s.tweens.getTweens().some((tw) => !(tw.loop === -1 || tw.data?.some((d) => d.repeat === -1)) && !tw.isPaused() && tw.totalProgress < 1) || s.load.isLoading())); })()`);
+    const busy = await ev(`(() => { const g = window.__tinkerGame; return g.scene.scenes.some((s) => s.sys.isActive() && (s.tweens.getTweens().some((tw) => !(tw.loop === -1 || tw.data?.some((d) => d.repeat === -1)) && !tw.targets?.some((o) => o?.name === 'popup') && !tw.isPaused() && tw.totalProgress < 1) || s.load.isLoading())); })()`);
     if (!busy && t >= ms) return;
     await sleep(150);
   }
@@ -308,13 +349,13 @@ let total = 0;
 for (const [w, h] of SIZES)
   for (const lang of LANGS)
     for (const safe of SAFE) {
-      const cfg = `${w}×${h} ${lang} ${safe ? 'safe 48/34' : 'без выреза'}`;
+      const cfg = `${w}×${h} ${lang} ${safe.label}`;
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
       await send('Page.navigate', { url: 'about:blank' });
       await send('Page.navigate', { url });
       await sleep(400);
       await ev(`localStorage.clear(); localStorage.setItem('tinker-stack.save', ${JSON.stringify(JSON.stringify(SAVE))}); true`);
-      await send('Page.navigate', { url: `${url}?lang=${lang}${safe ? '&safe=48,34' : ''}` });
+      await send('Page.navigate', { url: `${url}?lang=${lang}&store=fake&ads=fake${safe.q ? `&safe=${safe.q}` : ''}` });
       for (let i = 0; i < 120; i++) {
         await sleep(250);
         const ok = await ev(`!!window.__tinkerGame?.scene.getScenes(true).some((s) => s.scene.key === 'Menu')`).catch(() => false);
@@ -324,14 +365,17 @@ for (const [w, h] of SIZES)
       for (const sc of SCENARIOS) {
         pageErrors.length = 0;
         const data = JSON.stringify(sc.data ?? {});
+        // Каждый сценарий — с одного и того же сохранения (prep может его поменять) и пустым тестовым магазином.
+        await ev(`(async () => { const { SaveService } = await import('/src/save/SaveService.ts'); localStorage.removeItem('tinker-stack.teststore'); SaveService.replace(${JSON.stringify(SAVE)}); ${sc.prep ?? ''}; return true; })()`);
         await ev(`(() => { document.querySelectorAll('body > *:not(#game)').forEach((e) => e.remove()); const g = window.__tinkerGame; for (const s of g.scene.getScenes(true)) if (s.scene.key !== '${sc.scene}') s.scene.stop(); const s = g.scene.getScene('${sc.scene}'); if (s.sys.isActive()) s.scene.restart(${data}); else g.scene.start('${sc.scene}', ${data}); return true; })()`);
         await quiet(sc.scene === 'Game' ? 1600 : 1000);
         if (sc.open) {
           await ev(`(async () => { const s = window.__tinkerGame.scene.getScene('${sc.scene}'); const imp = (p) => import(p); const { t } = await import('/src/i18n/index.ts'); ${sc.open}; return true; })()`);
           await quiet(sc.html ? 400 : 1200);
         }
+        if (sc.wait) await quiet(sc.wait);
         const found = (await ev(sc.html ? DOM_CHECK : PAGE_CHECK)).concat(pageErrors.map((e) => 'ошибка в консоли: ' + e));
-        if (SHOTS && `${w}x${h}` === SHOT_SIZE && safe === SAFE[0] && SHOT_LANGS.includes(lang)) {
+        if (SHOTS && `${w}x${h}` === SHOT_SIZE && safe === SAFE[0] && SHOT_LANGS.includes(lang) && (!SHOT_ONLY || SHOT_ONLY.includes(sc.name))) {
           const dir = join(SHOTS, lang);
           mkdirSync(dir, { recursive: true });
           const r = await send('Page.captureScreenshot', { format: 'png' });
