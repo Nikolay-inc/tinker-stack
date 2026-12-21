@@ -113,6 +113,17 @@ export function currentView(scene: Phaser.Scene): ViewRect {
   return views.get(scene) ?? computeView(W, H, { top: 0, right: 0, bottom: 0, left: 0 });
 }
 
+/**
+ * Где показывать всплывающее (тосты, облачка енота, подсказки): ниже безопасной зоны сверху (вырез, Dynamic Island)
+ * и ниже шапки экрана, выше полоски «домой». Шапку сцена отмечает сама: `scene.data.set('headerBottom', y)`
+ * (addHeader, мастерская — по цели района). Значения — в единицах раскладки.
+ */
+export function popupArea(scene: Phaser.Scene, pad = 16): { top: number; bottom: number } {
+  const v = currentView(scene);
+  const head = scene.data?.get('headerBottom') as number | undefined;
+  return { top: Math.max(v.safeTop, head ?? -Infinity) + pad, bottom: v.safeBottom - pad };
+}
+
 /** Видимая область сцены при текущем размере экрана и отступах (камеру не трогает). */
 function measureView(scene: Phaser.Scene, bounds?: LayoutBounds): ViewRect {
   const gameW = scene.scale.width;

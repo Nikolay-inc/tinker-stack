@@ -16,7 +16,7 @@ import { SaveService } from '../save/SaveService';
 import { openAuthDialog } from '../ui/AuthDialog';
 import { isVibrationOn, setVibration } from '../haptics';
 import { Button, drawIcon, drawStar, layoutRow, text, type IconName } from '../ui/draw';
-import { addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
+import { addHeader, addTabBackground, addTabBar, toast, type Tab } from '../ui/meta';
 import { drawSteelPill, steelWindows } from '../ui/steelPlate';
 import { Modal } from '../ui/Modal';
 import { showNameDialog } from '../ui/NameDialog';
@@ -29,7 +29,7 @@ import { uiText } from '../ui/UIText';
 import { edgeRows, stretchLayout } from '../ui/viewport';
 import { versionLabel } from '../version';
 import { goTab } from './MenuScene';
-import { card, plate, toggleSwitch, uiOn } from '../ui/uiArt';
+import { card, toggleSwitch } from '../ui/uiArt';
 
 export class ProfileScene extends Phaser.Scene {
   constructor() {
@@ -122,7 +122,7 @@ export class ProfileScene extends Phaser.Scene {
       onClick: () => {
         sfx.tap();
         void sendFeedback();
-        this.toast(t('profile_support_copied'));
+        toast(this, t('profile_support_copied'));
       },
     });
     const privacy = new Button(this, 0, sy + 124, { w: 300, h: 104, label: t('profile_privacy'), fontSize: 34, onClick: () => this.showPrivacy() });
@@ -338,19 +338,6 @@ export class ProfileScene extends Phaser.Scene {
     const full = new Button(this, 0, 0, { w: 300, h: 110, label: t('privacy_full'), onClick: () => openPrivacy() });
     m.buttons([full, new Button(this, 0, 0, { w: 300, h: 110, label: t('done'), primary: true, onClick: () => m.close() })]);
     m.open();
-  }
-
-  private toast(str: string) {
-    const c = this.add.container(W / 2, 1500).setDepth(90);
-    const label = uiText(this, 0, 0, str, { w: W - 220, lines: 2, size: TYPE.body, color: C.text });
-    if (uiOn(this, 'pill')) c.add([plate(this, 'pill', 0, 0, label.width + 110, label.height + 60), label]);
-    else {
-      const g = this.add.graphics();
-      g.fillStyle(0x120a05, 0.9);
-      g.fillRoundedRect(-label.width / 2 - 40, -label.height / 2 - 26, label.width + 80, label.height + 52, 30);
-      c.add([g, label]);
-    }
-    this.tweens.add({ targets: c, alpha: 0, delay: 2200, duration: 300, onComplete: () => c.destroy() });
   }
 
   private setLanguage(l: Lang) {

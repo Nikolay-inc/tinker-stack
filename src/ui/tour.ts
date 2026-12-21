@@ -13,6 +13,7 @@ import { uiText } from './UIText';
 import { TYPE } from './typo';
 import { pushBack } from '../backNav';
 import { bubble as bubbleArt } from './uiArt';
+import { popupArea } from './viewport';
 
 export interface TourStep {
   x: number;
@@ -28,11 +29,14 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
     // Тексты и кнопки экрана — до появления облачка (10В.1): пузырь и рука их не закрывают.
     // avoid — то, что не текст и не кнопка, но закрывать нельзя (карточки витрины скинов, панель вкладок).
     const obstacles = [...screenBoxes(scene), ...avoid];
+    // Облачко — только в безопасной зоне и ниже шапки (popupArea): на iPhone с Dynamic Island оно вставало над именем
+    // в профиле и уходило под вырез (сборка 67). Рука может показывать и на шапку.
     const v = scene.cameras.main.worldView;
-    const view = { x: Math.max(v.x, 0), y: v.y, w: Math.min(v.right, W) - Math.max(v.x, 0), h: v.height };
+    const area = popupArea(scene, 6);
+    const view = { x: Math.max(v.x, 0), y: area.top, w: Math.min(v.right, W) - Math.max(v.x, 0), h: area.bottom - area.top };
     const c = scene.add.container(0, 0).setDepth(80);
     const dim = scene.add.rectangle(W / 2, 960, W * 4, 6000, 0x120a05, 0.45).setInteractive();
-    const bubble = scene.add.container(0, 0);
+    const bubble = scene.add.container(0, 0).setName('popup');
     const hand = scene.add.image(0, 0, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setScale(0.75);
     c.add([dim, bubble, hand]);
     let i = -1;

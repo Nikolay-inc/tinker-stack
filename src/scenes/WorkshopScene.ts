@@ -29,7 +29,7 @@ import { C, W } from '../ui/theme';
 import { showTour } from '../ui/tour';
 import { SPACE, TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
-import { currentView, edgeRows, stretchLayout } from '../ui/viewport';
+import { currentView, edgeRows, popupArea, stretchLayout } from '../ui/viewport';
 import { applyWorkshopArt, releaseWorkshopArt, showcaseKey, SHOWCASE_FADE, artYardOn, workshopArtNames, yardArt } from '../ui/artWorkshop';
 import { artInFlight, artKey, checkLoaded, hasArt as artReady, loadArt, queueArt, releaseTrackArt } from '../ui/art';
 import {
@@ -342,6 +342,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const hd = this.header;
     hd.removeAll(true);
     const r = this.rows;
+    // Шапка мастерской — до низа цели района: тосты и облачка — ниже (popupArea).
+    this.data.set('headerBottom', r.bottom);
     const d = this.district;
     const idx = DISTRICTS.indexOf(d);
     // Закрытый район — название по центру; открытый — слева, справа от него полоса репутации.
@@ -1165,8 +1167,10 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     // Картинками (10В.5) — облачко bubble: хвостик у левого края — облачко правее постройки (у края — отражено).
     const flip = art && x + bw > W - 30;
     const bx = Phaser.Math.Clamp(art ? (flip ? x - bw / 2 + 30 : x + bw / 2 - 30) : x + 120, bw / 2 + 30, W - bw / 2 - 30);
-    const by = y - (ART_H * sp.scale * this.mapS) / 2 - bh / 2 - 40;
+    // Облачко над верстаком, но не выше шапки и безопасной зоны (popupArea).
+    const by = Math.max(popupArea(this).top + bh / 2, y - (ART_H * sp.scale * this.mapS) / 2 - bh / 2 - 40);
     const g = this.add.graphics();
+    c.setName('popup');
     const bub = art ? bubbleArt(this, bx, by, bw, bh, { flipX: flip }) : null;
     if (bub) c.add(bub.plate);
     else {

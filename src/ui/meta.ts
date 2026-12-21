@@ -4,7 +4,7 @@
 
 import { drawSteelBar, drawSteelPill, drawSteelPlate, steelRivet, steelWindows } from './steelPlate';
 import { addLevelBackground } from './artLevel';
-import { keepFitted, type ViewRect } from './viewport';
+import { keepFitted, popupArea, type ViewRect } from './viewport';
 import { ordersReadyCount } from '../orders';
 import { avatarTexture, faceImage, myAvatar } from './raccoon';
 import Phaser from 'phaser';
@@ -302,6 +302,8 @@ export function addHeader(scene: Phaser.Scene, y: number, go: (key: Tab) => void
   const prof = new Button(scene, 82, y, { w: 112, h: 112, bare, onClick: () => go('Profile') }).setDepth(21);
   prof.add(faceImage(scene, 0, bare ? 0 : 2, bare ? 124 : 118 / 1.15));
   const w = addWallet(scene, W / 2 - 20, y);
+  // Низ шапки: всплывающее (тосты, облачка) ставим ниже (popupArea).
+  scene.data.set('headerBottom', y + 66);
   const user = Account.user;
   if (opts.login === false) return { wallet: w, login: null };
   const login = new Button(scene, 0, y, {
@@ -393,20 +395,21 @@ export { drawBolt, drawCoin, richText };
  * окон, тает через 2 с. y — своя высота (единицы раскладки).
  */
 export function toast(scene: Phaser.Scene, str: string, y?: number) {
-  // Нижний край видимой области — по камере (worldView считается только перед отрисовкой, в create его ещё нет).
-  const cam = scene.cameras.main;
-  const viewH = cam.height / cam.zoom;
-  const bottom = cam.scrollY + cam.height * cam.originY + viewH * (1 - cam.originY);
-  const c = scene.add.container(W / 2, y ?? bottom - 360).setDepth(300);
+  // Только внутри безопасной зоны и ниже шапки (сборка 67: на iPhone с Dynamic Island сообщения уходили под вырез).
+  // По умолчанию — над панелью вкладок и кнопкой «Играть».
+  const area = popupArea(scene);
+  const c = scene.add.container(W / 2, 0).setDepth(300).setName('popup');
   const label = uiText(scene, 0, 0, str, { w: W - 220, lines: 2, size: TYPE.body, color: C.text });
+  const h = label.height + 60;
   // Картинками (10В.5) — плашка pill; иначе тёмная скруглённая.
-  if (uiOn(scene, 'pill')) c.add([plate(scene, 'pill', 0, 0, label.width + 110, label.height + 60), label]);
+  if (uiOn(scene, 'pill')) c.add([plate(scene, 'pill', 0, 0, label.width + 110, h), label]);
   else {
     const g = scene.add.graphics();
     g.fillStyle(0x120a05, 0.92);
     g.fillRoundedRect(-label.width / 2 - 40, -label.height / 2 - 26, label.width + 80, label.height + 52, 30);
     c.add([g, label]);
   }
+  c.setY(Phaser.Math.Clamp(y ?? area.bottom - 330, area.top + h / 2, area.bottom - h / 2));
   scene.tweens.add({ targets: c, alpha: 0, delay: 2200, duration: 300, onComplete: () => c.destroy() });
   return c;
 }

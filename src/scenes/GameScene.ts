@@ -2733,7 +2733,7 @@ export class GameScene extends Phaser.Scene {
 
   private showToast(msg: string) {
     this.clearToast();
-    const t = text(this, W / 2, this.btnY - 150, msg, 42).setDepth(80).setAlpha(0);
+    const t = text(this, W / 2, this.btnY - 150, msg, 42).setDepth(80).setAlpha(0).setName('popup');
     // Длинная подсказка переносится по ширине поля — не уходит за край экрана.
     // Слева в плашке — место под голову енота (подсказку говорит он).
     t.setBackgroundColor('rgba(40,22,10,0.85)').setPadding(124, 14, 28, 14).setWordWrapWidth(W - 320, true).setAlign('center');
