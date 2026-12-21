@@ -89,6 +89,7 @@ export type EventType =
   | 'store_unavailable'
   | 'purchase_start'
   | 'purchase_done'
+  | 'purchase_restored'
   | 'purchase_fail'
   | 'restore'
   | 'starter_offer'

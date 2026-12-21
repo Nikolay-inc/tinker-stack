@@ -17,7 +17,24 @@ export interface StoreProduct {
   price: string;
 }
 
-export type PurchaseResult = { ok: true; key: ProductKey; txId: string } | { ok: false; cancelled: boolean; error: string };
+/**
+ * Итог покупки. restored — стор отдал уже купленный раньше непотребляемый товар («Без рекламы», набор): Apple на повторную
+ * покупку отвечает «уже куплено» и отдаёт его бесплатно, Google Play — тоже без списания.
+ */
+export type PurchaseResult = { ok: true; key: ProductKey; txId: string; restored?: boolean } | { ok: false; cancelled: boolean; error: string };
+
+/** Покупку старше этого запаса до нажатия «Купить» считаем прежней (часы устройства и стора расходятся). */
+export const RESTORED_SLACK_MS = 2 * 60 * 1000;
+
+/**
+ * Стор вернул прежнюю покупку, а не новую: товар непотребляемый, и дата транзакции (или такой же транзакции в истории
+ * игрока) раньше нажатия «Купить».
+ */
+export function isRestoredPurchase(key: ProductKey, startedAt: number, txDate: string | undefined, history: { productIdentifier: string; purchaseDate: string }[] = []): boolean {
+  if (CONSUMABLE[key]) return false;
+  const old = (d: string | undefined) => !!d && Number.isFinite(Date.parse(d)) && Date.parse(d) < startedAt - RESTORED_SLACK_MS;
+  return old(txDate) || history.some((t) => keyOfProduct(t.productIdentifier) === key && old(t.purchaseDate));
+}
 
 /** Что у игрока куплено по данным стора: права и транзакции (для восстановления). */
 export interface StoreOwned {
@@ -128,7 +145,9 @@ export function testStore(opts: TestStoreOpts = {}): StoreProvider {
       if (!ok) return { ok: false, cancelled: true, error: 'cancelled' };
       const rec = read();
       const list = rec.users[user] ?? [];
-      if (!CONSUMABLE[key] && list.some((t) => t.key === key)) return { ok: false, cancelled: false, error: 'already_owned' };
+      // Как Apple: уже купленный «Без рекламы» или набор отдаётся бесплатно — прежней транзакцией.
+      const had = CONSUMABLE[key] ? undefined : list.find((t) => t.key === key);
+      if (had) return { ok: true, key, txId: had.txId, restored: true };
       const txId = `test-${Date.now().toString(36)}-${(n++).toString(36)}`;
       rec.users[user] = [...list, { key, txId }];
       storage.set(JSON.stringify(rec));
@@ -220,11 +239,13 @@ function revenueCat(apiKey: string): StoreProvider {
         product = find();
       }
       if (!product) return { ok: false, cancelled: false, error: 'no_product' };
+      const startedAt = Date.now();
       try {
         const r = await m.Purchases.purchaseStoreProduct({ product });
         const txId = r.transaction?.transactionIdentifier;
         if (!txId) return { ok: false, cancelled: false, error: 'no_transaction' };
-        return { ok: true, key, txId };
+        const history = r.customerInfo?.nonSubscriptionTransactions?.filter((t) => t.transactionIdentifier !== txId) ?? [];
+        return { ok: true, key, txId, restored: isRestoredPurchase(key, startedAt, r.transaction?.purchaseDate, history) };
       } catch (e) {
         const err = e as { code?: string; userCancelled?: boolean | null; message?: string };
         const cancelled = !!err.userCancelled || err.code === m.PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR;

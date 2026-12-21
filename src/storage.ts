@@ -194,6 +194,7 @@ const EV_RU: Record<LogEvent['ev'], string> = {
   store_unavailable: 'товаров в сторе нет',
   purchase_start: 'покупка начата',
   purchase_done: 'покупка',
+  purchase_restored: 'покупка уже была',
   purchase_fail: 'покупка не прошла',
   restore: 'восстановление покупок',
   starter_offer: 'предложен стартовый набор',

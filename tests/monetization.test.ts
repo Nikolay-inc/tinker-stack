@@ -28,7 +28,7 @@ import {
   starterVisible,
   type InterstitialCtx,
 } from '../src/monetization/rules';
-import { createStore, keyOfProduct, noStore, ownedFromCustomerInfo, testStore } from '../src/monetization/store';
+import { createStore, isRestoredPurchase, keyOfProduct, noStore, ownedFromCustomerInfo, testStore } from '../src/monetization/store';
 import { memoryBackend, migrate, SAVE_VERSION, SaveService } from '../src/save/SaveService';
 
 const S = adSettings();
@@ -304,7 +304,11 @@ describe('веб-заглушки и связка с сохранением', ()
     expect(await M.buy('starter')).toBe('ok');
     expect(SaveService.load().economy.shop).toMatchObject({ starter: true, noAds: true });
     expect(coins()).toBe(before + 1300);
-    expect(await M.buy('starter')).toBe('failed');
+    // Повторная покупка набора — как у Apple: стор отдаёт прежнюю бесплатно, игра пишет «уже ваше», монет не даёт.
+    expect(await M.buy('starter')).toBe('restored');
+    expect(await M.buy('noads')).toBe('restored');
+    expect(coins()).toBe(before + 1300);
+    expect(SaveService.load().log.filter((x) => x.ev === 'purchase_restored')).toHaveLength(2);
     // Восстановление на «новой установке»: монеты и подсказки не повторяются, «Без рекламы» — да.
     SaveService.setBackend(memoryBackend());
     expect(M.noAdsOwned()).toBe(false);
@@ -321,6 +325,16 @@ describe('веб-заглушки и связка с сохранением', ()
     const evs = SaveService.load().log.map((x) => x.ev);
     expect(evs).toContain('purchase_start');
     expect(evs).toContain('purchase_fail');
+  });
+
+  it('прежняя покупка: непотребляемый товар с транзакцией раньше нажатия «Купить»', () => {
+    const t0 = Date.parse('2026-12-21T10:00:00Z');
+    expect(isRestoredPurchase('noads', t0, '2026-12-01T10:00:00Z')).toBe(true);
+    expect(isRestoredPurchase('noads', t0, '2026-12-21T10:00:05Z')).toBe(false);
+    expect(isRestoredPurchase('coins_s', t0, '2026-12-01T10:00:00Z')).toBe(false);
+    const hist = [{ productIdentifier: 'com.severgames.tinkerstack.starter', purchaseDate: '2026-11-02T08:00:00Z' }];
+    expect(isRestoredPurchase('starter', t0, '2026-12-21T10:00:01Z', hist)).toBe(true);
+    expect(isRestoredPurchase('noads', t0, '2026-12-21T10:00:01Z', hist)).toBe(false);
   });
 
   it('стартовый набор через связку: второе «Почти!» за день, при «Без рекламы» — нет', async () => {

@@ -7,7 +7,7 @@
 
 import { earn, localDay, type Economy } from '../core/economy';
 import { grantSkin } from '../core/skins';
-import { applyEntitlements, applyTransaction, PRODUCT_GRANTS, type ProductKey, type ShopState, type ProductGrant } from '../core/shop';
+import { applyEntitlements, applyTransaction, CONSUMABLE, PRODUCT_GRANTS, type ProductKey, type ShopState, type ProductGrant } from '../core/shop';
 import { SaveService, type LogEvent, type SaveData } from '../save/SaveService';
 import { AD_RETRY_MS } from './config';
 import { createAds, type AdsProvider, type ConsentResult } from './ads';
@@ -266,7 +266,8 @@ function applyOwned(o: StoreOwned, mode: 'restore'): number {
   return n;
 }
 
-export type BuyResult = 'ok' | 'cancelled' | 'failed' | 'unsupported' | 'unavailable';
+/** restored — товар уже был у игрока (стор отдал его бесплатно): показываем «уже ваше», а не «спасибо за покупку». */
+export type BuyResult = 'ok' | 'restored' | 'cancelled' | 'failed' | 'unsupported' | 'unavailable';
 
 /** Купить товар: запрос к стору, начисление один раз на транзакцию, лог purchase_start/done/fail. */
 export async function buy(key: ProductKey): Promise<BuyResult> {
@@ -274,14 +275,18 @@ export async function buy(key: ProductKey): Promise<BuyResult> {
   // Товара в сторе нет (ещё не созданы в Play Console) — не ходим в стор и не пишем purchase_fail.
   if (!productForSale(key) && !productForSale(key, await loadProducts())) return 'unavailable';
   logOnly({ ev: 'purchase_start', product: key });
+  const owned = key === 'noads' ? noAdsOwned() : key === 'starter' ? shop().starter : false;
   const r = await store.purchase(key);
   if (!r.ok) {
     logOnly({ ev: 'purchase_fail', product: key, error: r.error });
     return r.cancelled ? 'cancelled' : 'failed';
   }
-  creditTransaction(r.key, r.txId, 'purchase');
-  logOnly({ ev: 'purchase_done', product: key });
-  return 'ok';
+  // Прежняя покупка (стор отдал её бесплатно, транзакция уже начислена или право уже было) — как восстановление:
+  // монеты и подсказки набора второй раз не даём.
+  const restored = !CONSUMABLE[key] && (!!r.restored || owned || shop().tx.includes(r.txId));
+  creditTransaction(r.key, r.txId, restored ? 'restore' : 'purchase');
+  logOnly({ ev: restored ? 'purchase_restored' : 'purchase_done', product: key });
+  return restored ? 'restored' : 'ok';
 }
 
 /** «Восстановить покупки» (магазин). null — стор не ответил. */

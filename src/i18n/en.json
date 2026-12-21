@@ -421,7 +421,8 @@
   "profile_terms": "Terms of Use",
   "prompt_text": "Sign in or sign up — your progress is saved and goes with you to any device.",
   "prompt_title": "Save your progress",
-  "purchase_done": "Done: {name}",
+  "purchase_restored_noads": "No Ads is already yours — restored",
+  "purchase_restored_starter": "The starter pack is already yours — restored",
   "purchase_failed": "The purchase didn’t go through. You weren’t charged — please try again.",
   "pw_hide": "Hide",
   "pw_show": "Show",
@@ -647,5 +648,7 @@
   "ws_gives_2": "Lights and new equipment · +1 reputation",
   "ws_gives_3": "Neon, chrome and hazard stripes · +1 reputation",
   "ws_step_great": "Great!",
-  "att_description": "This lets us show ads that are more relevant to you. The game works the same either way."
+  "att_description": "This lets us show ads that are more relevant to you. The game works the same either way.",
+  "thanks_text": "It's all in the game already:",
+  "thanks_title": "Thank you for your purchase!"
 }
