@@ -1,0 +1,33 @@
+# Бесплатный проект Supabase засыпает после недели без запросов — раз в 3 дня будим базу.
+# Запрос идёт в функцию public.keepalive() (supabase/002_keepalive.sql), а не в health-эндпоинт:
+# нужно, чтобы он дошёл до самой Postgres. Ошибка — workflow падает, и GitHub присылает письмо.
+# Секреты репозитория: SUPABASE_URL и SUPABASE_ANON_KEY (те же значения, что VITE_SUPABASE_* в .env.production).
+name: Supabase keepalive
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping database
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Secrets SUPABASE_URL and SUPABASE_ANON_KEY are not set"
+            exit 1
+          fi
+          curl --fail --silent --show-error --retry 3 --retry-delay 15 --retry-all-errors --max-time 30 \
+            -X POST "${SUPABASE_URL%/}/rest/v1/rpc/keepalive" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}'
+          echo
