@@ -79,6 +79,7 @@ import { uiText } from '../ui/UIText';
 import { stretchLayout, type LayoutBounds } from '../ui/viewport';
 import { C, FONT, H, PIECE_COLORS, W } from '../ui/theme';
 import { haptics } from '../haptics';
+import { FxJob, syncErrors } from '../ui/fxJobs';
 import { APP_BACK, APP_PAUSE, APP_RESUME } from '../lifecycle';
 import { bubble as bubbleArt, plate, uiImage, uiOn } from '../ui/uiArt';
 
@@ -93,6 +94,8 @@ const SKIP_AFTER = 4;
 const BLOCKED_TINT = 0xb4aa9d;
 
 type Img = Phaser.GameObjects.Image;
+/** Номер «полки» лотка запасной полки в фоновых анимациях. */
+const TRAY = -1;
 
 interface OrderSlot {
   x: number;
@@ -131,7 +134,7 @@ export class GameScene extends Phaser.Scene {
   /** Повтор уровня («Заново» или после поражения): без карточки цели — бланк коротко подсвечивается, играть сразу. */
   private retry = false;
   /** Бланк заказа (планшет с зажимом). */
-  private ticket!: Phaser.GameObjects.Container;
+  private ticket?: Phaser.GameObjects.Container;
   /** Превью следующего бланка очереди на заказ-наряде (этап 8.3). */
   private nextPreview: Phaser.GameObjects.Container | null = null;
   /** Какой бланк очереди нарисован: состояние переключается сразу, бланк — после анимации доставки. */
@@ -157,7 +160,18 @@ export class GameScene extends Phaser.Scene {
   private ended = false;
   /** Уже уходим из окна победы (межуровневая реклама или переход) — повторные нажатия не считаются. */
   private leaving = false;
-  private busy = false;
+  /** Фоновые анимации (src/ui/fxJobs.ts): ввод не блокируют, при касании их полки — мгновенно до конца. */
+  private jobs: FxJob[] = [];
+  /** По модели ходить больше нельзя: заказ собран, кончились ходы или тупик — окно покажет idle(), когда всё долетит. */
+  private over = false;
+  /** Всё долетело, пока было открыто окно: idle() — когда его закроют. */
+  private idlePending = false;
+  /** Детали, которые модель уже отдала в заказ, а на экране они ещё летят (бланк показывает их как несобранные). */
+  private landing: { form: number; idx: number }[] = [];
+  /** Идёт ли анимация — обучение ждёт, пока всё встанет на места. Ходам не мешает. */
+  private get busy() {
+    return this.jobs.length > 0;
+  }
   private selected: number | null = null;
   private magnetArmed = false;
   /** Ключ взят в руку: следующий тап по полке с ржавчиной снимает её. */
@@ -179,6 +193,7 @@ export class GameScene extends Phaser.Scene {
   private pieces: Img[][] = [];
   /** Доски полок — пружинят от приземления деталей. */
   private shelfG: Plank[] = [];
+  private shelfX: number[] = [];
   private hlG: Phaser.GameObjects.Graphics[] = [];
   /** Замки на полках (этап 8.2): цепь и висячий замок; null — полка открыта. */
   private lockViews: (LockView | null)[] = [];
@@ -208,6 +223,8 @@ export class GameScene extends Phaser.Scene {
     /** Детали группы и их положение «в руке» до сдвига пальца. */
     group: { img: Img; x: number; y: number }[];
   } | null = null;
+  /** С какой полки сейчас тянут группу (остальные, куда нельзя положить, притушены). */
+  private dimFrom: number | null = null;
   /** Над какой полкой сейчас перетаскиваемая группа (−1 — мимо). */
   private dragHover = -1;
   /** Каким способом сделан следующий ход — для лога. */
@@ -286,7 +303,10 @@ export class GameScene extends Phaser.Scene {
     this.undos = 0;
     this.ended = false;
     this.leaving = false;
-    this.busy = false;
+    this.jobs = [];
+    this.over = false;
+    this.idlePending = false;
+    this.landing = [];
     this.selected = null;
     this.magnetArmed = false;
     this.keyArmed = false;
@@ -352,6 +372,7 @@ export class GameScene extends Phaser.Scene {
     this.hand = this.add.image(0, 0, 'hand').setOrigin(HAND_TIP.x, HAND_TIP.y).setDepth(90).setVisible(false).setScale(0.8);
 
     this.press = null;
+    this.dimFrom = null;
     this.dragHover = -1;
     this.input.on('pointermove', this.onPointerMove, this);
     this.input.on('pointerup', this.onRelease, this);
@@ -498,14 +519,16 @@ export class GameScene extends Phaser.Scene {
 
   /** Сколько ещё нужно по позиции нарисованного бланка (уже пройденный бланк — собран целиком). */
   private shownNeed(i: number): number {
-    return this.shownForm < (this.state.form ?? 0) ? 0 : this.state.need[i];
+    const flying = this.landing.filter((l) => l.form === this.shownForm && l.idx === i).length;
+    return (this.shownForm < (this.state.form ?? 0) ? 0 : this.state.need[i]) + flying;
   }
 
-  private buildOrder() {
-    this.shownForm = this.state.form ?? 0;
+  /** Нарисовать бланк form (по умолчанию — текущий по модели). */
+  private buildOrder(form = this.state.form ?? 0) {
+    this.shownForm = form;
     const items = this.formItems();
     const queue = hasQueue(this.state);
-    const next = queue ? this.state.forms[this.state.form + 1] : undefined;
+    const next = queue ? this.state.forms[form + 1] : undefined;
     const w = 640;
     const h = 260;
     // Заказ-наряд на планшете с зажимом (очередь — бланк пересобирается на каждый следующий).
@@ -541,7 +564,7 @@ export class GameScene extends Phaser.Scene {
       g.fillCircle(60, -h / 2 + 6, 6);
       ticket.add(g);
     }
-    const title = queue ? t('order_title_n', { n: this.state.form + 1, total: this.state.forms.length }) : t('order_title');
+    const title = queue ? t('order_title_n', { n: form + 1, total: this.state.forms.length }) : t('order_title');
     // На планшете-картинке середину верха занимает зажим — заголовок слева на листе, мельче.
     // Надписи на бланке — не мельче 34 на экране (после аудита сборки 65): планшет на 7–8 полках ужат (scale 0,65),
     // шрифт растёт обратно. Не влезает «ЗАКАЗ-НАРЯД» — в очереди остаётся только номер бланка «1/2», иначе без заголовка.
@@ -551,7 +574,7 @@ export class GameScene extends Phaser.Scene {
     const tw = board ? w / 2 - 150 : w - 260;
     const tt = this.add.text(tx, board ? -h / 2 + 62 : -h / 2 + 36, title, { fontFamily: FONT, fontSize: `${ts}px`, color: C.ink });
     if (tt.width > tw) {
-      if (queue) tt.setText(`${this.state.form + 1}/${this.state.forms.length}`);
+      if (queue) tt.setText(`${form + 1}/${this.state.forms.length}`);
       else tt.setVisible(false);
     }
     if (board) tt.setOrigin(0, 0.5);
@@ -574,7 +597,7 @@ export class GameScene extends Phaser.Scene {
         pv.add(this.add.image(x, 8, pieceKey(o.piece)).setScale(74 / PIECE_TEX).setAlpha(0.7));
         if (o.count > 1) pv.add(this.add.text(x + 30, 40, `×${o.count}`, { fontFamily: FONT, fontSize: `${ps}px`, color: '#8a6a40' }).setOrigin(0.5));
       });
-      const more = this.state.forms.length - this.state.form - 2;
+      const more = this.state.forms.length - form - 2;
       if (more > 0) pv.add(setFitted(this.add.text(10, 78, '', { fontFamily: FONT, fontSize: `${ps}px`, color: '#8a6a40' }).setOrigin(0.5), t('order_more', { n: more }), { w: side - 20, size: ps }));
       ticket.add(pv);
       this.nextPreview = pv;
@@ -616,6 +639,7 @@ export class GameScene extends Phaser.Scene {
     const L = this.layout;
     // Стеллаж: стальные стойки и полки картинками (этап 10Б.2) или фанера и доски в коде.
     this.shelfG = addRack(this, L, 0);
+    this.shelfX = this.shelfG.map((g) => g.x);
     this.paintViews = L.shelves.map((box, i) => {
       const c = paintOf(this.state, i);
       return c >= 0 ? new PaintView(this, box, L.piece, c) : null;
@@ -875,6 +899,7 @@ export class GameScene extends Phaser.Scene {
   private refreshOrder(animate: boolean, justDone?: number) {
     this.formItems().forEach((_, i) => {
       const slot = this.orderSlots[i];
+      if (!slot) return;
       const left = this.shownNeed(i);
       slot.count.setText(left > 0 ? `×${left}` : '').setVisible(left > 0);
       const wasDone = slot.check.visible;
@@ -900,7 +925,9 @@ export class GameScene extends Phaser.Scene {
 
   /** Нажал на полку: крайняя группа приподнимается сразу (если ничего не выбрано), дальше решит сдвиг пальца. */
   private onPress(i: number, ptr: Phaser.Input.Pointer) {
-    if (this.busy || this.ended || this.press || this.goalCard) return;
+    if (this.over || this.ended || this.press || this.goalCard) return;
+    // На полке что-то ещё движется — доводим до конца: берут и кладут уже то, что в модели.
+    this.settleShelf(i);
     this.lastActive = this.time.now;
     this.hideHand();
     this.clearToast();
@@ -915,7 +942,7 @@ export class GameScene extends Phaser.Scene {
 
   private onPointerMove(ptr: Phaser.Input.Pointer) {
     const pr = this.press;
-    if (!pr || pr.magnet || pr.noDrag || this.busy) return;
+    if (!pr || pr.magnet || pr.noDrag) return;
     const cur = { x: ptr.worldX, y: ptr.worldY };
     if (!pr.dragging) {
       if (!isDrag(pr.down, cur)) return;
@@ -962,11 +989,29 @@ export class GameScene extends Phaser.Scene {
 
   /** Во время перетаскивания полки, куда класть нельзя, тускнеют; подходящие подсвечены (drawHighlights). */
   private setDragDim(from: number | null) {
+    this.dimFrom = from;
     this.layout.shelves.forEach((_, j) => {
-      const dim = from !== null && j !== from && moveCount(this.state, from, j) === 0;
+      const dim = this.dimmed(j);
       this.shelfG[j].setAlpha(dim ? 0.55 : 1);
       for (const img of this.pieces[j]) img.setAlpha(dim ? 0.4 : 1);
     });
+  }
+
+  private dimmed(j: number) {
+    return this.dimFrom !== null && j !== this.dimFrom && moveCount(this.state, this.dimFrom, j) === 0;
+  }
+
+  /** Другая кнопка нажата, пока палец держит группу: группа возвращается на полку. */
+  private cancelPress() {
+    const pr = this.press;
+    if (!pr) return;
+    this.press = null;
+    this.dragHover = -1;
+    this.dragTray = false;
+    if (pr.dragging) {
+      this.setDragDim(null);
+      this.deselect(false);
+    }
   }
 
   /** Отпустил палец: тап — как раньше, перетаскивание — перенос или возврат группы. */
@@ -1009,7 +1054,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onShelfTap(i: number) {
-    if (this.busy || this.ended) return;
+    if (this.over || this.ended) return;
     this.hideHand();
     this.clearToast();
     if (this.keyArmed) {
@@ -1105,6 +1150,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private select(i: number) {
+    this.settleShelf(i);
     this.selected = i;
     sfx.pick();
     const g = topGroup(this.state.shelves[i])!;
@@ -1231,7 +1277,9 @@ export class GameScene extends Phaser.Scene {
 
   /** Тап по месту запасной полки: выбрана группа на полке — отложить; место занято — взять отложенное. */
   private onSpareTap(slot: number) {
-    if (this.busy || this.ended || this.goalCard || this.overlay) return;
+    if (this.over || this.ended || this.goalCard || this.overlay) return;
+    this.finishJobs(TRAY);
+    this.cancelPress();
     this.lastActive = this.time.now;
     this.hideHand();
     this.clearToast();
@@ -1270,19 +1318,17 @@ export class GameScene extends Phaser.Scene {
   }
 
   private shakeShelf(i: number, red = false) {
-    const targets: Phaser.GameObjects.GameObject[] = [this.shelfG[i], this.hlG[i], ...this.pieces[i]];
-    const x0 = new Map(targets.map((t) => [t, (t as Img).x]));
-    this.tweens.add({
-      targets,
-      x: { getEnd: (t: Img) => x0.get(t)! + 14 },
-      duration: 45,
-      yoyo: true,
-      repeat: 2,
-      ease: 'Sine.easeInOut',
-      onComplete: () => targets.forEach((t) => ((t as Img).x = x0.get(t)!)),
-    });
-    if (red) for (const p of this.pieces[i]) {
-      p.setTint(0xff8a80);
+    // У каждой картинки — своя анимация и точное место возврата: полку могут тронуть раньше, чем тряска закончится.
+    const shake = (img: { x: number }, x0: number) =>
+      this.tweens.add({ targets: img, x: { from: x0, to: x0 + 14 }, duration: 45, yoyo: true, repeat: 2, ease: 'Sine.easeInOut', onComplete: () => (img.x = x0) });
+    shake(this.shelfG[i], this.shelfX[i]);
+    shake(this.hlG[i], 0);
+    if (this.selected !== i) {
+      this.settleShelf(i);
+      this.pieces[i].forEach((img, k) => shake(img, this.slot(i, k).x));
+    }
+    if (red) {
+      for (const p of this.pieces[i]) p.setTint(0xff8a80);
       this.time.delayedCall(260, () => this.refreshAccess());
     }
   }
@@ -1293,9 +1339,15 @@ export class GameScene extends Phaser.Scene {
   private doAction(a: Action) {
     const r = apply(this.state, a);
     if (!r) return;
+    // Прошлые анимации полок, которых коснётся ход, — до конца: дальше картинки раскладываются с чистого места.
+    for (const i of this.shelvesOf(a, r.fx)) this.finishJobs(i);
+    if (this.tweens.timeScale !== 1) this.normalSpeed();
+    const form = this.state.form ?? 0;
     this.history.push(this.state);
     this.state = r.state;
-    this.busy = true;
+    this.over = isWon(this.state) || outOfMoves(this.state, this.limit) || isDeadEnd(this.state);
+    if (r.fx.delivered) this.landing.push({ form, idx: r.fx.delivered.orderIndex });
+    for (const p of r.fx.form?.pulled ?? []) this.landing.push({ form: r.fx.form!.index, idx: p.orderIndex });
     this.hintBtn.pulse(false);
     this.undoBtn.pulse(false);
     this.undoBtn.setBadge(null);
@@ -1320,33 +1372,92 @@ export class GameScene extends Phaser.Scene {
     this.moveMethod = 'tap';
     this.refreshHud();
     this.lastActive = this.time.now;
-    const moveAnim = (done: () => void) =>
-      r.fx.unrust ? this.animateUnrust(r.fx, done) : r.fx.spare ? this.animateSpare(r.fx, done) : this.animateMove(r.fx, a.kind === 'magnet', done);
-    // Камера: детали долетели — краскопульт пшикает, детали меняют цвет, потом слияние.
-    const animate = (done: () => void) => moveAnim(() => (r.fx.painted ? this.animatePaint(r.fx.painted, done) : done()));
-    // Ящики: с полки ушли детали — верхний ящик открывается (массив картинок полки уже обновлён анимацией).
-    if (r.fx.opened?.length) this.animateOpen(r.fx.opened);
-    const merged = () => {
-      if (r.fx.locks) this.animateLocks(r.fx.locks);
-      // Ждавшие на полках детали могут закрыть и последний бланк — тогда победа после их полёта.
-      if (r.fx.form) this.animateForm(r.fx.form, () => (isWon(this.state) ? this.win() : this.afterAction()));
-      else this.afterAction();
-    };
-    animate(() => {
-      if (!r.fx.merge) return this.afterAction();
-      // Уровень знакомства со слиянием: первое слияние замедлено, плашка-значки «4 × гайка = шестерёнка».
-      if (this.slowMerge) {
-        this.slowMerge = false;
-        this.showMergeEquation(r.fx.merge.piece, r.fx.merge.result, r.fx.merge.shelf);
-        this.tweens.timeScale = 0.4;
-        this.time.timeScale = 0.4;
-        // Скорость возвращается, когда деталь долетит до бланка (победу покажет win — там тоже сброс).
-        this.animateMerge(r.fx, () => {
-          this.time.delayedCall(400, () => this.normalSpeed());
-          merged();
-        });
-      } else this.animateMerge(r.fx, merged);
+    this.playAction(a, r.fx, form);
+    this.checkSync();
+  }
+
+  /** Полки (и лоток — TRAY), картинки которых меняет действие. */
+  private shelvesOf(a: Action, fx: Effects): Set<number> {
+    const out = new Set<number>();
+    if (a.kind === 'move') out.add(a.from).add(a.to);
+    else if (a.kind === 'stash') out.add(a.from).add(TRAY);
+    else if (a.kind === 'unstash') out.add(a.to).add(TRAY);
+    else out.add(a.shelf);
+    for (const m of fx.moved) out.add(m.from).add(m.to);
+    for (const o of fx.opened ?? []) out.add(o.shelf);
+    for (const i of fx.locks?.shelves ?? []) out.add(i);
+    for (const p of fx.form?.pulled ?? []) out.add(p.shelf);
+    return out;
+  }
+
+  // Фоновые анимации: модель уже новая, картинки разложены по ней сразу, дальше всё движется само.
+
+  private startJob(kind: FxJob['kind'], shelves: Set<number>, settle: (quiet: boolean) => void): FxJob {
+    const job = new FxJob(this, kind, shelves, settle, (j, natural) => {
+      this.jobs = this.jobs.filter((x) => x !== j);
+      if (!natural) return;
+      this.checkSync();
+      if (!this.jobs.length) this.idle();
     });
+    this.jobs.push(job);
+    return job;
+  }
+
+  /** Довести до конца анимации, которые касаются полки i (или лотка). */
+  private finishJobs(i: number) {
+    for (let j = this.jobs.find((x) => x.shelves.has(i)); j; j = this.jobs.find((x) => x.shelves.has(i))) j.finish();
+  }
+
+  /** Довести до конца всё, что ещё движется (quiet — без эффектов: дальше полки перерисует отмена). */
+  private finishAll(quiet = false) {
+    while (this.jobs.length) this.jobs[0].finish(quiet);
+  }
+
+  /** Полка в покое: анимации закончены, картинки — на своих местах и такие, как в модели. */
+  private settleShelf(i: number) {
+    this.finishJobs(i);
+    if (this.selected !== i) this.poseShelf(i);
+  }
+
+  private poseShelf(i: number) {
+    const sh = this.state.shelves[i];
+    this.pieces[i]?.forEach((img, k) => {
+      this.tweens.killTweensOf(img);
+      const p = this.slot(i, k);
+      img.setTexture(pieceKey(sh[k])).setPosition(p.x, p.y).setScale(this.pieceScale).setRotation(SHELF_TILT).setDepth(10 + k).setVisible(true).setAlpha(this.dimmed(i) ? 0.4 : 1);
+    });
+  }
+
+  /** Всё доиграло: победа, «Почти!» или обучение. */
+  private idle() {
+    if (this.ended) return;
+    if (this.overlay) return void (this.idlePending = true);
+    this.refreshAccess();
+    if (isWon(this.state)) return this.win();
+    if (outOfMoves(this.state, this.limit)) return this.showAlmost('moves');
+    if (isDeadEnd(this.state)) return this.showAlmost('stuck');
+    if (this.press) return;
+    this.tutorialStep();
+    this.teachSpare();
+  }
+
+  /** Картинки на полках не совпали с моделью — список (пустой — всё верно); место и вид — у полок в покое. */
+  syncErrors(): string[] {
+    return syncErrors(this.state.shelves, this.pieces, {
+      slot: (i, k) => this.slot(i, k),
+      key: pieceKey,
+      cap: (i) => capOf(this.state, i),
+      jobs: (i) => this.jobs.filter((j) => j.shelves.has(i)).length,
+      held: this.selected,
+      resting: (i) => i !== this.selected && !this.jobs.some((j) => j.shelves.has(i)) && !this.pieces[i].some((img) => this.tweens.isTweening(img)),
+    });
+  }
+
+  /** Отладочная проверка в dev-сборке: рассинхрон картинок и модели — ошибка в консоли. */
+  private checkSync() {
+    if (!import.meta.env.DEV) return;
+    const e = this.syncErrors();
+    if (e.length) console.error(`[sync] level ${this.level.id}: ${e.join('; ')}`);
   }
 
   private normalSpeed() {
@@ -1370,43 +1481,128 @@ export class GameScene extends Phaser.Scene {
     this.nextPlaque();
   }
 
-  /** Покрасочная камера перекрасила детали: облачко краски, вспышка, новая текстура. */
-  private animatePaint(fx: NonNullable<Effects['painted']>, done: () => void) {
-    const v = this.paintViews[fx.shelf];
-    const pts = fx.indices.map((k) => this.slot(fx.shelf, k));
-    v?.spray(pts);
-    sfx.paint();
-    fx.indices.forEach((k, j) => {
-      const img = this.pieces[fx.shelf][k];
-      if (!img) return;
-      this.time.delayedCall(160 + j * 50, () => {
-        img.setTexture(pieceKey(fx.to));
-        this.tweens.add({ targets: img, scale: { from: this.pieceScale * 1.18, to: this.pieceScale }, duration: 240, ease: 'Back.easeOut' });
-      });
+  /**
+   * Анимация действия. Картинки раскладываются по полкам сразу, как в модели; слившиеся детали и та, что улетит
+   * в заказ, места на полке не занимают. Дальше — по времени: полёт → краска → слияние → доставка (deliver).
+   */
+  private playAction(a: Action, fx: Effects, form: number) {
+    let settle: (quiet: boolean) => void = (quiet) => {
+      if (!quiet) this.poseShelves(job);
+    };
+    const job = this.startJob('shelf', this.shelvesOf(a, fx), (quiet) => settle(quiet));
+    if (fx.unrust) {
+      this.playKey(job, fx.unrust);
+      this.refreshAccess();
+      return;
+    }
+    // Прилетели — разложены по новым местам; at — когда всё стоит на полке.
+    let at = fx.spare ? (fx.spare.dir === 'in' ? this.flyToTray(job, fx.spare) : this.flyFromTray(job, fx.spare)) : this.flyMoved(job, fx, a.kind === 'magnet');
+    // На полку влезла не вся группа — остальные детали возвращаются на свою полку.
+    if (a.kind === 'move') this.returnRest(job, a.from);
+    if (fx.painted) at = this.playPaint(job, fx.painted, at);
+
+    let result: Img | null = null;
+    if (fx.merge) {
+      const col = this.pieces[fx.merge.shelf];
+      const four = col.splice(col.length - 4, 4);
+      four.forEach((img) => job.temp(img));
+      const c = this.slot(fx.merge.shelf, col.length + 1.5);
+      result = this.add.image(c.x, c.y, pieceKey(fx.merge.result)).setScale(0).setVisible(false).setDepth(58);
+      if (fx.delivered) job.temp(result);
+      else col.push(result);
+      at = this.playMerge(job, fx, four, result, at);
+    } else at += 240;
+    // Детали, ждавшие следующего бланка (этап 8.3), с полок уже сняты — долежат на виду до его смены.
+    const pulled = (fx.form?.pulled ?? []).map((p) => {
+      const [img] = this.pieces[p.shelf].splice(p.index, 1);
+      if (img) job.temp(img);
+      return { img, piece: p.piece, orderIndex: p.orderIndex, shelf: p.shelf };
     });
-    this.time.delayedCall(220 + fx.indices.length * 50 + 120, done);
+    for (const o of fx.opened ?? []) {
+      const img = this.pieces[o.shelf]?.[o.index];
+      if (!img) continue;
+      const key = pieceKey(this.state.shelves[o.shelf][o.index]);
+      job.cue(180, () => this.openBox(job, img, o, key));
+      at = Math.max(at, 620);
+    }
+    this.refreshAccess();
+
+    settle = (quiet) => {
+      if (quiet) return;
+      if (fx.spare?.dir === 'in') this.renderSpare(fx.spare.slot);
+      this.poseShelves(job);
+      if (fx.locks) this.animateLocks(fx.locks);
+      this.refreshAccess();
+      if (!fx.delivered || !result) return;
+      for (const o of [result, ...pulled.map((p) => p.img)]) if (o) job.release(o);
+      if (result.scale < this.pieceScale * 0.5) result.setScale(this.pieceScale);
+      result.setVisible(true).setRotation(SHELF_TILT);
+      this.deliver(result, { form, idx: fx.delivered.orderIndex }, fx.form ? { form: fx.form.index, pulled } : null);
+    };
+    job.after(at, () => job.end());
   }
 
-  /** Перелёт деталей по дуге с поворотом, приземление с приплющиванием и пылью. */
-  private animateMove(fx: Effects, magnet: boolean, done: () => void) {
+  private poseShelves(job: FxJob) {
+    for (const i of job.shelves) if (i >= 0 && i !== this.selected) this.poseShelf(i);
+  }
+
+  /** Детали полки, которые не на своих местах (их держали в руке, но они не влезли), плавно возвращаются. */
+  private returnRest(job: FxJob, shelf: number) {
+    this.pieces[shelf].forEach((img, k) => {
+      const p = this.slot(shelf, k);
+      if (Math.hypot(img.x - p.x, img.y - p.y) < 1) return;
+      this.tweens.killTweensOf(img);
+      job.tween({ targets: img, x: p.x, y: p.y, scaleX: this.pieceScale, scaleY: this.pieceScale, duration: 240, ease: 'Quad.easeInOut' });
+    });
+  }
+
+  /** Покрасочная камера перекрасила детали: облачко краски, вспышка, новая текстура. Возвращает, когда закончится. */
+  private playPaint(job: FxJob, fx: NonNullable<Effects['painted']>, at: number): number {
+    const imgs = fx.indices.map((k) => this.pieces[fx.shelf][k]);
+    const v = this.paintViews[fx.shelf];
+    job.cue(at, () => {
+      v?.spray(fx.indices.map((k) => this.slot(fx.shelf, k)));
+      sfx.paint();
+    });
+    imgs.forEach((img, j) =>
+      job.after(at + 160 + j * 50, () => {
+        if (!img?.active) return;
+        img.setTexture(pieceKey(fx.to));
+        job.tween({ targets: img, scale: { from: this.pieceScale * 1.18, to: this.pieceScale }, duration: 240, ease: 'Back.easeOut' });
+      }),
+    );
+    return at + 340 + imgs.length * 50;
+  }
+
+  /** Перелёт деталей по дуге с поворотом, приземление с приплющиванием и пылью. Возвращает, когда все встали. */
+  private flyMoved(job: FxJob, fx: Effects, magnet: boolean): number {
     let last = 0;
-    const landed = new Set<number>();
+    const wobbled = new Set<number>();
+    const before = new Map(fx.moved.map((m) => [m.to, this.pieces[m.to].slice()]));
     fx.moved.forEach((m, j) => {
       const img = this.pieces[m.from].pop()!;
-      this.pieces[m.to][m.toIndex] = img;
+      this.pieces[m.to].push(img);
       this.tweens.killTweensOf(img);
       const from = { x: img.x, y: img.y };
       const to = this.slot(m.to, m.toIndex);
       const dx = to.x - from.x;
       // Полки друг над другом: деталь выносится дугой вправо, из стеллажа, и заходит обратно.
       const ctrl = this.arcCtrl(from, to);
-      const dist = Math.hypot(dx, to.y - from.y);
-      const duration = Math.min(460, 230 + dist * 0.12) + (magnet ? 80 : 0);
+      const duration = Math.min(460, 230 + Math.hypot(dx, to.y - from.y) * 0.12) + (magnet ? 80 : 0);
       const delay = j * (magnet ? 70 : 55);
       const spin = Math.sign(dx || 1) * (magnet ? 1.2 : 0.35);
-      img.setDepth(50 + j);
+      img.setDepth(50 + j).setAlpha(1);
       last = Math.max(last, delay + duration);
-      this.tweens.addCounter({
+      const land = job.step(() => {
+        img.setPosition(to.x, to.y).setRotation(SHELF_TILT).setDepth(10 + m.toIndex);
+        this.landOn(job, img, m.to, j);
+        if (wobbled.has(m.to)) return;
+        wobbled.add(m.to);
+        this.wobbleShelf(m.to);
+        // Соседи на полке чуть отскакивают от удара (если не сливаются с прилетевшими).
+        if (!fx.merge) before.get(m.to)!.forEach((p, k) => job.tween({ targets: p, x: this.slot(m.to, k).x - 6, duration: 60, yoyo: true, ease: 'Quad.easeOut' }));
+      });
+      job.counter({
         from: 0,
         to: 1,
         duration,
@@ -1414,216 +1610,177 @@ export class GameScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
         onUpdate: (tw) => {
           const t = tw.getValue() ?? 0;
-          const u = 1 - t;
-          img.x = u * u * from.x + 2 * u * t * ctrl.x + t * t * to.x;
-          img.y = u * u * from.y + 2 * u * t * ctrl.y + t * t * to.y;
+          const p = this.bezier(from, ctrl, to, t);
+          img.setPosition(p.x, p.y);
           img.rotation = SHELF_TILT + Math.sin(t * Math.PI) * spin;
           const stretch = 1 + Math.sin(t * Math.PI) * 0.12;
           img.setScale(this.pieceScale / Math.sqrt(stretch), this.pieceScale * stretch);
         },
-        onComplete: () => {
-          img.rotation = SHELF_TILT;
-          img.setDepth(10 + m.toIndex);
-          img.setScale(this.pieceScale * 1.22, this.pieceScale * 0.78);
-          this.tweens.add({ targets: img, scaleX: this.pieceScale, scaleY: this.pieceScale, duration: 240, ease: 'Back.easeOut' });
-          sfx.place(j);
-          if (j === 0) haptics.place();
-          this.dust.explode(5, to.x, to.y + this.layout.piece * 0.42);
-          if (!landed.has(m.to)) {
-            landed.add(m.to);
-            this.wobbleShelf(m.to);
-          }
-          // Соседи на полке чуть отскакивают от удара.
-          this.pieces[m.to].slice(0, m.toIndex).forEach((p, k) => {
-            if (fx.moved.some((mm) => mm.to === m.to && mm.toIndex === k)) return;
-            this.tweens.add({ targets: p, x: this.slot(m.to, k).x - 6, duration: 60, yoyo: true, ease: 'Quad.easeOut' });
-          });
-        },
+        onComplete: land,
       });
     });
-    this.time.delayedCall(last + 40, done);
+    return last + 40;
   }
 
-  /** Запасная полка: группа улетает в лоток и складывается в одну деталь с числом — или вылетает из лотка на полку. */
-  private animateSpare(fx: Effects, done: () => void) {
-    const sp = fx.spare!;
+  /** Деталь встала на доску: приплющилась, стукнула, пыль. */
+  private landOn(job: FxJob, img: Img, shelf: number, j: number) {
+    img.setScale(this.pieceScale * 1.22, this.pieceScale * 0.78);
+    job.tween({ targets: img, scaleX: this.pieceScale, scaleY: this.pieceScale, duration: 240, ease: 'Back.easeOut' });
+    sfx.place(j);
+    if (j === 0) haptics.place();
+    this.dust.explode(5, img.x, this.layout.shelves[shelf].baseY);
+  }
+
+  private trayScale(slot: number) {
+    return Math.min(this.tray!.cells[slot].w - 6, this.tray!.h - 44) / PIECE_TEX;
+  }
+
+  /** Запасная полка: группа улетает в лоток и складывается в одну деталь с числом (её рисует renderSpare в конце). */
+  private flyToTray(job: FxJob, sp: NonNullable<Effects['spare']>): number {
     const cell = this.trayCell(sp.slot);
-    const cellScale = Math.min(this.tray!.cells[sp.slot].w - 6, this.tray!.h - 44) / PIECE_TEX;
-    let last = 0;
-    if (sp.dir === 'in') {
-      const imgs = this.pieces[sp.shelf].splice(sp.shelfIndex, sp.count);
-      imgs.forEach((img, j) => {
-        this.tweens.killTweensOf(img);
-        img.setDepth(80 + j);
-        const from = { x: img.x, y: img.y };
-        const ctrl = { x: Math.max(from.x, cell.x) + 120, y: (from.y + cell.y) / 2 };
-        const delay = j * 55;
-        const duration = 380;
-        last = Math.max(last, delay + duration);
-        this.tweens.addCounter({
-          from: 0,
-          to: 1,
-          duration,
-          delay,
-          ease: 'Sine.easeInOut',
-          onUpdate: (tw) => {
-            const p = this.bezier(from, ctrl, cell, tw.getValue() ?? 0);
-            img.setPosition(p.x, p.y);
-            img.setScale(Phaser.Math.Linear(this.pieceScale, cellScale, tw.getValue() ?? 0));
-            img.rotation = Phaser.Math.Linear(SHELF_TILT, 0, tw.getValue() ?? 0);
-          },
-          onComplete: () => {
-            img.destroy();
-            sfx.place(j);
-            if (j === 0) haptics.place();
-          },
-        });
+    const cellScale = this.trayScale(sp.slot);
+    const imgs = this.pieces[sp.shelf].splice(sp.shelfIndex, sp.count);
+    imgs.forEach((img, j) => {
+      job.temp(img);
+      this.tweens.killTweensOf(img);
+      img.setDepth(80 + j).setAlpha(1);
+      const from = { x: img.x, y: img.y };
+      const ctrl = { x: Math.max(from.x, cell.x) + 120, y: (from.y + cell.y) / 2 };
+      const land = job.step(() => {
+        img.setVisible(false);
+        sfx.place(j);
+        if (j === 0) haptics.place();
       });
-      this.time.delayedCall(last + 30, () => {
-        this.renderSpare(sp.slot);
-        this.dust.explode(6, cell.x, cell.y + 30);
-        done();
+      job.counter({
+        from: 0,
+        to: 1,
+        duration: 380,
+        delay: j * 55,
+        ease: 'Sine.easeInOut',
+        onUpdate: (tw) => {
+          const t = tw.getValue() ?? 0;
+          const p = this.bezier(from, ctrl, cell, t);
+          img.setPosition(p.x, p.y).setScale(Phaser.Math.Linear(this.pieceScale, cellScale, t));
+          img.rotation = Phaser.Math.Linear(SHELF_TILT, 0, t);
+        },
+        onComplete: land,
       });
-      return;
-    }
+    });
+    const last = (imgs.length - 1) * 55 + 380;
+    job.cue(last + 10, () => this.dust.explode(6, cell.x, cell.y + 30));
+    // Без слияния к концу прибавится ещё 240 мс (как у переноса) — лоток ждать их не должен.
+    return last + 30 - 240;
+  }
+
+  /** …или вылетает из лотка на полку. */
+  private flyFromTray(job: FxJob, sp: NonNullable<Effects['spare']>): number {
+    const cell = this.trayCell(sp.slot);
+    const cellScale = this.trayScale(sp.slot);
     this.renderSpare();
-    const col = this.pieces[sp.shelf];
     for (let j = 0; j < sp.count; j++) {
       const k = sp.shelfIndex + j;
       const img = this.add.image(cell.x, cell.y, pieceKey(sp.piece)).setScale(cellScale).setDepth(80 + j);
-      col[k] = img;
+      this.pieces[sp.shelf].push(img);
       const to = this.slot(sp.shelf, k);
       const ctrl = { x: Math.max(cell.x, to.x) + 140, y: (cell.y + to.y) / 2 };
-      const delay = j * 55;
-      const duration = 420;
-      last = Math.max(last, delay + duration);
-      this.tweens.addCounter({
+      const land = job.step(() => {
+        img.setPosition(to.x, to.y).setDepth(10 + k).setRotation(SHELF_TILT);
+        this.landOn(job, img, sp.shelf, j);
+        if (j === sp.count - 1) this.wobbleShelf(sp.shelf);
+      });
+      job.counter({
         from: 0,
         to: 1,
-        duration,
-        delay,
+        duration: 420,
+        delay: j * 55,
         ease: 'Sine.easeInOut',
         onUpdate: (tw) => {
-          const p = this.bezier(cell, ctrl, to, tw.getValue() ?? 0);
-          img.setPosition(p.x, p.y);
-          img.setScale(Phaser.Math.Linear(cellScale, this.pieceScale, tw.getValue() ?? 0));
-          img.rotation = Phaser.Math.Linear(0, SHELF_TILT, tw.getValue() ?? 0);
+          const t = tw.getValue() ?? 0;
+          const p = this.bezier(cell, ctrl, to, t);
+          img.setPosition(p.x, p.y).setScale(Phaser.Math.Linear(cellScale, this.pieceScale, t));
+          img.rotation = Phaser.Math.Linear(0, SHELF_TILT, t);
         },
-        onComplete: () => {
-          img.setDepth(10 + k).setRotation(SHELF_TILT);
-          img.setScale(this.pieceScale * 1.22, this.pieceScale * 0.78);
-          this.tweens.add({ targets: img, scaleX: this.pieceScale, scaleY: this.pieceScale, duration: 240, ease: 'Back.easeOut' });
-          sfx.place(j);
-          if (j === 0) haptics.place();
-          this.dust.explode(5, to.x, to.y + this.layout.piece * 0.42);
-        },
+        onComplete: land,
       });
     }
-    this.time.delayedCall(last + 40, () => {
-      this.wobbleShelf(sp.shelf);
-      done();
-    });
+    return (sp.count - 1) * 55 + 420 + 40;
   }
 
   /**
    * Ящик открылся (этап 8.1): крышка-ящик подпрыгивает и отлетает вверх, кувыркаясь, внутри — деталь, она
-   * «выпрыгивает» на своё место; щепки. Картинки берём сразу (до конца переноса), подменяем текстуру с задержкой.
+   * «выпрыгивает» на своё место; щепки.
    */
-  private animateOpen(opened: { shelf: number; index: number }[], delay = 180) {
-    for (const o of opened) {
-      const img = this.pieces[o.shelf]?.[o.index];
-      if (!img) continue;
-      const p = this.slot(o.shelf, o.index);
-      const key = pieceKey(this.state.shelves[o.shelf]?.[o.index] ?? '');
-      this.time.delayedCall(delay, () => {
-        if (!img.active) return;
-        const lid = this.add.image(p.x, p.y, 'piece-box-open').setScale(this.pieceScale).setDepth(65).setRotation(SHELF_TILT);
-        img.setTexture(key).setScale(this.pieceScale * 0.5);
-        this.tweens.add({ targets: img, scale: this.pieceScale, duration: 320, delay: 90, ease: 'Back.easeOut' });
-        this.tweens.add({ targets: lid, y: p.y - this.layout.piece * 1.3, x: p.x + this.layout.piece * 0.5, angle: 70, alpha: 0, scale: this.pieceScale * 0.7, duration: 520, ease: 'Quad.easeOut', onComplete: () => lid.destroy() });
-        this.sparks.setParticleTint(0xc48a4e);
-        this.sparks.explode(10, p.x, p.y);
-        this.sparks.setParticleTint(0xffffff);
-        sfx.box();
-        // Открытая деталь — сверху полки, её можно брать (остальные полки могут быть ещё в анимации — их не трогаем).
-        img.clearTint();
-      });
-    }
+  private openBox(job: FxJob, img: Img, o: { shelf: number; index: number }, key: string) {
+    if (!img.active) return;
+    const p = this.slot(o.shelf, o.index);
+    const lid = this.add.image(p.x, p.y, 'piece-box-open').setScale(this.pieceScale).setDepth(65).setRotation(SHELF_TILT);
+    img.setTexture(key).setScale(this.pieceScale * 0.5);
+    job.tween({ targets: img, scale: this.pieceScale, duration: 320, delay: 90, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: lid, y: p.y - this.layout.piece * 1.3, x: p.x + this.layout.piece * 0.5, angle: 70, alpha: 0, scale: this.pieceScale * 0.7, duration: 520, ease: 'Quad.easeOut', onComplete: () => lid.destroy() });
+    this.sparks.setParticleTint(0xc48a4e);
+    this.sparks.explode(10, p.x, p.y);
+    this.sparks.setParticleTint(0xffffff);
+    sfx.box();
   }
 
-  /** Ключ: гаечный ключ проворачивается над деталью, ржавчина осыпается искрами, деталь снова чистая. */
-  private animateUnrust(fx: Effects, done: () => void) {
-    const u = fx.unrust!;
-    if (u.kind === 'lock') return this.animateLockKey(u.shelf, done);
-    const img = this.pieces[u.shelf][u.index];
-    const p = this.slot(u.shelf, u.index);
-    const w = this.add.graphics().setDepth(70).setPosition(p.x + this.layout.piece * 0.25, p.y - this.layout.piece * 0.25);
-    drawIcon(w, 'wrench', this.layout.piece * 0.9, 0xd9dde2);
+  /** Ключ: гаечный ключ проворачивается — замок падает вместе с цепью или с детали осыпается ржавчина (крышка ящика). */
+  private playKey(job: FxJob, u: NonNullable<Effects['unrust']>) {
+    const P = this.layout.piece;
+    const v = u.kind === 'lock' ? this.lockViews[u.shelf] : null;
+    const p = v ? { x: v.x, y: v.y } : this.slot(u.shelf, Math.max(0, u.index));
+    const w = job.temp(this.add.graphics().setDepth(70).setPosition(p.x + P * (v ? -0.2 : 0.25), p.y - P * (v ? 0.2 : 0.25)));
+    drawIcon(w, 'wrench', P * 0.9, 0xd9dde2);
     w.setAngle(-50).setAlpha(0);
-    this.tweens.add({ targets: w, alpha: 1, duration: 120 });
-    this.tweens.add({ targets: w, angle: 30, duration: 360, delay: 100, ease: 'Back.easeOut' });
-    this.time.delayedCall(360, () => {
+    job.tween({ targets: w, alpha: 1, duration: 120 });
+    job.tween({ targets: w, angle: 30, duration: 360, delay: 100, ease: 'Back.easeOut' });
+    job.cue(360, () => {
+      job.tween({ targets: w, alpha: 0, duration: 200, delay: 120 });
+      if (u.kind === 'lock') return this.animateLocks({ shelves: [u.shelf], opened: [u.shelf] });
+      const img = this.pieces[u.shelf][u.index];
       img.setTexture(pieceKey(this.state.shelves[u.shelf][u.index]));
-      this.tweens.add({ targets: img, scale: this.pieceScale * 1.2, duration: 120, yoyo: true, ease: 'Quad.easeOut' });
+      job.tween({ targets: img, scale: this.pieceScale * 1.2, duration: 120, yoyo: true, ease: 'Quad.easeOut' });
       this.sparks.setParticleTint(0xc8662a);
       this.sparks.explode(18, p.x, p.y);
       this.sparks.setParticleTint(0xffffff);
-      this.tweens.add({ targets: w, alpha: 0, duration: 200, delay: 120, onComplete: () => w.destroy() });
-      this.refreshAccess();
     });
-    this.time.delayedCall(620, done);
+    job.after(700, () => job.end());
   }
 
   /**
-   * Бланк собран — открывается следующий (этап 8.3): собранный уезжает влево, новый приезжает справа,
-   * детали, которые ждали его на полках, улетают в него.
+   * Собранная деталь летит в бланк (она уже не на полке, ходить можно). Бланк собран — открывается следующий (этап 8.3):
+   * собранный уезжает влево, новый приезжает справа, детали, которые ждали его на полках, улетают в него.
    */
-  private animateForm(f: NonNullable<Effects['form']>, done: () => void) {
-    const old = this.ticket;
+  private deliver(img: Img, d: { form: number; idx: number }, next: { form: number; pulled: { img?: Img; piece: string; orderIndex: number; shelf: number }[] } | null) {
+    // Бланк этой детали ещё не приехал (прошлая доставка меняет его прямо сейчас) — доводим смену до конца.
+    if (this.shownForm !== d.form) for (const j of this.jobs.filter((x) => x.kind === 'order')) j.finish();
     const x0 = this.L.ticket.x;
-    this.tweens.killTweensOf(old);
-    sfx.form();
-    this.tweens.add({ targets: old, x: x0 - 520, angle: -10, alpha: 0, duration: 380, ease: 'Quad.easeIn', onComplete: () => old.destroy() });
-    // Детали, ждавшие на полках, — забрать из массивов картинок (места — сверху полок, по убыванию).
-    const flying = f.pulled.map((p) => {
-      const col = this.pieces[p.shelf];
-      const img = col[p.index];
-      col.splice(p.index, 1);
-      return { img, orderIndex: p.orderIndex };
+    const job = this.startJob('order', new Set(next?.pulled.map((p) => p.shelf) ?? []), () => {
+      this.ticket?.setX(x0).setAlpha(1);
     });
-    this.time.delayedCall(300, () => {
-      this.ticket = undefined as unknown as Phaser.GameObjects.Container;
-      this.buildOrder();
-      const tk = this.ticket;
-      tk.setAlpha(0).setX(x0 + 520);
-      this.tweens.add({ targets: tk, x: x0, alpha: 1, duration: 420, ease: 'Back.easeOut' });
-      let left = flying.length;
-      const one = () => {
-        if (--left > 0) return;
-        this.refreshAccess();
-        done();
-      };
-      if (!left) return void this.time.delayedCall(440, done);
-      this.time.delayedCall(440, () =>
-        flying.forEach(({ img, orderIndex }, k) => this.time.delayedCall(k * 120, () => (img ? this.flyToOrder(img, orderIndex, one) : one()))),
-      );
-    });
-  }
-
-  /** Ключ открывает замок: гаечный ключ проворачивается у замка, замок с цепью падают. */
-  private animateLockKey(shelf: number, done: () => void) {
-    const v = this.lockViews[shelf];
-    if (!v) return done();
-    const w = this.add.graphics().setDepth(70).setPosition(v.x - this.layout.piece * 0.2, v.y - this.layout.piece * 0.2);
-    drawIcon(w, 'wrench', this.layout.piece * 0.9, 0xd9dde2);
-    w.setAngle(-50).setAlpha(0);
-    this.tweens.add({ targets: w, alpha: 1, duration: 120 });
-    this.tweens.add({ targets: w, angle: 30, duration: 360, delay: 100, ease: 'Back.easeOut' });
-    this.time.delayedCall(360, () => {
-      this.animateLocks({ shelves: [shelf], opened: [shelf] });
-      this.tweens.add({ targets: w, alpha: 0, duration: 200, delay: 120, onComplete: () => w.destroy() });
-    });
-    this.time.delayedCall(620, done);
+    let at = this.flyToOrder(job, img, d, 0);
+    if (next) {
+      job.cue(at, () => {
+        const old = this.ticket;
+        this.ticket = undefined;
+        sfx.form();
+        if (!old) return;
+        this.tweens.killTweensOf(old);
+        this.tweens.add({ targets: old, x: x0 - 520, angle: -10, alpha: 0, duration: 380, ease: 'Quad.easeIn', onComplete: () => old.destroy() });
+      });
+      job.cue(at + 300, () => {
+        this.buildOrder(next.form);
+        this.ticket!.setAlpha(0).setX(x0 + 520);
+        job.tween({ targets: this.ticket, x: x0, alpha: 1, duration: 420, ease: 'Back.easeOut' });
+      });
+      at += 740;
+      const t0 = at;
+      next.pulled.forEach((p, k) => {
+        const entry = { form: next.form, idx: p.orderIndex };
+        if (!p.img) return job.cue(t0 + k * 120, () => this.landed(entry));
+        at = Math.max(at, this.flyToOrder(job, p.img, entry, t0 + k * 120, p.piece));
+      });
+    }
+    job.after(at + 20, () => job.end());
   }
 
   /** Где у полки помеха для ключа: замок — у правого края, деталь — на своём месте. */
@@ -1638,40 +1795,44 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: g, y: y0 + 5, duration: 70, yoyo: true, ease: 'Quad.easeOut', onComplete: () => g.setY(y0) });
   }
 
-  /** Слияние: дрожь, схлопывание в центр, вспышка, искры, тряска; новая деталь выпрыгивает. */
-  private animateMerge(fx: Effects, done: () => void) {
+  /**
+   * Слияние: дрожь, схлопывание в центр, вспышка, искры, тряска; новая деталь (img — она уже на своём месте в раскладке)
+   * выпрыгивает и съезжает к стойке. at — когда детали встали; возвращает, когда всё закончится.
+   */
+  private playMerge(job: FxJob, fx: Effects, four: Img[], img: Img, at: number): number {
     const m = fx.merge!;
-    const col = this.pieces[m.shelf];
-    const four = col.splice(col.length - 4, 4);
-    const { x: cx, y: cy } = this.slot(m.shelf, col.length + 1.5);
+    const { x: cx, y: cy } = img;
     const rank = rankOf(m.result);
     const tint = PIECE_COLORS[colorOf(m.result)].hex;
 
     // 1. Предвкушение: детали дрожат и светлеют.
-    four.forEach((img, k) => {
-      this.tweens.add({ targets: img, y: img.y + (k % 2 ? 6 : -6), duration: 35, yoyo: true, repeat: 2 });
-      img.setTintFill(0xffffff);
-      this.time.delayedCall(60, () => img.active && img.clearTint());
-      this.time.delayedCall(120, () => img.active && img.setTintFill(0xfff4dc));
-    });
-    // 2. Схлопывание.
-    this.time.delayedCall(170, () => {
-      four.forEach((img, k) => {
-        img.clearTint();
-        this.tweens.add({
-          targets: img,
-          x: cx,
-          y: cy,
-          rotation: (k % 2 ? 1 : -1) * 1.4,
-          scale: this.pieceScale * 0.55,
-          duration: 190,
-          ease: 'Back.easeIn',
-        });
+    job.after(at, () => {
+      // Уровень знакомства со слиянием: первое слияние замедлено, плашка-значки «4 × гайка = шестерёнка».
+      if (this.slowMerge) {
+        this.slowMerge = false;
+        this.showMergeEquation(m.piece, m.result, m.shelf);
+        this.tweens.timeScale = 0.4;
+        this.time.timeScale = 0.4;
+      }
+      four.forEach((p, k) => {
+        this.tweens.killTweensOf(p);
+        p.setScale(this.pieceScale);
+        job.tween({ targets: p, y: p.y + (k % 2 ? 6 : -6), duration: 35, yoyo: true, repeat: 2 });
+        p.setTintFill(0xffffff);
       });
     });
+    job.after(at + 60, () => four.forEach((p) => p.clearTint()));
+    job.after(at + 120, () => four.forEach((p) => p.setTintFill(0xfff4dc)));
+    // 2. Схлопывание.
+    job.after(at + 170, () =>
+      four.forEach((p, k) => {
+        p.clearTint();
+        job.tween({ targets: p, x: cx, y: cy, rotation: (k % 2 ? 1 : -1) * 1.4, scale: this.pieceScale * 0.55, duration: 190, ease: 'Back.easeIn' });
+      }),
+    );
     // 3. Вспышка и новая деталь.
-    this.time.delayedCall(370, () => {
-      four.forEach((img) => img.destroy());
+    job.cue(at + 370, () => {
+      four.forEach((p) => p.setVisible(false));
       sfx.merge(rank);
       haptics.merge();
       const glow = this.add.image(cx, cy, 'glow').setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setDepth(55).setScale(0.4);
@@ -1696,116 +1857,107 @@ export class GameScene extends Phaser.Scene {
       this.sparks.explode(rank === 3 ? 12 : 6, cx, cy);
       this.cameras.main.shake(rank === 3 ? 220 : 120, rank === 3 ? 0.008 : 0.004);
       if (rank === 3) this.cameras.main.zoomTo(1.025, 90, 'Quad.easeOut', false, (_c, p) => p === 1 && this.cameras.main.zoomTo(1, 220));
-
-      const img = this.add.image(cx, cy, pieceKey(m.result)).setScale(0).setDepth(58);
-      this.tweens.add({
-        targets: img,
-        scale: this.pieceScale * 1.4,
-        rotation: { from: -0.6, to: SHELF_TILT },
-        duration: 220,
-        ease: 'Back.easeOut',
-        onComplete: () => this.tweens.add({ targets: img, scale: this.pieceScale, duration: 140, ease: 'Quad.easeOut' }),
-      });
-
-      if (fx.delivered) {
-        // Деталь из заказа улетает в бланк; ход можно делать, пока она летит.
-        // Бланк собран и открывается следующий (этап 8.3) — смена бланка после того, как деталь долетит.
-        this.time.delayedCall(330, () => {
-          const next = !!fx.form;
-          this.flyToOrder(img, fx.delivered!.orderIndex, () => {
-            if (next) done();
-            else if (isWon(this.state)) this.win();
-          });
-          if (!next && !isWon(this.state)) done();
-        });
-      } else {
-        const k = col.length;
-        col.push(img);
-        this.time.delayedCall(380, () => {
-          // Новая деталь съезжает к стойке и встаёт на своё место.
-          const pos = this.slot(m.shelf, k);
-          this.tweens.add({
-            targets: img,
-            x: pos.x,
-            y: pos.y,
-            rotation: SHELF_TILT - (Math.PI * 2) / 3,
-            duration: 300,
-            ease: 'Bounce.easeOut',
-            onComplete: () => {
-              img.setDepth(10 + k).setRotation(SHELF_TILT);
-              done();
-            },
-          });
-        });
-      }
+      // Скорость после замедленного слияния возвращается сама, если игрок не сделал ход раньше.
+      if (this.time.timeScale !== 1) this.time.delayedCall(900, () => this.normalSpeed());
+      img.setVisible(true);
+      job.tween({ targets: img, scale: this.pieceScale * 1.4, rotation: { from: -0.6, to: SHELF_TILT }, duration: 220, ease: 'Back.easeOut' });
     });
+    job.after(at + 610, () => job.tween({ targets: img, scale: this.pieceScale, duration: 140, ease: 'Quad.easeOut' }));
+    // Деталь из заказа улетает в бланк (deliver, когда задача закончится).
+    if (fx.delivered) return at + 700;
+    // Иначе съезжает к стойке и встаёт на своё место.
+    job.after(at + 760, () => {
+      const k = this.pieces[m.shelf].indexOf(img);
+      const pos = this.slot(m.shelf, Math.max(0, k));
+      job.tween({ targets: img, x: pos.x, y: pos.y, rotation: SHELF_TILT - (Math.PI * 2) / 3, duration: 300, ease: 'Bounce.easeOut' });
+    });
+    return at + 1100;
   }
 
-  private flyToOrder(img: Img, orderIndex: number, done: () => void) {
-    const slot = this.orderSlots[orderIndex];
-    const from = { x: img.x, y: img.y };
-    const ctrl = { x: (from.x + slot.x) / 2 + (slot.x > from.x ? -160 : 160), y: Math.min(from.y, slot.y) - 220 };
+  /** Полёт детали в позицию бланка (at — через сколько стартует). Возвращает, когда она на бланке. */
+  private flyToOrder(job: FxJob, img: Img, entry: { form: number; idx: number }, at: number, piece?: string): number {
+    job.temp(img);
+    let trail: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
     const endScale = 118 / PIECE_TEX;
-    const startScale = img.scale;
-    const trail = this.add.particles(0, 0, 'spark', {
-      follow: img,
-      lifespan: 360,
-      scale: { start: 0.9, end: 0 },
-      alpha: { start: 0.9, end: 0 },
-      tint: [0xffffff, PIECE_COLORS[colorOf(this.formItems()[orderIndex].piece)].hex],
-      frequency: 22,
-      blendMode: Phaser.BlendModes.ADD,
+    const slotOf = () => this.orderSlots[entry.idx] ?? this.orderSlots[0];
+    const land = job.step(() => {
+      const slot = slotOf();
+      job.release(img);
+      // Деталь «прилипает» к листу: сплющивается о бумагу и растворяется в позиции бланка (этап 10Б.3).
+      img.setPosition(slot.x, slot.y).setDepth(62).setRotation(0).setScale(endScale * 1.2, endScale * 0.78);
+      this.tweens.add({ targets: img, scaleX: endScale, scaleY: endScale, alpha: 0, duration: 160, ease: 'Quad.easeOut', onComplete: () => img.destroy() });
+      if (trail) {
+        const tr = trail;
+        job.release(tr);
+        tr.stop();
+        this.time.delayedCall(400, () => tr.destroy());
+      }
+      sfx.deliver();
+      this.sparks.setParticleTint(C.star);
+      this.sparks.explode(14, slot.x, slot.y);
+      this.landed(entry);
     });
-    trail.setDepth(61);
-    img.setDepth(62);
-    this.tweens.addCounter({
-      from: 0,
-      to: 1,
-      duration: 620,
-      ease: 'Cubic.easeIn',
-      onUpdate: (tw) => {
-        const t = tw.getValue() ?? 0;
-        const u = 1 - t;
-        img.x = u * u * from.x + 2 * u * t * ctrl.x + t * t * slot.x;
-        img.y = u * u * from.y + 2 * u * t * ctrl.y + t * t * slot.y;
-        img.rotation = t * Math.PI * 2;
-        img.setScale(startScale + (endScale - startScale) * t);
-      },
-      onComplete: () => {
-        // Деталь «прилипает» к листу: сплющивается о бумагу и растворяется в позиции бланка (этап 10Б.3).
-        img.setRotation(0).setScale(endScale * 1.2, endScale * 0.78);
-        this.tweens.add({ targets: img, scaleX: endScale, scaleY: endScale, alpha: 0, duration: 160, ease: 'Quad.easeOut', onComplete: () => img.destroy() });
-        trail.stop();
-        this.time.delayedCall(400, () => trail.destroy());
-        sfx.deliver();
-        this.sparks.setParticleTint(C.star);
-        this.sparks.explode(14, slot.x, slot.y);
-        this.refreshOrder(true, orderIndex);
-        done();
-      },
-    });
+    const start = () => {
+      const slot = slotOf();
+      if (piece) img.setTexture(pieceKey(piece)).clearTint();
+      this.tweens.killTweensOf(img);
+      const from = { x: img.x, y: img.y };
+      const ctrl = { x: (from.x + slot.x) / 2 + (slot.x > from.x ? -160 : 160), y: Math.min(from.y, slot.y) - 220 };
+      const startScale = img.scale;
+      const color = colorOf((this.formItems()[entry.idx] ?? this.formItems()[0]).piece);
+      trail = job.temp(
+        this.add.particles(0, 0, 'spark', {
+          follow: img,
+          lifespan: 360,
+          scale: { start: 0.9, end: 0 },
+          alpha: { start: 0.9, end: 0 },
+          tint: [0xffffff, PIECE_COLORS[color].hex],
+          frequency: 22,
+          blendMode: Phaser.BlendModes.ADD,
+        }),
+      );
+      trail.setDepth(61);
+      img.setDepth(62);
+      job.counter({
+        from: 0,
+        to: 1,
+        duration: 620,
+        ease: 'Cubic.easeIn',
+        onUpdate: (tw) => {
+          const t = tw.getValue() ?? 0;
+          const p = this.bezier(from, ctrl, slot, t);
+          img.setPosition(p.x, p.y).setScale(startScale + (endScale - startScale) * t);
+          img.rotation = t * Math.PI * 2;
+        },
+        onComplete: land,
+      });
+    };
+    if (at > 0) job.after(at, start);
+    else start();
+    return at + 650;
   }
 
-  private afterAction() {
-    this.busy = false;
-    this.refreshAccess();
-    this.refreshHud();
-    if (isWon(this.state)) return; // победу покажет полёт в заказ
-    if (outOfMoves(this.state, this.limit)) this.showAlmost('moves');
-    else if (isDeadEnd(this.state)) this.showAlmost('stuck');
-    else {
-      this.tutorialStep();
-      this.teachSpare();
-    }
+  /** Деталь дошла до бланка: позиция отмечается. */
+  private landed(entry: { form: number; idx: number }) {
+    const i = this.landing.findIndex((l) => l.form === entry.form && l.idx === entry.idx);
+    if (i >= 0) this.landing.splice(i, 1);
+    this.refreshOrder(true, entry.form === this.shownForm ? entry.idx : undefined);
   }
 
   private undo() {
-    if (this.busy || this.ended || !this.history.length) return;
+    // Заказ уже собран (победа покажется, когда долетит деталь) — отменять нечего.
+    if (this.ended || !this.history.length || isWon(this.state)) return;
+    this.cancelPress();
+    this.finishAll(true);
+    this.landing = [];
+    this.idlePending = false;
+    this.normalSpeed();
     this.closeOverlay();
     this.hideHand();
     this.clearToast();
     const prev = this.state;
     this.state = this.history.pop()!;
+    this.over = false;
     this.undos++;
     this.selected = null;
     this.spareSel = null;
@@ -1815,19 +1967,21 @@ export class GameScene extends Phaser.Scene {
     const changed = new Set<number>();
     this.state.shelves.forEach((s, i) => s !== prev.shelves[i] && changed.add(i));
     this.buildPieces(changed);
-    if (this.state.form !== this.shownForm) this.buildOrder();
-    if (this.state.spare.join() !== prev.spare.join()) this.renderSpare();
+    if ((this.state.form ?? 0) !== this.shownForm || !this.ticket) this.buildOrder();
+    this.renderSpare();
     this.drawHighlights();
     this.refreshOrder(false);
     this.refreshHud();
     this.undoBtn.setBadge(null);
     this.undoBtn.pulse(false);
     this.bumpMoves();
+    this.checkSync();
     this.tutorialStep();
   }
 
   private restartLevel() {
-    if (this.busy && !this.ended) return;
+    // Заказ собран, деталь ещё летит — окно победы сейчас появится.
+    if (isWon(this.state) && !this.ended) return;
     sfx.tap();
     // Кнопка «Заново» вверху: если уже сделан ход — короткое подтверждение, чтобы не потерять ходы случайно.
     if (!this.ended && !this.overlay && this.state.moves > 0) {
@@ -1843,6 +1997,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private goMenu() {
+    if (isWon(this.state) && !this.ended) return;
     sfx.tap();
     this.scene.start('Menu');
   }
@@ -1851,7 +2006,9 @@ export class GameScene extends Phaser.Scene {
   // Магнит и подсказка
 
   private onMagnet() {
-    if (this.busy || this.ended || this.state.magnets <= 0) return;
+    if (this.over || this.ended || this.state.magnets <= 0) return;
+    this.cancelPress();
+    this.finishAll();
     this.hideHand();
     if (this.selected !== null) this.deselect(false);
     this.spareSel = null;
@@ -1870,7 +2027,9 @@ export class GameScene extends Phaser.Scene {
 
   /** Ключ: взять в руку (подсвечены полки с ржавчиной), тап по такой полке снимает ржавчину с верхней ржавой детали. */
   private onKey() {
-    if (this.busy || this.ended || this.state.keys <= 0) return;
+    if (this.over || this.ended || this.state.keys <= 0) return;
+    this.cancelPress();
+    this.finishAll();
     this.hideHand();
     this.clearToast();
     if (this.selected !== null) this.deselect(false);
@@ -1887,7 +2046,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onHint() {
-    if (this.busy || this.ended) return;
+    if (this.over || this.ended || this.overlay) return;
+    this.cancelPress();
+    this.finishAll();
     this.hintBtn.pulse(false);
     this.clearToast();
     // Повтор подсказки из того же положения — бесплатно; иначе нужна подсказка (на уровнях 1–10 — без лимита).
@@ -2000,7 +2161,7 @@ export class GameScene extends Phaser.Scene {
     if (this.ended || this.level.tutorial === 'moves') return this.startPlay();
     // Повтор: цель уже знакома — бланк коротко вспыхивает, и игра сразу доступна.
     if (this.retry) {
-      const k = this.ticket.scale;
+      const k = this.L.ticket.scale;
       this.tweens.add({ targets: this.ticket, scale: k * 1.08, duration: 180, yoyo: true, repeat: 1, ease: 'Sine.easeInOut' });
       return this.startPlay();
     }
@@ -2212,7 +2373,9 @@ export class GameScene extends Phaser.Scene {
     const intro = this.level.intro;
     if (!intro.length) return;
     const prev = LEVELS.filter((l) => l.id < this.level.id);
-    const pulse = (targets: object[], k = 1.18) => targets.length && this.tweens.add({ targets, scale: `*=${k}`, duration: 260, yoyo: true, repeat: 3, ease: 'Sine.easeInOut' });
+    const pulse = (targets: object[], k = 1.18) =>
+      // Каждой детали — своя анимация: игрок может взять одну из них раньше, чем пульс закончится.
+      targets.forEach((o) => this.tweens.add({ targets: o, scale: `*=${k}`, duration: 260, yoyo: true, repeat: 3, ease: 'Sine.easeInOut' }));
     if (intro.includes('merge')) this.slowMerge = true;
     const steps: Record<string, Plaque | null> = {};
     if (intro.includes('queue') && this.nextPreview) {
@@ -2428,7 +2591,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Обучение: на уровне 1 подсказка показывает каждый ход, на уровне 6 — магнит. */
   private tutorialStep() {
-    if (this.ended || this.busy) return;
+    if (this.ended || this.over || this.busy) return;
     if (this.level.tutorial === 'moves' && !this.magnetArmed) {
       const h = hint(this.state, this.remaining());
       if (h.kind === 'action' && h.action.kind === 'move' && (this.selected === null || this.selected === h.action.from)) {
@@ -2915,6 +3078,10 @@ export class GameScene extends Phaser.Scene {
   private closeOverlay() {
     this.overlay?.destroy();
     this.overlay = undefined;
+    // Пока было открыто окно («Начать заново?»), всё долетело — победа или «Почти!» показываются теперь.
+    if (!this.idlePending) return;
+    this.idlePending = false;
+    this.time.delayedCall(0, () => !this.jobs.length && this.idle());
   }
 
   private showWin(stars: number) {
@@ -3097,12 +3264,15 @@ export class GameScene extends Phaser.Scene {
     const takeExtra = (ad: boolean) => {
       this.extraUsed++;
       this.limit = (this.limit ?? 0) + EXTRA_MOVES;
+      this.over = false;
       logEvent({ ev: 'extra_moves', level: this.logId, attempt: this.attempt, moves: this.state.moves, added: EXTRA_MOVES, ...(ad ? { place: 'extra_moves' } : {}) });
       sfx.merge(2);
       this.closeOverlay();
       this.refreshHud();
       this.bumpMoves();
-      this.tutorialStep();
+      // Ходы есть, а ходить некуда — «Почти!» ещё раз, уже про тупик; иначе — обучение.
+      if (isDeadEnd(this.state)) this.idle();
+      else this.tutorialStep();
     };
     if (extraOffer === 'free') {
       m.buttons([new Button(this, 0, 0, { w: 600, h: 130, icon: 'plus', label: t('extra_moves', { n: EXTRA_MOVES }), primary: true, onClick: () => takeExtra(false) })]);

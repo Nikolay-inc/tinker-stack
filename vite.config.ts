@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { artManifest } from './scripts/artPlugin';
 import { sitePages } from './scripts/sitePages';
@@ -38,5 +39,7 @@ export default defineConfig(({ command, isPreview, mode }) => ({
     // Между тестами — пауза в цикле событий: иначе длинные синхронные тесты одного файла
     // не дают воркеру ответить vitest (Timeout calling "onTaskUpdate").
     setupFiles: ['tests/setup.ts'],
+    // Настоящая GameScene в тестах (tests/helpers/headless.ts): собранный Phaser — исходники тянут WebGL-отладчик.
+    alias: { phaser: fileURLToPath(new URL('./node_modules/phaser/dist/phaser.js', import.meta.url)) },
   },
 }));
