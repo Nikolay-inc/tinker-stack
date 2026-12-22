@@ -145,6 +145,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.placing = null;
     this.editMode = !!data?.edit || !!this.placeOnStart;
     this.openGiftOnStart = !!data?.gift;
+    // Каждый вход и смена района — снова с машины мечты: прокрутка прошлого захода не переносится.
+    this.scrolled = false;
   }
 
   create() {
