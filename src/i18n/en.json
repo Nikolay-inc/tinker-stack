@@ -697,7 +697,7 @@
   "car_go_building": "To the building",
   "ws_opens_stage": "{star}{star}{star} unlocks the car stage “{stage}”",
   "ws_car_tune_tip": "Next for the car: take “{name}” to 3 stars",
-  "ws_goal_tune": "For the car: {name} to {step} {star} · {n} {bolt}",
+  "ws_goal_tune": "For the car: {name} · {n} {bolt}",
   "ws_goal_new": "New district: {name} — take a look!",
   "ws_after_level": "after level {n}",
   "ws_new_badge": "new",

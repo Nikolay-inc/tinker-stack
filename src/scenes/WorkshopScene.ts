@@ -587,7 +587,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       const n = nextStep(v.w, tune)!;
       const can = v.bolts >= n.bolts;
       const name = buildingName(tune);
-      return this.goalPill(y, can ? t('ws_goal_tune', { name, step: n.step, n: n.bolts }) : t('ws_goal_more', { name, n: n.bolts - v.bolts }), can, () => this.openBuilding(tune));
+      return this.goalPill(y, can ? t('ws_goal_tune', { name, n: n.bolts }) : t('ws_goal_more', { name, n: n.bolts - v.bolts }), can, () => this.openBuilding(tune));
     }
     const next = nextToRestore(v.w, d);
     let id: string | null = next?.id ?? null;
@@ -900,14 +900,14 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       let w = stars.w;
       if (next) {
         const col = can ? '#3a1d05' : '#e6d8c4';
-        w += r;
+        w += r * 0.7;
         const price = richText(this, 0, 0, `${next.bolts} {bolt}`, Math.max(34, bs.font * 0.82), col, true);
         price.setX(w + price.width / 2);
         row.add(price);
         w += price.width;
       }
       row.each((o: Phaser.GameObjects.Components.Transform) => (o.x -= w / 2));
-      row.setScale(Math.min(1, (BW - 34) / w));
+      row.setScale(Math.min(1, (BW - 24) / w));
       c.add(row);
     }
     const zone = this.add.zone(0, 0, BW, BH + 10).setInteractive({ useHandCursor: true });

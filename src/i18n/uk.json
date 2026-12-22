@@ -697,7 +697,7 @@
   "car_go_building": "До будівлі",
   "ws_opens_stage": "{star}{star}{star} відкриє етап машини «{stage}»",
   "ws_car_tune_tip": "Машині далі потрібно: «{name}» до 3 зірок",
-  "ws_goal_tune": "Для машини: {name} до {step} {star} · {n} {bolt}",
+  "ws_goal_tune": "Для машини: {name} · {n} {bolt}",
   "ws_goal_new": "Новий район: {name} — завітай!",
   "ws_after_level": "після рівня {n}",
   "ws_new_badge": "нове",
