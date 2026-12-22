@@ -4,13 +4,17 @@
 // «добирать» после уровня 90. Падает (код 1), если не выполнены цели экономики (GOALS): средний без перепрохождений —
 // ≥ 85% восстановленных и улучшенных построек района к концу главы, слабый — ≥ 75%; первая покупка ≤ 20 мин;
 // пауза между покупками в первый час ≤ 8 мин; «хвост» среднего с 15 мин в день — 14–45 дней.
+// Темп глав (PACE_GOALS): что готово на 10, 20 и 30 уровне главы. -- --proposal — то же с предложенными ценами болтов
+// (PROPOSED_PRICES): нарушение темпа — ошибка; с текущими ценами, пока новые не приняты, — предупреждение.
 
-import { adSpeedup, ALL_ADS_SPEEDUP, checkGoals, EXTRA_MINUTES, GOALS, PROFILES, priceTable, progressDays, simulate, type ModelLevel, type SimResult } from '../src/core/economyModel';
+import { adSpeedup, ALL_ADS_SPEEDUP, checkGoals, checkPace, EXTRA_MINUTES, GOALS, PROFILES, priceTable, progressDays, PROPOSED_PRICES, simulate, type ModelLevel, type SimResult } from '../src/core/economyModel';
 import { AD_DEFAULTS } from '../src/monetization/rules';
-import { PRICES, UPGRADE_ORDER, UPGRADE_PRICES, REPUTATION_BOLTS, REPUTATION_STEP } from '../src/core/workshopData';
+import { PRICES, UPGRADE_ORDER, UPGRADE_PRICES } from '../src/core/workshopData';
 import { CURVE } from '../src/levels/curve';
 import { isChallenge } from '../src/levels/worlds';
 
+const proposal = process.argv.includes('--proposal');
+const prices = proposal ? PROPOSED_PRICES : PRICES;
 const levels: ModelLevel[] = CURVE.map((s) => ({ num: s.num, target: s.target, challenge: isChallenge(s.num) }));
 const NAMES = { weak: 'слабый', average: 'средний', strong: 'сильный' } as const;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -26,13 +30,13 @@ function table(head: string[], rows: (string | number)[][]) {
 console.log('Цены мастерской (болты — постройки, монеты — дороги и украшения):\n');
 table(
   ['Район', 'Восстановить', 'Улучшить', 'Тюнинг', 'Дороги', 'Украшения'],
-  priceTable().map((r) => [r.district, `${r.restore} болт.`, `${r.upgrade} болт.`, `${r.tuning} болт.`, `${r.roads} мон.`, `${r.decor} мон.`]),
+  priceTable(prices).map((r) => [r.district, `${r.restore} болт.`, `${r.upgrade} болт.`, `${r.tuning} болт.`, `${r.roads} мон.`, `${r.decor} мон.`]),
 );
-console.log(`\nРепутация: каждые ${REPUTATION_STEP} ступеней построек и украшений — +${REPUTATION_BOLTS} болтов.`);
+console.log(`\nРепутация: каждые ${prices.repStep} ступеней построек и украшений — +${prices.repBolts} болтов.`);
 console.log(`Прокачка: ${UPGRADE_ORDER.map((u) => `${u.id} ${u.level} — ${UPGRADE_PRICES[u.id][u.level - 1]}`).join(', ')} мон.; скины: ${PRICES.skins.join(', ')} мон., ${PRICES.skinBolts.join(', ')} болтов`);
 
 const runs: SimResult[] = [];
-for (const extra of [0, EXTRA_MINUTES]) for (const p of PROFILES) runs.push(simulate(levels, p, extra));
+for (const extra of [0, EXTRA_MINUTES]) for (const p of PROFILES) runs.push(simulate(levels, p, extra, prices));
 
 console.log('\nК концу глав (доля восстановленных и улучшенных построек района главы, остаток монет / болтов):\n');
 table(
@@ -47,6 +51,26 @@ table(
   ]),
 );
 
+/** Таблица темпа: восстановлено / ★★ / ★★★ из 10, этап машины из 8, остаток болтов — на 10, 20 и 30 уровне главы. */
+function paceTable(rs: SimResult[]) {
+  const at = (v: number | null) => (v === null || v === Infinity ? 'позже' : `ур. ${v}`);
+  table(
+    ['Профиль, глава', 'Сразу', 'Уровень 10', 'Уровень 20', 'Уровень 30', 'Восстановлено', 'Машина', 'Все ★★', 'Все ★★★'],
+    rs.flatMap((r) => r.pace.map((p) => [`${NAMES[r.profile]}, ${p.chapter}`, p.startAffordable, ...p.shots.slice(1).map((s) => `${s.restored}/${s.upgraded}/${s.tuned} м${s.car} ост.${s.boltsLeft}`), at(p.restoredAt), at(p.carAt), at(p.upgradedAt), at(p.tunedAt)])),
+  );
+}
+console.log('\nТемп глав без перепрохождений (восстановлено/★★/★★★ из 10, м — этап машины из 8, остаток болтов):\n');
+paceTable(runs.filter((r) => r.extra === 0));
+if (process.argv.includes('--old-car')) {
+  console.log('\nТо же по старому правилу машины (только число восстановленных):\n');
+  paceTable(PROFILES.map((p) => simulate(levels, p, 0, prices, { carRule: 'count' })));
+}
+console.log('\nМонеты к концу глав (участки дорог из 36, украшения из 120, прокачка из 6):\n');
+table(
+  ['Профиль', '+мин/день', 'Глава 1', 'Глава 2', 'Глава 3'],
+  runs.map((r) => [NAMES[r.profile], r.extra, ...r.chapters.map((c) => `${c.coinGoods.roads} / ${c.coinGoods.decor} / ${c.coinGoods.upgrades}`)]),
+);
+
 console.log('\n«Хвост» — дней после уровня 90 (только перепрохождения) до вехи; 0 — уже к концу игры:\n');
 table(
   ['Профиль', '+мин/день', 'Тюнинг всех', 'Все дороги', 'Украшения', 'Прокачка', 'Скины', 'Хвост', 'Монет всего', 'Болтов всего'],
@@ -54,8 +78,8 @@ table(
 );
 
 // «Смотрит все ролики» (этап 11.1): удваивает монеты первых побед дня (до rewarded_double_daily) — тот же игрок без роликов.
-console.log(`\n«Смотрит все ролики»: ×2 монеты за ролик в окне победы — до ${AD_DEFAULTS.rewarded_double_daily} в день; подсказка и «+5 ходов» монет не дают. Дни до «всё куплено» (90 уровней + хвост); цель среднего с ${EXTRA_MINUTES} мин — быстрее на ${ALL_ADS_SPEEDUP.min}–${ALL_ADS_SPEEDUP.max} %:\n`);
-const adsRuns = PROFILES.map((p) => ({ p, free: runs.find((r) => r.profile === p.id && r.extra === EXTRA_MINUTES)!, ads: simulate(levels, p, EXTRA_MINUTES, undefined, { ads: true }) }));
+console.log(`\n«Смотрит все ролики»: ×2 монеты за ролик в окне победы — до ${AD_DEFAULTS.rewarded_double_daily} в день; подсказка и «+5 ходов» монет не дают. Дни до «куплено всё за монеты» (90 уровней + хвост); цель среднего с ${EXTRA_MINUTES} мин — быстрее на ${ALL_ADS_SPEEDUP.min}–${ALL_ADS_SPEEDUP.max} %:\n`);
+const adsRuns = PROFILES.map((p) => ({ p, free: runs.find((r) => r.profile === p.id && r.extra === EXTRA_MINUTES)!, ads: simulate(levels, p, EXTRA_MINUTES, prices, { ads: true }) }));
 table(
   ['Профиль', 'Без роликов', 'С роликами', 'Быстрее', 'Хвост с роликами', 'Монет всего'],
   adsRuns.map((x) => {
@@ -68,6 +92,9 @@ const problems = checkGoals(runs);
 const avgAds = adsRuns.find((x) => x.p.id === 'average')!;
 const speed = adSpeedup(avgAds.free, avgAds.ads);
 if (speed === null || speed < ALL_ADS_SPEEDUP.min || speed > ALL_ADS_SPEEDUP.max) problems.push(`«смотрит все ролики» (средний, ${EXTRA_MINUTES} мин): быстрее на ${speed === null ? '—' : Math.round(speed)} % (нужно ${ALL_ADS_SPEEDUP.min}–${ALL_ADS_SPEEDUP.max} %)`);
+const pace = checkPace(runs.find((r) => r.profile === 'average' && r.extra === 0)!, runs.find((r) => r.profile === 'average' && r.extra === EXTRA_MINUTES)!);
+if (proposal) problems.push(...pace.map((x) => `темп — ${x}`));
+else if (pace.length) console.log(`\n! Темп глав слишком быстрый (предупреждение, пока не приняты новые цены: npm run sim-economy -- --proposal):\n${pace.map((x) => `  - ${x}`).join('\n')}`);
 if (problems.length) {
   console.error(`\n✗ Цели экономики не выполнены:\n${problems.map((x) => `  - ${x}`).join('\n')}`);
   process.exit(1);

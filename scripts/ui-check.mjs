@@ -42,7 +42,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Состояние игрока для проверки: середина игры (пройден «Гараж», открыта «Свалка», часть построек восстановлена),
 // все подсказки знакомства уже показаны — иначе облачка енота закрывают окна.
-const TIPS = ['tabs', 'currency', 'stars', 'tour_profile', 'tour_shop', 'ws_first', 'ws_tour', 'ws_decor2', 'ws_car', 'ws_tools', 'boost_magnet', 'boost_key', 'boost_shelf', 'hints_limit', 'world_scrapyard', 'world_factory', 'ws_scrapyard', 'ws_factory', 'shift', 'orders', 'tour_skins'];
+const TIPS = ['tabs', 'currency', 'stars', 'tour_profile', 'tour_shop', 'ws_first', 'ws_tour', 'ws_decor2', 'ws_car', 'ws_tools', 'boost_magnet', 'boost_key', 'boost_shelf', 'hints_limit', 'world_scrapyard', 'world_factory', 'ws_scrapyard', 'ws_factory', 'shift', 'orders', 'tour_skins', 'ws_car_tune'];
 const stars = {};
 for (let i = 1; i <= 31; i++) stars[i] = i % 4 === 0 ? 2 : 3;
 const SAVE = {
@@ -97,7 +97,18 @@ const SCENARIOS = [
   { name: 'ws_road', scene: 'Workshop', data: { district: 'garage' }, open: `s.openRoad()` },
   { name: 'ws_need_more', scene: 'Workshop', data: { district: 'garage' }, open: `(await imp('/src/ui/notEnough.ts')).showNotEnough(s, 'bolts', 12)` },
   { name: 'ws_rep', scene: 'Workshop', data: { district: 'garage' }, open: `(await imp('/src/ui/workshopPanels.ts')).showReputation(s)` },
-  { name: 'ws_rep_tier', scene: 'Workshop', data: { district: 'garage' }, open: `(await imp('/src/ui/ordersPanel.ts')).showRepTier(s, 2, () => {})` },
+  { name: 'ws_rep_up', scene: 'Workshop', data: { district: 'garage' }, open: `(await imp('/src/ui/ordersPanel.ts')).showRepUp(s, { level: 7, bolts: 6, tier: null }, () => {})` },
+  { name: 'ws_rep_tier', scene: 'Workshop', data: { district: 'garage' }, open: `(await imp('/src/ui/ordersPanel.ts')).showRepUp(s, { level: 12, bolts: 21, tier: 2 }, () => {})` },
+  // Мастерская 1.1.0: этап машины ждёт постройку на ★★★ (цель, окна машины и постройки), новый район — окно, кнопка
+  // района, цель и значок «новое» на вкладке; переключатель с закрытым районом — в каждом сценарии ws_*.
+  { name: 'ws_car_tune', scene: 'Workshop', data: { district: 'garage' }, prep: `SaveService.update((d) => { d.economy.workshop.buildings = { ...d.economy.workshop.buildings, compressor: 1, racks: 1, 'paint-corner': 1 }; d.economy.workshop.car.garage = 4 })`, open: `s.openCar()` },
+  { name: 'ws_goal_tune', scene: 'Workshop', data: { district: 'garage' }, prep: `SaveService.update((d) => { d.economy.workshop.buildings = { ...d.economy.workshop.buildings, compressor: 1, racks: 1, 'paint-corner': 1 }; d.economy.workshop.car.garage = 4 })` },
+  { name: 'ws_building_tune', scene: 'Workshop', data: { district: 'garage' }, prep: `SaveService.update((d) => { d.economy.workshop.buildings = { ...d.economy.workshop.buildings, compressor: 1, racks: 1, 'paint-corner': 1 }; d.economy.workshop.car.garage = 4 })`, open: `s.goBuilding('paint-corner')`, wait: 1200 },
+  { name: 'tour_car_tune', scene: 'Workshop', data: { district: 'garage' }, prep: `SaveService.update((d) => { d.economy.workshop.buildings = { ...d.economy.workshop.buildings, compressor: 1, racks: 1, 'paint-corner': 1 }; d.economy.workshop.car.garage = 4; d.profile.tipsSeen = d.profile.tipsSeen.filter((x) => x !== 'ws_car_tune') })`, wait: 1800 },
+  { name: 'district_scrapyard', scene: 'Menu', open: `(await imp('/src/ui/districtPanel.ts')).showNewDistrict(s, 'scrapyard', { onGo() {} })`, wait: 1500 },
+  { name: 'district_factory', scene: 'Menu', open: `(await imp('/src/ui/districtPanel.ts')).showNewDistrict(s, 'factory', { onGo() {} })`, wait: 1500 },
+  { name: 'ws_new_district', scene: 'Workshop', data: { district: 'garage' }, prep: `SaveService.update((d) => void (d.profile.tipsSeen = d.profile.tipsSeen.filter((x) => x !== 'ws_scrapyard').concat(['open_scrapyard'])))` },
+  { name: 'track_new_district', scene: 'Menu', prep: `SaveService.update((d) => void (d.profile.tipsSeen = d.profile.tipsSeen.filter((x) => x !== 'ws_scrapyard').concat(['open_scrapyard'])))` },
   { name: 'shop', scene: 'Shop', data: { tab: 'purchases' } },
   { name: 'shop_skins', scene: 'Shop', data: { tab: 'skins' } },
   { name: 'profile', scene: 'Profile' },

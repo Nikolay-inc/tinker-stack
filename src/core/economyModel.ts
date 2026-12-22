@@ -10,7 +10,7 @@ import { AD_DEFAULTS } from '../monetization/rules';
 import { DAILY } from './calendar';
 import { BOLTS_PER_STAR, COINS_PER_STAR, FIRST_WIN_COINS, REPLAY_COINS } from './economy';
 import { DECOR_REP_MAX } from './decor';
-import { buildingBoltsAt, CHALLENGE_ROAD_COINS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, REP_TIERS, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
+import { BUILDINGS, buildingBoltsAt, CAR_NEED, CAR_STAGES, CAR_TUNE, CHALLENGE_ROAD_COINS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, REP_TIERS, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
 
 const round5 = (x: number) => Math.round(x / 5) * 5;
 
@@ -121,9 +121,53 @@ export interface ChapterSummary {
   /** Монет и болтов на руках в конце главы. */
   coinsLeft: number;
   boltsLeft: number;
+  /** На что ушли монеты к концу главы (по всей игре): участки дорог из 36, украшения из 120, ступени прокачки из 6. */
+  coinGoods: { roads: number; decor: number; upgrades: number };
 }
 
+/** Мастерская района главы после её уровня level (1–30; 0 — глава только началась, новое ещё не покупали). */
+export interface PaceShot {
+  level: number;
+  restored: number;
+  upgraded: number;
+  tuned: number;
+  car: number;
+  boltsLeft: number;
+}
+
+/** Темп главы (часть Д задания 1.1.0): снимки и на каком уровне главы что закончено (null — позже уровня 90 и «хвоста»). */
+export interface ChapterPace {
+  chapter: number;
+  /** Сколько построек района можно восстановить на остаток прошлой главы, сразу как район открылся. */
+  startAffordable: number;
+  shots: PaceShot[];
+  /** Уровень (сквозной, с начала главы: 30 — конец главы, 45 — середина следующей; в «хвосте» — Infinity). */
+  restoredAt: number | null;
+  carAt: number | null;
+  upgradedAt: number | null;
+  tunedAt: number | null;
+}
+
+/**
+ * Как игрок тратит болты. car — собирает машину мечты, как подсказывает цель в шапке мастерской: восстанавливает по
+ * порядку, а когда этап машины ждёт ★★★ — копит на неё; потом добивает район, старые районы — после нового.
+ * restore — сначала всё восстановить, потом всё улучшить, потом тюнинг (дешёвое первым).
+ * mix — обычный игрок (по умолчанию): как car, но каждая вторая покупка — самое дешёвое улучшение до ★★ «по пути».
+ */
+export type BuyPlan = 'car' | 'restore' | 'mix';
+
+export interface SimOptions {
+  ads?: boolean;
+  plan?: BuyPlan;
+  /** Правило машины: tune — поздние этапы ждут ★★★ (Г1), count — старое, только число восстановленных. */
+  carRule?: 'tune' | 'count';
+}
+
+/** Старое правило машины (до 1.1.0) — для сравнения «до и после». */
+const OLD_CAR_NEED: readonly number[] = [1, 2, 3, 4, 6, 7, 8, 10];
+
 export interface SimResult {
+  pace: ChapterPace[];
   profile: Profile['id'];
   extra: number;
   chapters: ChapterSummary[];
@@ -147,7 +191,7 @@ export const TAIL_MAX_DAYS = 400;
  * (первое прохождение и улучшение результата; за повтор ×2 не предлагается) — до rewarded_double_daily (3);
  * подсказка и «+5 ходов» за ролик монет не дают. Обычные профили роликов не смотрят — кривые и цели бесплатного игрока не меняются.
  */
-export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Prices = PRICES, opts: { ads?: boolean } = {}): SimResult {
+export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Prices = PRICES, opts: SimOptions = {}): SimResult {
   const adsPerDay = opts.ads ? AD_DEFAULTS.rewarded_double_daily : 0;
   const n = levels.length;
   const first = starsFor(levels, p.stars);
@@ -162,6 +206,60 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   const boltsEarned = () => stars.reduce((s, x) => s + BOLTS_PER_STAR * x, 0) + boltsBonus;
   const goals = allGoals(pr);
   const bought = new Set<Goal>();
+  const plan = opts.plan ?? 'mix';
+  /** План mix: следующая покупка — улучшение «по пути». */
+  let aside = false;
+  const oldCar = opts.carRule === 'count';
+  type BGoal = Extract<Goal, { kind: 'building' }>;
+  const bGoals = goals.filter((g): g is BGoal => g.kind === 'building');
+  /** Ступени построек района: 10 чисел 0–3. */
+  const steps = Object.fromEntries(DISTRICTS.map((d) => [d, new Array<number>(10).fill(0)])) as Record<DistrictId, number[]>;
+  const count = (d: DistrictId, step: number) => steps[d].filter((x) => x >= step).length;
+  const bGoal = (d: DistrictId, index: number, step: number) => bGoals.find((g) => g.district === d && g.index === index && g.step === step)!;
+  /** Этапы машины собираются сами, как только открылись (они бесплатные). */
+  const cars = Object.fromEntries(DISTRICTS.map((d) => [d, 0])) as Record<DistrictId, number>;
+  const carTarget = (d: DistrictId) => {
+    const id = oldCar ? undefined : CAR_TUNE[d][CAR_STAGES[cars[d]]];
+    return id === undefined ? null : BUILDINGS[d].indexOf(id);
+  };
+  const buildCars = () => {
+    for (const d of DISTRICTS)
+      for (; cars[d] < CAR_STAGES.length; cars[d]++) {
+        const t = carTarget(d);
+        if (count(d, 1) < (oldCar ? OLD_CAR_NEED : CAR_NEED)[cars[d]] || (t !== null && steps[d][t] < 3)) break;
+      }
+  };
+  const buyBuilding = (g: BGoal) => {
+    bought.add(g);
+    steps[g.district][g.index] = g.step;
+    buildCars();
+    aside = !aside;
+  };
+  /** Главная цель: следующая постройка или ★★★ для машины нового района, потом остальное. */
+  const mainGoal = (opened: readonly DistrictId[], avail: BGoal[]): BGoal | undefined => {
+    for (const d of opened) {
+      if (cars[d] >= CAR_STAGES.length) continue;
+      const t = carTarget(d);
+      const next = steps[d].indexOf(0);
+      if (t !== null && steps[d][t] > 0 && steps[d][t] < 3) return bGoal(d, t, steps[d][t] + 1);
+      if (next >= 0) return bGoal(d, next, 1);
+    }
+    // Машины собраны: восстановить оставшееся, ★★ нового района, ★★ старых, потом ★★★ — старых районов вперёд.
+    return [...avail].sort((x, y) => x.step - y.step || (x.step === 3 ? 1 : -1) * (DISTRICTS.indexOf(x.district) - DISTRICTS.indexOf(y.district)) || x.bolts - y.bolts)[0];
+  };
+  /** На что игрок сейчас копит болты (план car): машина нового района, потом район, потом старые районы. */
+  const wanted = (bolts: number): BGoal | undefined => {
+    const avail = bGoals.filter(ready).sort((x, y) => x.step - y.step || x.bolts - y.bolts);
+    if (plan === 'restore') return avail[0];
+    const opened = DISTRICTS.filter(open).reverse();
+    if (plan === 'mix' && aside) {
+      const up = avail.find((g) => g.step === 2 && g.district === opened[0]);
+      // На улучшение ещё не хватает, а главную цель уже можно купить — игрок не ждёт.
+      const main = mainGoal(opened, avail);
+      if (up && (up.bolts <= bolts || !main || main.bolts > bolts)) return up;
+    }
+    return mainGoal(opened, avail);
+  };
   let minute = 0;
   let day = 1;
   let firstBuyAt: number | null = null;
@@ -174,7 +272,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   /** Доступна ли цель: район открыт, предыдущая ступень куплена. */
   const ready = (g: Goal): boolean => {
     if (bought.has(g)) return false;
-    if (g.kind === 'building') return open(g.district) && (g.step === 1 || [...bought].some((b) => b.kind === 'building' && b.district === g.district && b.index === g.index && b.step === g.step - 1));
+    if (g.kind === 'building') return open(g.district) && steps[g.district][g.index] === g.step - 1 && (g.step > 1 || steps[g.district].indexOf(0) === g.index);
     // Дорога двора кладётся участками по порядку (10В.6): участок r ступени s — после участка r − 1 той же ступени,
     // первый — после последнего участка прошлой ступени.
     if (g.kind === 'road') {
@@ -192,17 +290,20 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
       changed = false;
       // Подарок испытания: тюнинг самой дорогой улучшенной постройки — бесплатно.
       if (tuningsPending) {
-        const tg = goals.filter((g): g is Extract<Goal, { kind: 'building' }> => g.kind === 'building' && g.step === 3 && ready(g)).sort((x, y) => y.bolts - x.bolts)[0];
+        // Пока машина ждёт ★★★ — подарок ей, иначе самой дорогой улучшенной постройке.
+        const waits = DISTRICTS.filter((d) => open(d) && plan !== 'restore' && carTarget(d) !== null);
+        const ups = bGoals.filter((g) => g.step === 3 && ready(g)).sort((x, y) => y.bolts - x.bolts);
+        const tg = waits.length ? ups.find((g) => waits.some((d) => g.district === d && g.index === carTarget(d))) : ups[0];
         if (tg) {
-          bought.add(tg);
+          buyBuilding(tg);
           tuningsPending--;
           changed = true;
         }
       }
       const bolts = boltsEarned() - boltsSpent;
-      const b = goals.filter((g): g is Extract<Goal, { kind: 'building' }> => g.kind === 'building' && ready(g)).sort((x, y) => x.step - y.step || x.bolts - y.bolts)[0];
+      const b = wanted(bolts);
       if (b && b.bolts <= bolts) {
-        bought.add(b);
+        buyBuilding(b);
         boltsSpent += b.bolts;
         changed = true;
       }
@@ -295,6 +396,32 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
       boltsBonus += m.bolts ?? 0;
     }
   };
+  // Темп глав: снимок после каждого 10-го уровня и уровни, на которых что закончено.
+  const pace: ChapterPace[] = [];
+  const shot = (p: ChapterPace, level: number) => {
+    const d = DISTRICTS[p.chapter - 1];
+    p.shots.push({ level, restored: count(d, 1), upgraded: count(d, 2), tuned: count(d, 3), car: cars[d], boltsLeft: boltsEarned() - boltsSpent });
+  };
+  const openChapter = (chapter: number) => {
+    const d = DISTRICTS[chapter - 1];
+    let left = boltsEarned() - boltsSpent;
+    let n = 0;
+    while (n < 10 && left >= bGoal(d, n, 1).bolts) left -= bGoal(d, n++, 1).bolts;
+    const p: ChapterPace = { chapter, startAffordable: n, shots: [], restoredAt: null, carAt: null, upgradedAt: null, tunedAt: null };
+    pace.push(p);
+    shot(p, 0);
+  };
+  const markPace = (tail = false) => {
+    for (const p of pace) {
+      const d = DISTRICTS[p.chapter - 1];
+      const at = tail ? Infinity : done - (p.chapter - 1) * 30;
+      if (p.restoredAt === null && count(d, 1) === 10) p.restoredAt = at;
+      if (p.carAt === null && cars[d] >= CAR_STAGES.length) p.carAt = at;
+      if (p.upgradedAt === null && count(d, 2) === 10) p.upgradedAt = at;
+      if (p.tunedAt === null && count(d, 3) === 10) p.tunedAt = at;
+    }
+  };
+  const kindCount = (kind: Goal['kind']) => [...bought].filter((g) => g.kind === kind).length;
   const chapterShare = (d: DistrictId) => [...bought].filter((g) => g.kind === 'building' && g.district === d && g.step <= 2).length / 20;
 
   const playExtra = () => {
@@ -323,6 +450,10 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
     }
   };
 
+  // Верстак «Гаража» восстанавливается бесплатно.
+  const freeFirst = bGoal('garage', 0, 1);
+  freeFirst.bolts = 0;
+  openChapter(1);
   while (done < n) {
     doublesLeft = adsPerDay;
     claimCalendar();
@@ -343,10 +474,14 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
         else earnCoins(CHALLENGE_ROAD_COINS);
         tuningsPending++;
       }
+      // Район только что открылся: сколько в нём можно восстановить на старый остаток (до покупок).
+      if (done < n && done % 30 === 0) openChapter(done / 30 + 1);
       shop();
+      markPace();
+      if (done % 10 === 0) shot(pace[Math.ceil(done / 30) - 1], ((done - 1) % 30) + 1);
       if (done % 30 === 0) {
         const d = DISTRICTS[done / 30 - 1];
-        chapters.push({ chapter: done / 30, day, share: chapterShare(d), coinsLeft: coins, boltsLeft: boltsEarned() - boltsSpent });
+        chapters.push({ chapter: done / 30, day, share: chapterShare(d), coinsLeft: coins, boltsLeft: boltsEarned() - boltsSpent, coinGoods: { roads: kindCount('road'), decor: kindCount('decor'), upgrades: kindCount('upgrade') } });
       }
     }
     claimShift();
@@ -380,6 +515,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
       claimOrders();
       shop();
       playExtra();
+      markPace(true);
       mark(k);
       if (tailDays === null && tailDone()) tailDays = k;
     }
@@ -387,7 +523,7 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   const hour = buyTimes.filter((t) => t <= 60);
   let maxGap = 0;
   for (let i = 1; i < hour.length; i++) maxGap = Math.max(maxGap, hour[i] - hour[i - 1]);
-  return { profile: p.id, extra, chapters, firstBuyAt, maxGapFirstHour: Math.round(maxGap * 10) / 10, tailDays, milestones, coinsTotal, boltsTotal: boltsEarned() };
+  return { pace, profile: p.id, extra, chapters, firstBuyAt, maxGapFirstHour: Math.round(maxGap * 10) / 10, tailDays, milestones, coinsTotal, boltsTotal: boltsEarned() };
 }
 
 // ---------------------------------------------------------------------------
@@ -406,9 +542,13 @@ export const GOALS = {
   tail: [14, 45] as const,
 };
 
-/** Дни до «всё куплено» (90 уровней + «хвост»); null — не добрал за предел. */
+/**
+ * Дни до «куплено всё за монеты» — дороги, украшения, прокачка (90 уровней + «хвост»); null — не добрал за предел.
+ * Ролики удваивают монеты, а ★★★ построек ждут болтов — с болтами сравнение роликов ничего бы не показало.
+ */
 export function progressDays(r: SimResult): number | null {
-  return r.tailDays === null ? null : r.chapters[r.chapters.length - 1].day + r.tailDays;
+  const m = [r.milestones.roads, r.milestones.decor, r.milestones.upgrades];
+  return m.some((x) => x === null) ? null : r.chapters[r.chapters.length - 1].day + Math.max(...(m as number[]));
 }
 
 /** На сколько процентов «смотрит все ролики» быстрее бесплатного (дни бесплатного / дни с роликами − 1). */
@@ -436,3 +576,51 @@ export function checkGoals(runs: SimResult[]): string[] {
   if (avg15.tailDays === null || avg15.tailDays < GOALS.tail[0] || avg15.tailDays > GOALS.tail[1]) out.push(`«хвост» среднего с ${EXTRA_MINUTES} мин: ${avg15.tailDays ?? '> ' + TAIL_MAX_DAYS} дн. (нужно ${GOALS.tail[0]}–${GOALS.tail[1]})`);
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Темп глав (часть Д задания 1.1.0): прогресс внутри главы — не слишком быстрый и не слишком медленный
+
+/** Цели темпа для среднего без перепрохождений; уровни — от начала главы. */
+export const PACE_GOALS = {
+  /** В начале глав 2 и 3 на старый остаток — не больше стольких построек. */
+  startAffordable: 3,
+  /** Все постройки главы восстановлены (≈ 70–85 % главы). */
+  restored: [21, 26] as const,
+  /** Машина главы собрана (≈ 80–100 %: последний этап ждёт все 10 построек, поэтому нижняя граница — не строже восстановления). */
+  car: [24, 30] as const,
+  /** Все ★★ — не позже конца главы. */
+  upgraded: 30,
+  /** Пауза между покупками в первый час, мин. */
+  maxGap: 5,
+};
+
+/** Нарушенные цели темпа (пусто — всё выполнено). avg0 — средний без перепрохождений, avg15 — с перепрохождениями. */
+export function checkPace(avg0: SimResult, avg15: SimResult): string[] {
+  const out: string[] = [];
+  const at = (v: number | null) => (v === null || v === Infinity ? 'после уровня 90' : `на уровне ${v}`);
+  const between = (v: number | null, [lo, hi]: readonly [number, number]) => v !== null && v >= lo && v <= hi;
+  for (const p of avg0.pace) {
+    const c = `глава ${p.chapter}`;
+    if (p.chapter > 1 && p.startAffordable > PACE_GOALS.startAffordable) out.push(`${c}: на старый остаток сразу восстанавливается ${p.startAffordable} (нужно ≤ ${PACE_GOALS.startAffordable})`);
+    if (!between(p.restoredAt, PACE_GOALS.restored)) out.push(`${c}: всё восстановлено ${at(p.restoredAt)} (нужно ${PACE_GOALS.restored.join('–')})`);
+    if (!between(p.carAt, PACE_GOALS.car)) out.push(`${c}: машина готова ${at(p.carAt)} (нужно ${PACE_GOALS.car.join('–')})`);
+    if (p.upgradedAt === null || p.upgradedAt > PACE_GOALS.upgraded) out.push(`${c}: все ★★ ${at(p.upgradedAt)} (нужно ≤ ${PACE_GOALS.upgraded})`);
+  }
+  if (avg0.maxGapFirstHour > PACE_GOALS.maxGap) out.push(`пауза в первый час ${avg0.maxGapFirstHour} мин (нужно ≤ ${PACE_GOALS.maxGap})`);
+  if (avg15.milestones.tuning === null || avg15.milestones.tuning > GOALS.tail[1]) out.push(`все ★★★ с ${EXTRA_MINUTES} мин в день — ${avg15.milestones.tuning ?? '> ' + TAIL_MAX_DAYS} дн. после уровня 90 (нужно ≤ ${GOALS.tail[1]})`);
+  return out;
+}
+
+/**
+ * Предложенные цены болтов (часть Д): ждут согласия заказчика, в игре пока действуют PRICES. Показать —
+ * npm run sim-economy -- --proposal. Дороже всего ★★★, репутация даёт меньше болтов, цены районов ровные: доход болтов
+ * от главы к главе не растёт, и с множителями 1,6 и 2,3 «Свалка» и «Завод» не достраиваются.
+ */
+export const PROPOSED_PRICES: Prices = {
+  ...PRICES,
+  restore: [3, 6, 6, 6, 7, 8, 8, 9, 12, 13],
+  upgradeK: 1.1,
+  tuningK: 2,
+  boltsMult: { garage: 1, scrapyard: 1, factory: 1 },
+  repBolts: 2,
+};

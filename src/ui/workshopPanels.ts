@@ -4,7 +4,7 @@
 import { repNow } from '../orders';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { buildingDef, buildingStep, carDone, carNextNeed, carReady, carStage, nextStep, nextToRestore, restoredCount, roadNext, roadNextPrice, roadSteps } from '../core/workshop';
+import { buildingDef, buildingStep, carDone, carNextBlock, carReady, carStageBuilding, carStageOfBuilding, carStage, nextStep, nextToRestore, restoredCount, roadNext, roadNextPrice, roadSteps } from '../core/workshop';
 import { CAR_OF, CAR_STAGES, REP_TIERS, REPUTATION_BOLTS, REPUTATION_STEP, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { buildCar, buyBuilding, buyRoadStep, claimTuning, tuningGift, workshopNow } from '../workshopStore';
@@ -37,6 +37,8 @@ export interface WorkshopHost extends Phaser.Scene {
   refresh(): void;
   /** Собран новый этап машины — анимация на площадке (последний — выезд на трассу). */
   playCar(stage: number): void;
+  /** Прокрутить двор к постройке и открыть её окно. */
+  goBuilding(id: string): void;
   /** Анимация новой ступени постройки на карте. */
   playStep(id: string, from: number, to: number): void;
   /** Окно, открытое сейчас (тапы по карте под ним не проходят). */
@@ -112,6 +114,12 @@ export function showBuilding(host: WorkshopHost, id: string) {
   if (next) {
     const gives = uiText(scene, 0, 0, tk(`ws_gives_${next.step}`), { w: m.inner, lines: 2, size: TYPE.caption, color: '#ffe8b0', bold: false });
     m.add(gives, gives.height);
+  }
+  // Зачем прокачивать (1.1.0): ★★★ этой постройки открывает этап машины мечты.
+  const stage = carStageOfBuilding(id);
+  if (stage !== null && step < 3 && carStage(v.w, def.district) <= stage) {
+    const opens = richText(scene, 0, 0, t('ws_opens_stage', { stage: carStageName(def.district, stage) }), TYPE.caption + 2, '#ffd45a', true, m.inner, 2);
+    m.add(opens, opens.height);
   }
   const text = uiText(scene, 0, 0, tk(`building.${id}.text`), { w: m.inner, lines: 3, size: TYPE.body, color: C.textDim, bold: false });
   m.add(text, text.height);
@@ -419,7 +427,8 @@ export function carRibbonCells(n: number, width: number, gap = 14) {
     h: ch,
   }));
 }
-function carRibbon(scene: Phaser.Scene, d: DistrictId, done: number, width: number) {
+/** go — тап по закрытому этапу, который ждёт постройку на ★★★: в ячейке её картинка, тап ведёт к ней. */
+function carRibbon(scene: Phaser.Scene, d: DistrictId, done: number, width: number, go?: (id: string) => void) {
   const c = scene.add.container(0, 0);
   const n = CAR_STAGES.length;
   const cells = carRibbonCells(n, width);
@@ -446,6 +455,19 @@ function carRibbon(scene: Phaser.Scene, d: DistrictId, done: number, width: numb
     // Номер этапа в углу ячейки.
     const num = text(scene, x - cw / 2 + 24, y - ch / 2 + 24, String(i + 1), 36, built ? '#ffd45a' : '#a89a88', true);
     c.add(num);
+    // Какую постройку этап ждёт на ★★★ (1.1.0): её картинка в нижнем углу, тап — к постройке.
+    const need = built || !go ? null : carStageBuilding(d, i);
+    if (need && buildingStep(workshopNow().w, need) < 3) {
+      const key = buildingKey(need, Math.max(1, buildingStep(workshopNow().w, need)));
+      if (scene.textures.exists(key)) {
+        const b = scene.add.image(x + cw / 2 - 12, y + ch / 2 - 10, key).setOrigin(1, 1);
+        b.setScale(Math.min(96 / b.width, 84 / b.height));
+        c.add(b);
+      }
+      const z = scene.add.zone(x, y, cw, ch + 14).setInteractive({ useHandCursor: true });
+      z.on('pointerup', () => go!(need));
+      c.add(z);
+    }
   }
   c.add(frames);
   const h = cells[n - 1].y + cells[n - 1].h / 2 - (cells[0].y - cells[0].h / 2);
@@ -453,7 +475,7 @@ function carRibbon(scene: Phaser.Scene, d: DistrictId, done: number, width: numb
 }
 
 /** Общее начало окна машины: заголовок, кадр текущего этапа и лента этапов (добавляется вызовом ribbon). */
-function carWindow(scene: Phaser.Scene, d: DistrictId, m: Modal) {
+function carWindow(scene: Phaser.Scene, d: DistrictId, m: Modal, go?: (id: string) => void) {
   const v = workshopNow();
   const done = carStage(v.w, d);
   createCarTextures(scene, d);
@@ -464,7 +486,7 @@ function carWindow(scene: Phaser.Scene, d: DistrictId, m: Modal) {
   m.add(img, img.displayHeight + 10);
   // Под картинкой — следующий этап и условие, ниже — лента этапов миниатюрами (10В.2).
   const ribbon = () => {
-    const r = carRibbon(scene, d, done, Math.min(m.inner, 820));
+    const r = carRibbon(scene, d, done, Math.min(m.inner, 820), go);
     m.add(r.c, r.h + 12);
     const prog = uiText(scene, 0, 0, t('car_progress', { n: done, total: CAR_STAGES.length }), { w: m.inner, lines: 1, size: TYPE.caption, color: C.textDim, bold: false });
     m.add(prog, prog.height);
@@ -505,13 +527,17 @@ export function showCarDone(scene: Phaser.Scene, d: DistrictId, depth?: number) 
   return m;
 }
 
-/** Окно машины мечты: рисунок, этапы, следующий этап — «Собрать» (бесплатно) или сколько построек нужно. */
+/** Окно машины мечты: рисунок, этапы, следующий этап — «Собрать» (бесплатно) или чего он ждёт: постройки и ★★★. */
 export function showCar(host: WorkshopHost) {
   const scene = host;
   const d = host.district;
   if (carDone(workshopNow().w, d)) return track(host, showCarDone(scene, d));
   const m = track(host, new Modal(scene, { w: 900 }));
-  const { v, done, ribbon } = carWindow(scene, d, m);
+  const go = (id: string) => {
+    m.close(true);
+    host.goBuilding(id);
+  };
+  const { v, done, ribbon } = carWindow(scene, d, m, go);
   const stage = carStageName(d, done);
   const next = uiText(scene, 0, 0, t('car_next', { stage }), { w: m.inner, lines: 2, size: TYPE.body, color: C.text });
   m.add(next, next.height);
@@ -535,10 +561,19 @@ export function showCar(host: WorkshopHost) {
     });
     m.buttons([btn]);
   } else {
-    const need = uiText(scene, 0, 0, t('car_need', { n: carNextNeed(v.w, d) ?? 0, have: restoredCount(v.w, d) }), { w: m.inner, lines: 2, size: TYPE.caption, color: C.textDim, bold: false });
-    m.add(need, need.height);
+    const block = carNextBlock(v.w, d)!;
+    if (block.restore !== null) {
+      const need = uiText(scene, 0, 0, t('car_need', { n: block.restore, have: restoredCount(v.w, d) }), { w: m.inner, lines: 2, size: TYPE.caption, color: C.textDim, bold: false });
+      m.add(need, need.height);
+    }
+    if (block.building) {
+      const tune = richText(scene, 0, 0, t('car_need_tune', { name: buildingName(block.building) }), TYPE.caption, '#ffe8b0', true, m.inner, 2);
+      m.add(tune, tune.height);
+    }
     ribbon();
-    m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), onClick: () => m.close() })]);
+    const target = block.building ?? nextToRestore(v.w, d)?.id;
+    if (target) m.buttons([new Button(scene, 0, 0, { w: 420, h: 124, label: t('car_go_building'), primary: true, onClick: () => go(target) })]);
+    else m.buttons([new Button(scene, 0, 0, { w: 300, h: 120, label: t('ok'), onClick: () => m.close() })]);
   }
   return m.open();
 }

@@ -51,9 +51,11 @@ export interface OrdersState {
   points: number;
   /** Последняя ступень репутации, о которой игрок узнал (окно «Новая ступень» — один раз). */
   tierSeen: number;
+  /** Уровень репутации, о котором игрок уже знает (1.1.0); null — старое сохранение: считаем, что знает о нынешнем. */
+  levelSeen: number | null;
 }
 
-export const defaultOrders = (): OrdersState => ({ day: '', daily: [], week: '', weekly: null, points: 0, tierSeen: 0 });
+export const defaultOrders = (): OrdersState => ({ day: '', daily: [], week: '', weekly: null, points: 0, tierSeen: 0, levelSeen: 0 });
 
 /**
  * Награды: лёгкий — монеты, средний и трудный — болты; большой — монеты. Очки репутации: дневной — 1, большой — 3.
@@ -263,13 +265,14 @@ function normalizeOrder(raw: unknown): Order | null {
 
 export function normalizeOrders(raw: unknown): OrdersState {
   const q = defaultOrders();
-  if (!isObj(raw)) return q;
+  if (!isObj(raw)) return { ...q, levelSeen: null };
   q.day = str(raw.day);
   q.daily = Array.isArray(raw.daily) ? raw.daily.map(normalizeOrder).filter((x): x is Order => !!x).slice(0, 3) : [];
   q.week = str(raw.week);
   q.weekly = normalizeOrder(raw.weekly);
   q.points = num(raw.points);
   q.tierSeen = num(raw.tierSeen);
+  q.levelSeen = typeof raw.levelSeen === 'number' ? num(raw.levelSeen) : null;
   return q;
 }
 
@@ -290,5 +293,5 @@ export function mergeOrders(a: OrdersState, b: OrdersState): OrdersState {
       : a.week > b.week
         ? { week: a.week, weekly: a.weekly }
         : { week: b.week, weekly: b.weekly };
-  return { ...daySrc, ...weekSrc, points: Math.max(a.points, b.points), tierSeen: Math.max(a.tierSeen, b.tierSeen) };
+  return { ...daySrc, ...weekSrc, points: Math.max(a.points, b.points), tierSeen: Math.max(a.tierSeen, b.tierSeen), levelSeen: a.levelSeen === null ? b.levelSeen : b.levelSeen === null ? a.levelSeen : Math.max(a.levelSeen, b.levelSeen) };
 }

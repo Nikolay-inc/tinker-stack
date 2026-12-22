@@ -22,7 +22,7 @@ describe('экономика: монеты и болты', () => {
   it('normalizeEconomy: мусор отбрасывается, потрачено не больше заработанного', () => {
     expect(normalizeEconomy(null)).toEqual(defaultEconomy());
     const e = normalizeEconomy({ coinsEarned: 10.7, coinsSpent: 99, boltsEarned: -3, boltsSpent: 'x', paidStars: { '1': 5, '2': 0, '3': 2 }, junk: 1 });
-    expect(e).toEqual({ coinsEarned: 10, coinsSpent: 10, boltsBonus: 0, boltsSpent: 0, paidStars: { '1': 3, '3': 2 }, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 }, hints: { bank: 3, freeDay: '', freeUsed: 0 }, daily: { lastDay: '', streak: 0 }, skins: [], shift: { done: [], claims: {}, pick: null }, orders: { day: '', daily: [], week: '', weekly: null, points: 0, tierSeen: 0 }, shop: defaultShop(), style: defaultStyle() });
+    expect(e).toEqual({ coinsEarned: 10, coinsSpent: 10, boltsBonus: 0, boltsSpent: 0, paidStars: { '1': 3, '3': 2 }, replays: { day: '', counts: {} }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 }, hints: { bank: 3, freeDay: '', freeUsed: 0 }, daily: { lastDay: '', streak: 0 }, skins: [], shift: { done: [], claims: {}, pick: null }, orders: { day: '', daily: [], week: '', weekly: null, points: 0, tierSeen: 0, levelSeen: null }, shop: defaultShop(), style: defaultStyle() });
   });
 
   it('болты считаются из лучших звёзд (2 за звезду) плюс бонус минус потраченное', () => {
@@ -41,7 +41,7 @@ describe('экономика: монеты и болты', () => {
     const a = { ...defaultEconomy(), coinsEarned: 100, coinsSpent: 30, boltsBonus: 2, paidStars: { '1': 3 }, replays: { day: '2026-12-06', counts: { '1': 2 } } };
     const b = { ...defaultEconomy(), coinsEarned: 80, coinsSpent: 60, boltsBonus: 5, boltsSpent: 1, paidStars: { '1': 1, '2': 2 }, replays: { day: '2026-12-06', counts: { '1': 1, '2': 1 } } };
     const m = mergeEconomy(a, b);
-    expect(m).toEqual({ coinsEarned: 100, coinsSpent: 60, boltsBonus: 5, boltsSpent: 1, paidStars: { '1': 3, '2': 2 }, replays: { day: '2026-12-06', counts: { '1': 2, '2': 1 } }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 }, hints: { bank: 3, freeDay: '', freeUsed: 0 }, daily: { lastDay: '', streak: 0 }, skins: [], shift: { done: [], claims: {}, pick: null }, orders: { day: '', daily: [], week: '', weekly: null, points: 0, tierSeen: 0 }, shop: defaultShop(), style: defaultStyle() });
+    expect(m).toEqual({ coinsEarned: 100, coinsSpent: 60, boltsBonus: 5, boltsSpent: 1, paidStars: { '1': 3, '2': 2 }, replays: { day: '2026-12-06', counts: { '1': 2, '2': 1 } }, workshop: defaultWorkshop(), upgrades: { magnet: 0, shelf: 0, key: 0 }, hints: { bank: 3, freeDay: '', freeUsed: 0 }, daily: { lastDay: '', streak: 0 }, skins: [], shift: { done: [], claims: {}, pick: null }, orders: { day: '', daily: [], week: '', weekly: null, points: 0, tierSeen: 0, levelSeen: 0 }, shop: defaultShop(), style: defaultStyle() });
     // Повторы другого дня: берём более поздний день целиком.
     expect(mergeEconomy(a, { ...b, replays: { day: '2026-12-05', counts: { '3': 3 } } }).replays).toEqual(a.replays);
     expect(mergeEconomy(m, m)).toEqual(m);

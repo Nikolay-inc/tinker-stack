@@ -1,18 +1,17 @@
 // Окно «Заказы клиентов» (этап 9.4, по образцу окна заданий Glowtrail): сверху — репутация мастерской (ступень,
 // полоса до следующего уровня), под ней — 3 заказа дня и большой заказ недели карточками: портрет клиента, имя,
 // что просит, полоса прогресса, награда значком и «Забрать» (выполнен) или галочка (забран); всё — внутри рамки карточки. Получение — claimOrderNow;
-// новая ступень репутации — окно showRepTier. Пояснение (обучение) — строкой с енотом при первом открытии.
+// новый уровень или ступень репутации — окно showRepUp. Пояснение (обучение) — строкой с енотом при первом открытии.
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
 import { isDone, type Order } from '../core/orders';
-import { REP_TIERS } from '../core/workshopData';
 import { t, tk } from '../i18n';
-import { claimOrderNow, ordersNow, repNow, takeNewTier } from '../orders';
+import { claimOrderNow, ordersNow, repNow, takeRepUp, type RepUp } from '../orders';
 import { markTip, tipSeen } from '../tutorial';
 import { clientKey, createClientTextures } from './clients';
 import { drawBolt, drawCoin, richText } from './currency';
-import { Button, drawIcon } from './draw';
+import { Button, drawIcon, drawStar } from './draw';
 import { Modal } from './Modal';
 import { faceImage } from './raccoon';
 import { C } from './theme';
@@ -195,9 +194,9 @@ export function showOrders(host: WorkshopHost, onClose?: () => void): Modal {
         sfx.win();
         m.close(true);
         host.refresh();
-        const tier = takeNewTier();
+        const up = takeRepUp();
         const again = () => showOrders(host, onClose);
-        if (tier !== null) showRepTier(host, tier, again);
+        if (up) showRepUp(host, up, again);
         else again();
       }),
       CARD_H,
@@ -209,15 +208,36 @@ export function showOrders(host: WorkshopHost, onClose?: () => void): Modal {
   return m;
 }
 
-/** Новая ступень репутации: название и монеты (один раз). */
-export function showRepTier(host: WorkshopHost, tier: number, onClose: () => void) {
+/**
+ * Новый уровень репутации (1.1.0, раньше — только новая ступень): крупная звезда с уровнем на лучах, новое звание, если
+ * выросло, и награда болтами. Один раз на уровень (takeRepUp).
+ */
+export function showRepUp(host: WorkshopHost, up: RepUp, onClose: () => void) {
   const m = track(host, new Modal(host, { w: 860, onClose }));
-  m.title(t('rep_tier_new'), TYPE.title);
-  m.text(`«${tk(`rep_tier_${tier}`)}»`, TYPE.body + 10, '#ffd36b', 2, true);
-  m.add(richText(host, 0, 0, `+${REP_TIERS[tier].bolts} {bolt}`, TYPE.body + 10, '#ffd45a', true, m.inner), TYPE.body * 2);
-  m.text(t('rep_tier_text'), TYPE.caption, C.textDim, 3);
-  m.buttons([new Button(host, 0, 0, { w: 320, h: 116, label: t('ok'), primary: true, onClick: () => m.close() })]);
+  m.title(t('rep_up_title', { n: up.level }), TYPE.title * 1.1);
+  const c = host.add.container(0, 0);
+  const rays = host.add.graphics();
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    rays.fillStyle(i % 2 ? 0xffd36b : 0xffa83a, i % 2 ? 0.24 : 0.15);
+    rays.slice(0, 0, 150, a - 0.12, a + 0.12, false);
+    rays.fillPath();
+  }
+  const glow = host.add.image(0, 0, 'glow').setTint(0xffd36b).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.6).setDisplaySize(330, 330);
+  const star = host.add.container(0, 0);
+  const sg = host.add.graphics();
+  drawStar(sg, 0, 0, 104, C.star);
+  star.add([sg, uiText(host, 0, 8, String(up.level), { w: 120, lines: 1, size: TYPE.title * 1.1, color: '#3a1d05' })]);
+  c.add([rays, glow, star]);
+  host.tweens.add({ targets: rays, angle: 360, duration: 14000, repeat: -1 });
+  host.tweens.add({ targets: star, scale: { from: 0.3, to: 1 }, angle: { from: -40, to: 0 }, duration: 560, ease: 'Back.out' });
+  m.add(c, 270, 10);
+  if (up.tier !== null) m.text(t('rep_up_tier', { tier: tk(`rep_tier_${up.tier}`) }), TYPE.body + 6, '#ffd36b', 2, true);
+  const prize = richText(host, 0, 0, `+${up.bolts} {bolt}`, TYPE.title, '#ffd45a', true, m.inner);
+  m.add(prize, prize.height);
+  m.text(up.tier !== null ? t('rep_tier_text') : t('rep_up_text'), TYPE.caption, C.textDim, 3);
+  m.buttons([new Button(host, 0, 0, { w: 380, h: 124, label: t('ws_step_great'), primary: true, onClick: () => m.close() })]);
   m.open();
-  sfx.win();
+  sfx.repUp();
   return m;
 }

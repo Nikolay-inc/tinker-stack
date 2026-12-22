@@ -10,6 +10,7 @@ import {
   BUILDINGS,
   CAR_NEED,
   CAR_STAGES,
+  CAR_TUNE,
   CHALLENGE_ROAD_COINS,
   DISTRICT_AFTER,
   DISTRICTS,
@@ -148,15 +149,29 @@ export function buyRoad(w: Workshop, d: DistrictId, coins: number, open: readonl
 
 export const carStage = (w: Workshop, d: DistrictId) => Math.min(CAR_STAGES.length, w.car[d] ?? 0);
 export const carDone = (w: Workshop, d: DistrictId) => carStage(w, d) >= CAR_STAGES.length;
-/** Сколько построек района нужно восстановить для следующего этапа (null — машина готова). */
-export const carNextNeed = (w: Workshop, d: DistrictId): number | null => (carDone(w, d) ? null : CAR_NEED[carStage(w, d)]);
-/** Следующий этап можно собрать прямо сейчас. */
+/** Постройка, которую этап i (0…7) ждёт на ★★★, или null — хватает восстановленных (CAR_TUNE). */
+export const carStageBuilding = (d: DistrictId, i: number): string | null => CAR_TUNE[d][CAR_STAGES[i]] ?? null;
+/** Какой этап машины (0…7) открывает эта постройка на ★★★, или null. */
+export function carStageOfBuilding(id: string): number | null {
+  const def = buildingDef(id);
+  if (!def) return null;
+  const i = CAR_STAGES.findIndex((_, k) => carStageBuilding(def.district, k) === id);
+  return i < 0 ? null : i;
+}
+/** Чего не хватает этапу i: сколько построек восстановить (null — хватает) и какую прокачать до ★★★ (null — готова или не нужна). */
+export function carBlock(w: Workshop, d: DistrictId, i: number): { restore: number | null; building: string | null } {
+  const b = carStageBuilding(d, i);
+  return { restore: restoredCount(w, d) < CAR_NEED[i] ? CAR_NEED[i] : null, building: b && buildingStep(w, b) < MAX_STEP ? b : null };
+}
+/** Чего ждёт следующий этап; null — машина готова. */
+export const carNextBlock = (w: Workshop, d: DistrictId) => (carDone(w, d) ? null : carBlock(w, d, carStage(w, d)));
+/** Следующий этап можно собрать прямо сейчас. Уже собранное не проверяется: у игроков, ушедших дальше, этапы остаются. */
 export const carReady = (w: Workshop, d: DistrictId) => {
-  const need = carNextNeed(w, d);
-  return need !== null && restoredCount(w, d) >= need;
+  const b = carNextBlock(w, d);
+  return b !== null && b.restore === null && b.building === null;
 };
 
-/** Собрать следующий этап машины (бесплатно, когда хватает восстановленных построек). */
+/** Собрать следующий этап машины (бесплатно, когда выполнены его условия — carReady). */
 export function buildCarStage(w: Workshop, d: DistrictId, open: readonly DistrictId[]): Workshop | 'locked' | 'done' | 'notYet' {
   if (!open.includes(d)) return 'locked';
   if (carDone(w, d)) return 'done';

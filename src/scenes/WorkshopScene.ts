@@ -3,8 +3,8 @@
 // ближайшая цель района; тап по постройке — окно с описанием и покупкой, новая ступень — анимация на карте.
 // Первое восстановление бесплатное: рука ведёт к верстаку и к кнопке в окне.
 
-import { ordersReadyCount, ordersUnlocked, repNow, takeNewTier } from '../orders';
-import { showOrders, showRepTier } from '../ui/ordersPanel';
+import { ordersReadyCount, ordersUnlocked, repNow, takeRepUp } from '../orders';
+import { showOrders, showRepUp } from '../ui/ordersPanel';
 import { faceImage, myAvatar, raccoonKey } from '../ui/raccoon';
 import { raccoonArt } from '../ui/artRaccoon';
 import { stageWork } from '../ui/carFrames';
@@ -13,11 +13,12 @@ import { stageWork } from '../ui/carFrames';
 const WORK_MS = 1200;
 import Phaser from 'phaser';
 import { setMusicMood, sfx, worldMood } from '../audio';
-import { buildingStep, carReady, carStage, districtBuildings, districtOpen, nextStep, nextToRestore, roadNextPrice, roadSteps } from '../core/workshop';
+import { buildingDef, buildingStep, carNextBlock, carReady, carStage, districtBuildings, districtOpen, nextStep, nextToRestore, roadNextPrice, roadSteps } from '../core/workshop';
 import { CAR_OF, CAR_STAGES, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { markTip, tipSeen } from '../tutorial';
+import { newDistrict, visitDistrict } from '../district';
 import { richText } from '../ui/currency';
 import { Button, drawIcon, drawStar, HAND_TIP, layoutRow, text } from '../ui/draw';
 import { createMapTextures } from '../ui/mapScenery';
@@ -27,7 +28,7 @@ import { drawSteelPill, steelWindows } from '../ui/steelPlate';
 import type { Modal } from '../ui/Modal';
 import { C, W } from '../ui/theme';
 import { showTour } from '../ui/tour';
-import { SPACE, TYPE } from '../ui/typo';
+import { TYPE } from '../ui/typo';
 import { uiText } from '../ui/UIText';
 import { currentView, edgeRows, popupArea, stretchLayout } from '../ui/viewport';
 import { applyWorkshopArt, releaseWorkshopArt, showcaseKey, SHOWCASE_FADE, artYardOn, workshopArtNames, yardArt } from '../ui/artWorkshop';
@@ -61,10 +62,11 @@ const DRAWN: readonly DistrictId[] = ['garage', 'scrapyard', 'factory'];
 /** Земля и задняя стена двора по районам: «Гараж» — бетон и кирпич, «Свалка» — земля и гофролист. */
 const YARD: Partial<Record<DistrictId, { ground: string; wall: string }>> = { scrapyard: { ground: 'ws_dirt', wall: 'ws_fence' }, factory: { ground: 'ws_factory_floor', wall: 'ws_factory_wall' } };
 const GOAL_H = 96;
-/** Строка шапки двора между стрелками районов: название района слева, полоса репутации справа. */
-const HEAD_L = SPACE.pad + 120;
-const HEAD_R = W - SPACE.pad - 124;
-const TITLE_W = 290;
+/** Переключатель районов: высота кнопки и зазор между ними. */
+const CHIP_H = 96;
+const CHIP_GAP = 12;
+/** Полоса репутации с званием — во всю ширину под переключателем. */
+const REP_H = 52;
 
 /** Радиус кружка слота в режиме «Украсить» (единицы экрана). */
 const MARK_R = 36;
@@ -98,6 +100,9 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private placeOnStart: string | null = null;
   private decorImgs = new Map<number, Phaser.GameObjects.Container>();
   private hint?: Phaser.GameObjects.Container;
+  /** Репутация, которую показывает шапка, пока «+1» летит к звезде (потом — настоящая). */
+  private repHold?: ReturnType<typeof repNow>;
+  private repStar = { x: 0, y: 0 };
   private bottom: Button[] = [];
   /** Отметки режима «Украсить» (места украшений и табличка дороги) с центром в единицах карты и радиусом на экране. */
   private marks: { obj: Phaser.GameObjects.Container; y: number; r: number }[] = [];
@@ -150,6 +155,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.rowY = rowY;
     this.modal = undefined;
     this.hand = undefined;
+    this.repHold = undefined;
+    if (this.districtShown()) visitDistrict(this.district);
     this.cameras.main.fadeIn(200, 34, 21, 13);
     createYardTextures(this);
     createMapTextures(this);
@@ -316,9 +323,58 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
 
   /** Репутация доросла до новой ступени (покупки, заказы) — окно один раз. */
   private checkTier() {
-    if (this.modal) return;
-    const tier = takeNewTier();
-    if (tier !== null) showRepTier(this, tier, () => this.refresh());
+    if (this.modal || this.repHold || this.placing) return;
+    const up = takeRepUp();
+    if (up) showRepUp(this, up, () => this.refresh());
+  }
+
+  /**
+   * Репутация на виду (1.1.0): над постройкой или украшением — «+1 к репутации», звезда летит к звезде в шапке, и
+   * только тогда полоса прибавляет. n — сколько очков прибавилось; звать до refresh
+   * (шапка пока показывает прежнее).
+   */
+  private flyRep(x: number, y: number, n: number) {
+    if (n <= 0) return;
+    this.repHold = repNow(n);
+    const area = popupArea(this);
+    const c = this.add.container(Phaser.Math.Clamp(x, 230, W - 230), Phaser.Math.Clamp(y, area.top + 50, this.rowY - 260)).setDepth(40);
+    const star = this.add.graphics();
+    drawStar(star, 0, 0, 34, C.star);
+    const label = text(this, 0, 0, t('rep_plus', { n }), 44, '#ffe08a').setStroke('#2a1405', 10);
+    const half = (label.width + 80) / 2;
+    star.setX(-half + 34);
+    label.setX(-half + 80 + label.width / 2);
+    c.add([label, star]).setScale(0.4);
+    this.tweens.add({ targets: c, scale: 1, y: c.y - 30, duration: 320, ease: 'Back.out' });
+    this.tweens.add({ targets: label, alpha: 0, delay: 1000, duration: 220 });
+    this.tweens.add({
+      targets: star,
+      x: this.repStar.x - c.x,
+      y: this.repStar.y - (c.y - 30),
+      angle: 360,
+      delay: 900,
+      duration: 620,
+      ease: 'Cubic.in',
+      onComplete: () => {
+        c.destroy();
+        if (!this.scene.isActive()) return;
+        this.repHold = undefined;
+        this.drawHeader();
+        sfx.repPoint();
+        const ring = this.add.circle(this.repStar.x, this.repStar.y, 40).setStrokeStyle(8, C.star, 1).setDepth(40);
+        this.tweens.add({ targets: ring, scale: 2.2, alpha: 0, duration: 450, ease: 'Quad.out', onComplete: () => ring.destroy() });
+        this.time.delayedCall(450, () => this.scene.isActive() && this.checkTier());
+      },
+    });
+  }
+
+  goBuilding(id: string) {
+    const i = districtBuildings(this.district).findIndex((b) => b.id === id);
+    if (i < 0) return;
+    const sp = this.Y.spots[i];
+    const mid = (this.rows.bottom + this.marksBottom()) / 2 - (sp.base - (ART_H * sp.scale) / 2) * this.mapS;
+    const at = { y: this.mapY };
+    this.tweens.add({ targets: at, y: mid, duration: 320, ease: 'Sine.inOut', onUpdate: () => this.scrollTo(at.y), onComplete: () => this.openBuilding(id) });
   }
 
   private openTools() {
@@ -378,9 +434,12 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const p = this.placing;
     if (!p || this.dragMoved || this.modal) return;
     this.placing = null;
+    const before = repNow().points;
     const ok = p.from !== undefined ? relocateDecor(this.district, p.from, slot) : typeof setDecor(this.district, slot, p.id) !== 'string';
     if (ok) sfx.place(2);
     else sfx.invalid();
+    const pr = placeRect(this.Y.places[slot], this.Y.decorK);
+    this.flyRep(this.mapX + this.Y.places[slot].x * this.mapS, this.mapY + pr.y0 * this.mapS, repNow().points - before);
     this.refresh();
     if (ok) this.playDecor(slot);
   }
@@ -410,48 +469,74 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
 
   private get rows() {
     const y = this.topY;
-    // Название района и репутация — одной строкой (сборка 89: три плашки закрывали верхний ряд построек).
-    return { title: y + 135, rep: y + 135, goal: y + 240, bottom: y + 240 + GOAL_H / 2 };
+    // Переключатель районов, под ним — репутация со званием одной строкой, ниже — цель района.
+    return { chips: y + 130, rep: y + 208, goal: y + 288, bottom: y + 288 + GOAL_H / 2 };
   }
 
   private drawHeader() {
     const hd = this.header;
+    this.tweens.killTweensOf(hd.list);
     hd.removeAll(true);
     const r = this.rows;
-    // Шапка мастерской — до низа цели района: тосты и облачка — ниже (popupArea).
-    this.data.set('headerBottom', r.bottom);
-    const d = this.district;
-    const idx = DISTRICTS.indexOf(d);
-    // Закрытый район — название по центру; открытый — слева, справа от него полоса репутации.
     const shown = this.districtShown();
-    const titleX = shown ? HEAD_L + TITLE_W / 2 : W / 2;
-    const titleW = shown ? TITLE_W : W - 2 * (SPACE.pad + 130);
-    hd.add(text(this, titleX, r.title, tk(`world.${d}`), 56, C.text, true, { w: titleW }).setShadow(0, 0, '#ffb347', 18, true, true));
-    const arrow = (dir: -1 | 1) => {
-      const target = DISTRICTS[idx + dir];
-      const b = new Button(this, dir < 0 ? SPACE.pad + 55 : W - SPACE.pad - 55, r.title, { w: 104, h: 96, icon: 'back', onClick: () => this.switchDistrict(target) });
-      // Стрелка вправо — та же «назад», отражённая (только значок, не доска кнопки).
-      if (dir > 0) b.flipIcon();
-      if (!districtOpen(target, SaveService.load().progress)) b.setAlpha(0.6);
-      // «Свалка» открылась, а игрок там ещё не был — стрелка к ней пульсирует.
-      else if ((target === 'scrapyard' || target === 'factory') && !tipSeen(`ws_${target}`)) b.pulse(true);
-      hd.add(b);
-    };
-    if (idx > 0) arrow(-1);
-    if (idx < DISTRICTS.length - 1) arrow(1);
-    if (!this.districtShown()) return;
+    // Шапка мастерской — до низа цели района: тосты и облачка — ниже (popupArea).
+    this.data.set('headerBottom', shown ? r.bottom : r.chips + CHIP_H / 2);
+    this.drawChips(r.chips);
+    if (!shown) return;
     this.drawRep(r.rep);
     this.drawGoal(r.goal);
   }
 
-  /** Полоса репутации справа от названия района: звезда с уровнем и сколько очков до следующих болтов. */
+  /**
+   * Переключатель районов «Гараж · Свалка · Завод» (1.1.0, вместо названия со стрелками): открытый сейчас — золотая
+   * подпись; новый, где игрок ещё не был, — жёлтая кнопка «Свалка →», пульсирует; закрытый — замок и «после уровня N».
+   */
+  private drawChips(y: number) {
+    const w = (W - 2 * 30 - CHIP_GAP * (DISTRICTS.length - 1)) / DISTRICTS.length;
+    const fresh = newDistrict();
+    DISTRICTS.forEach((d, i) => {
+      const c = this.add.container(30 + w / 2 + i * (w + CHIP_GAP), y).setName(`district:${d}`);
+      const open = districtOpen(d, SaveService.load().progress);
+      const on = d === this.district;
+      const hot = d === fresh;
+      const g = this.add.graphics();
+      const art = hot ? 'buttonYellow' : 'buttonSteel';
+      if (uiOn(this, art)) c.add(plate(this, art, 0, 3, w, CHIP_H * 1.06).setAlpha(open || on ? 1 : 0.8));
+      else if (steelWindows()) drawSteelPill(g, -w / 2, -CHIP_H / 2, w, CHIP_H, hot ? 'yellow' : 'dark');
+      else {
+        g.fillStyle(hot ? C.primary : 0x2a1c12, 0.95).fillRoundedRect(-w / 2, -CHIP_H / 2, w, CHIP_H, 26);
+        g.lineStyle(3, C.brass, 0.5).strokeRoundedRect(-w / 2, -CHIP_H / 2, w, CHIP_H, 26);
+      }
+      if (on) g.lineStyle(5, 0xffc23d, 1).strokeRoundedRect(-w / 2 + 4, -CHIP_H / 2 + 4, w - 8, CHIP_H - 8, 22);
+      c.add(g);
+      const name = tk(`world.${d}`);
+      if (open || on) {
+        const color = hot ? '#3a1d05' : on ? '#ffd84a' : '#f2f4f5';
+        c.add(text(this, 0, hot ? -4 : 0, hot ? `${name} →` : name, 42, color, true, { w: w - 44, lines: 1 }));
+      } else {
+        const label = text(this, 20, -19, name, 36, '#c9d0d6', true, { w: w - 90, lines: 1 });
+        const lock = this.add.graphics().setPosition(20 - (label.width * label.scaleX) / 2 - 26, -19);
+        drawIcon(lock, 'lock', 32, 0xc9d0d6);
+        c.add([label, lock, text(this, 0, 21, t('ws_after_level', { n: DISTRICT_AFTER[d] }), 34, '#c9d0d6', false, { w: w - 26, lines: 1 })]);
+      }
+      if (!on) {
+        const zone = this.add.zone(0, 0, w, CHIP_H + 10).setInteractive({ useHandCursor: true });
+        zone.on('pointerup', () => this.switchDistrict(d));
+        c.add(zone);
+      }
+      this.header.add(c);
+      if (hot) this.tweens.add({ targets: c, scale: 1.05, duration: 560, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    });
+  }
+
+  /** Репутация: звезда с уровнем, на полосе — звание и сколько очков до следующего уровня (тап — окно репутации). */
   private drawRep(y: number) {
-    const rep = repNow();
-    // Звезда уровня — слева от полосы, не на ней (после аудита сборки 65 она налезала на начало полосы).
-    const sx = HEAD_L + TITLE_W + 14 + 38;
-    const x0 = sx + 38 + 12;
-    const w = HEAD_R - x0;
-    const h = 56;
+    const rep = this.repHold ?? repNow();
+    const sx = 30 + 40;
+    const x0 = sx + 40 + 10;
+    const w = W - 30 - x0;
+    const h = REP_H;
+    this.repStar = { x: sx, y };
     const g = this.add.graphics();
     if (uiOn(this, 'progressFrame')) {
       // Картинками (10В.5) — рамка progress_frame и заполнение progress_fill.
@@ -463,8 +548,6 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       drawSteelPill(g, x0, y - h / 2, w, h, 'inset');
       g.fillStyle(0xc99a10, 1);
       g.fillRoundedRect(x0 + 3, y - h / 2 + 3, Math.max(h - 6, ((w - 6) * rep.into) / rep.step), h - 6, 18);
-      g.fillStyle(0xf2c11d, 1);
-      g.fillRoundedRect(x0 + 3, y - h / 2 + 3, Math.max(h - 6, ((w - 6) * rep.into) / rep.step), h - 14, 18);
     } else {
       g.fillStyle(0x000000, 0.45);
       g.fillRoundedRect(x0, y - h / 2, w, h, h / 2);
@@ -473,14 +556,17 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       g.lineStyle(3, C.brassDark, 0.9);
       g.strokeRoundedRect(x0, y - h / 2, w, h, h / 2);
     }
-    // Уровень репутации — числом на звезде (подпись «Репутация N» — в окне по тапу).
+    // Уровень репутации — числом на звезде.
     const star = this.add.graphics();
-    drawStar(star, sx, y, 38, C.star);
+    drawStar(star, sx, y, 40, C.star);
     const label = text(this, sx, y + 3, String(rep.level), TYPE.caption, '#3a1d05', true);
-    const val = richText(this, x0 + w / 2, y, `${rep.into}/${rep.step} {bolt}`, TYPE.caption, '#ffffff', true, w - 50);
-    const zone = this.add.zone((sx - 38 + x0 + w) / 2, y, x0 + w - sx + 38, h + 30).setInteractive({ useHandCursor: true });
+    const val = richText(this, 0, y, `${rep.into}/${rep.step} {bolt}`, TYPE.caption, '#ffffff', true, 260);
+    val.setX(x0 + w - 40 - val.width / 2);
+    const tier = text(this, x0 + 40, y, tk(`rep_tier_${rep.tier}`), TYPE.caption, '#fff4dc', true, { w: w - val.width - 120, lines: 1 }).setOrigin(0, 0.5);
+    tier.setStroke('#1a0e06', 8);
+    const zone = this.add.zone((sx - 40 + x0 + w) / 2, y, x0 + w - sx + 40, h + 18).setInteractive({ useHandCursor: true });
     zone.on('pointerup', () => !this.modal && showReputation(this));
-    this.header.add([g, star, label, val, zone]);
+    this.header.add([g, star, label, tier, val, zone]);
   }
 
   /** Ближайшая цель района: восстановить следующую постройку, иначе — самая дешёвая следующая ступень. */
@@ -488,10 +574,21 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const v = workshopNow();
     const d = this.district;
     this.goalRect = { x: W / 2, y };
+    // Открылся район, где игрок ещё не был, — сначала туда (1.1.0): иначе о нём можно не узнать.
+    const fresh = newDistrict();
+    if (fresh) return this.goalPill(y, t('ws_goal_new', { name: tk(`world.${fresh}`) }), true, () => this.switchDistrict(fresh));
     // Сначала подарок испытания (если есть кому отдать тюнинг), потом готовый этап машины.
     const gift = tuningGift();
     if (gift.pending && gift.candidates.length) return this.goalPill(y, t('ws_goal_gift'), true, () => this.openGift());
     if (carReady(v.w, d)) return this.goalPill(y, t('ws_goal_car', { stage: carStageName(d, carStage(v.w, d)) }), true, () => this.openCar());
+    // Этап машины ждёт ★★★ постройки, и она уже восстановлена — цель: прокачать её.
+    const tune = carNextBlock(v.w, d)?.building;
+    if (tune && buildingStep(v.w, tune) > 0) {
+      const n = nextStep(v.w, tune)!;
+      const can = v.bolts >= n.bolts;
+      const name = buildingName(tune);
+      return this.goalPill(y, can ? t('ws_goal_tune', { name, step: n.step, n: n.bolts }) : t('ws_goal_more', { name, n: n.bolts - v.bolts }), can, () => this.openBuilding(tune));
+    }
     const next = nextToRestore(v.w, d);
     let id: string | null = next?.id ?? null;
     let step = 1;
@@ -1025,6 +1122,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       this.map.add(label);
       this.tweens.add({ targets: label, alpha: 1, y: label.y - 40, delay: 300, duration: 400, ease: 'Back.out', hold: 700, yoyo: true, onComplete: () => label.destroy() });
       this.cheer(img, ch);
+      this.time.delayedCall(2600, () => this.scene.isActive() && this.teachTune());
       if (stage < CAR_STAGES.length) return;
       this.driveOut(img, cy);
     });
@@ -1152,7 +1250,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   playStep(id: string, from: number, to: number) {
     const img = this.arts.get(id);
     const i = districtBuildings(this.district).findIndex((b) => b.id === id);
-    if (!img || i < 0) return this.afterStep(from);
+    if (!img || i < 0) return this.afterStep(from, id);
     // Рука первого восстановления больше не нужна — сразу убираем, чтобы не мешала анимации.
     this.hand?.destroy();
     this.hand = undefined;
@@ -1193,16 +1291,19 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     // Потом — яркое окно «Восстановлено!» с постройкой крупно (надпись над постройкой на краю экрана не помещалась).
     this.time.delayedCall(900, () => {
       if (!this.scene.isActive()) return;
-      showStepDone(this, id, to, raccoonArt(this, 'cheer', true), () => this.afterStep(from));
+      showStepDone(this, id, to, raccoonArt(this, 'cheer', true), () => this.afterStep(from, id));
     });
   }
 
-  private afterStep(from: number) {
+  private afterStep(from: number, id: string) {
     if (!this.scene.isActive()) return;
     const wasFirst = this.teachFirst;
     this.teachFirst = false;
     this.hand?.destroy();
     this.hand = undefined;
+    const sp = this.Y.spots[buildingDef(id)?.index ?? 0];
+    // Новая ступень — одно очко репутации.
+    this.flyRep(this.mapX + sp.x * this.mapS, this.mapY + (sp.base - ART_H * sp.scale) * this.mapS, 1);
     this.refresh();
     if (wasFirst && from === 0) {
       markTip('ws_first');
@@ -1211,7 +1312,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
         { x: this.goalRect.x, y: this.goalRect.y, text: t('tour_workshop') },
         { x: W / 2 + 60, y: this.topY, text: t('tour_workshop_bolts') },
         ...this.carTourStep(),
-      ], 200);
+      ], 2200);
     } else this.teachCar();
   }
 
@@ -1222,7 +1323,15 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     return [{ x: this.mapX + this.Y.car.x * this.mapS, y: this.mapY + (this.Y.car.base - this.Y.car.h / 2) * this.mapS, text: t('ws_car_tip') }];
   }
 
+  /** Машине впервые нужна постройка на ★★★ (1.1.0) — облачко у цели района, один раз. */
+  private teachTune() {
+    const id = carNextBlock(workshopNow().w, this.district)?.building;
+    if (!id || this.modal || this.editMode || tipSeen('ws_car_tune') || !this.districtShown() || newDistrict()) return;
+    showTour(this, 'ws_car_tune', [{ x: this.goalRect.x, y: this.goalRect.y, text: t('ws_car_tune_tip', { name: buildingName(id) }) }], 200);
+  }
+
   private teachCar() {
+    if (tipSeen('ws_car')) return this.teachTune();
     if (!this.districtShown() || !tipSeen('ws_tour') || tipSeen('ws_car') || !carReady(workshopNow().w, this.district)) return;
     const p = { x: this.mapX + this.Y.car.x * this.mapS, y: this.mapY + (this.Y.car.base - this.Y.car.h / 2) * this.mapS };
     showTour(this, 'ws_car', [{ ...p, text: t('ws_car_tip') }], 300);

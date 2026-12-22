@@ -10,7 +10,10 @@ import {
   roadNextPrice,
   roadSteps,
   buyStep,
+  carBlock,
   carReady,
+  carStageBuilding,
+  carStageOfBuilding,
   carStage,
   defaultWorkshop,
   districtBuildings,
@@ -32,7 +35,7 @@ import {
   workshopCoins,
   type Workshop,
 } from '../src/core/workshop';
-import { BUILDINGS, CAR_NEED, CAR_STAGES, DISTRICTS, buildingBolts, roadPrice } from '../src/core/workshopData';
+import { BUILDINGS, CAR_NEED, CAR_STAGES, CAR_TUNE, DISTRICTS, buildingBolts, roadPrice } from '../src/core/workshopData';
 
 const ALL = ['garage', 'scrapyard', 'factory'] as const;
 const RICH = 1e6;
@@ -153,7 +156,7 @@ describe('мастерская: траты считаются из состоя�
 });
 
 describe('машина мечты', () => {
-  it('8 этапов, этап открывается по числу восстановленных построек', () => {
+  it('8 этапов: первые — по числу восстановленных построек, поздние ждут свою постройку на ★★★', () => {
     expect(CAR_STAGES).toEqual(['body', 'frame', 'engine', 'wheels', 'paint', 'chrome', 'lights', 'drive']);
     expect(CAR_NEED).toHaveLength(8);
     expect(CAR_NEED[CAR_NEED.length - 1]).toBe(10);
@@ -167,6 +170,19 @@ describe('машина мечты', () => {
         if (typeof r === 'string') throw new Error(r);
         w = r.workshop;
       }
+      const b = carStageBuilding('garage', k);
+      expect(b === null).toBe(k < 4);
+      if (b) {
+        while (buildingStep(w, b) < 3) {
+          expect(carReady(w, 'garage')).toBe(false);
+          expect(carBlock(w, 'garage', k).building).toBe(b);
+          expect(buildCarStage(w, 'garage', ALL)).toBe('notYet');
+          const need = buildingStep(w, b) ? b : nextToRestore(w, 'garage')!.id;
+          const r = buyStep(w, need, RICH, ALL);
+          if (typeof r === 'string') throw new Error(r);
+          w = r.workshop;
+        }
+      }
       const r = buildCarStage(w, 'garage', ALL);
       if (typeof r === 'string') throw new Error(r);
       w = r;
@@ -174,6 +190,25 @@ describe('машина мечты', () => {
     }
     expect(buildCarStage(w, 'garage', ALL)).toBe('done');
     expect(buildCarStage(w, 'factory', ['garage'])).toBe('locked');
+  });
+
+  it('у каждого района 4 разные постройки для поздних этапов; постройка знает свой этап', () => {
+    for (const d of DISTRICTS) {
+      const ids = Object.values(CAR_TUNE[d]);
+      expect(new Set(ids).size).toBe(4);
+      for (const id of ids) expect(BUILDINGS[d]).toContain(id);
+    }
+    expect(carStageOfBuilding('paint-corner')).toBe(4);
+    expect(carStageOfBuilding('dyno')).toBe(7);
+    expect(carStageOfBuilding('workbench')).toBeNull();
+  });
+
+  it('этапы, собранные по старым правилам, остаются; следующий ждёт только своё условие', () => {
+    const w = normalizeWorkshop({ buildings: Object.fromEntries(BUILDINGS.garage.slice(0, 8).map((id) => [id, 1])), car: { garage: 7 } });
+    expect(carStage(w, 'garage')).toBe(7);
+    expect(carReady(w, 'garage')).toBe(false);
+    expect(carBlock(w, 'garage', 7)).toEqual({ restore: 10, building: 'lift' });
+    expect(normalizeWorkshop({ buildings: { workbench: 1 }, car: { garage: 8 } }).car.garage).toBe(8);
   });
 });
 

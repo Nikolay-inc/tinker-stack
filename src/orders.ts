@@ -6,6 +6,7 @@ import { applyOrderEvent, claimOrder, ensureOrders, ordersReady, type Order, typ
 import { isHidden, isRusty } from './core/pieces';
 import type { Level } from './core/types';
 import { reputation } from './core/workshop';
+import { REP_TIERS, REPUTATION_BOLTS } from './core/workshopData';
 import { LEVELS } from './levels/index';
 import { SaveService } from './save/SaveService';
 import { shiftUnlocked } from './shift';
@@ -77,17 +78,31 @@ export function claimOrderNow(id: string): { reward: Order['reward']; points: nu
   return res;
 }
 
-/** Репутация с очками заказов. */
-export function repNow() {
+/** Репутация с очками заказов; less — какой она была на столько очков раньше (шапка, пока «+1» летит к звезде). */
+export function repNow(less = 0) {
   const e = SaveService.load().economy;
-  return reputation(e.workshop, e.orders.points);
+  return reputation(e.workshop, e.orders.points - less);
 }
 
-/** Новая ступень репутации, о которой игрок ещё не знает (и отметить, что узнал), — или null. */
-export function takeNewTier(): number | null {
-  const tier = repNow().tier;
-  const seen = SaveService.load().economy.orders.tierSeen;
-  if (tier <= seen) return null;
-  SaveService.update((d) => void (d.economy.orders = { ...d.economy.orders, tierSeen: tier }));
-  return tier;
+export interface RepUp {
+  level: number;
+  /** Болты за новые уровни и, если выросло звание, за ступень. */
+  bolts: number;
+  /** Новое звание (индекс REP_TIERS) или null — прежнее. */
+  tier: number | null;
+}
+
+/** Репутация доросла до уровня, о котором игрок ещё не знает (и отметить, что узнал), — или null. */
+export function takeRepUp(): RepUp | null {
+  const rep = repNow();
+  const o = SaveService.load().economy.orders;
+  // Старое сохранение: уровни до 1.1.0 игрок уже видел; о новой ступени (tierSeen) сообщаем, как раньше.
+  const from = o.levelSeen ?? rep.level;
+  const tierUp = rep.tier > o.tierSeen;
+  if (o.levelSeen === rep.level && !tierUp) return null;
+  if (rep.level > from || tierUp || o.levelSeen === null)
+    SaveService.update((d) => void (d.economy.orders = { ...d.economy.orders, levelSeen: Math.max(from, rep.level), tierSeen: Math.max(o.tierSeen, rep.tier) }));
+  if (rep.level <= from && !tierUp) return null;
+  const tiers = REP_TIERS.slice(o.tierSeen + 1, rep.tier + 1).reduce((n, x) => n + x.bolts, 0);
+  return { level: rep.level, bolts: Math.max(0, rep.level - from) * REPUTATION_BOLTS + tiers, tier: tierUp ? rep.tier : null };
 }

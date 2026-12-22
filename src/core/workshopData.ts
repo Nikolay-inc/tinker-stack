@@ -80,11 +80,21 @@ export const FREE_FIRST = 'workbench';
 
 /**
  * Машина мечты района: этапы восстановления по порядку; этап k открывается, когда восстановлено CAR_NEED[k] построек
- * района. Этапы бесплатные — награда за восстановление района; последний («выезд») — машина уезжает на трассу.
+ * района, а поздние этапы (1.1.0) — ещё и когда постройка из CAR_TUNE прокачана до ★★★: прокачка нужна для машины.
+ * Этапы бесплатные — награда за район; последний («выезд») — машина уезжает на трассу.
  */
 export const CAR_STAGES = ['body', 'frame', 'engine', 'wheels', 'paint', 'chrome', 'lights', 'drive'] as const;
 export type CarStage = (typeof CAR_STAGES)[number];
-export const CAR_NEED: readonly number[] = [1, 2, 3, 4, 6, 7, 8, 10];
+export const CAR_NEED: readonly number[] = [1, 2, 3, 4, 4, 4, 4, 10];
+/**
+ * Какая постройка на ★★★ открывает этап. Пары — по названиям этапов, которые видит игрок (carStageKey): второй из
+ * поздних — «Колёса», третий — «Хром и стёкла», у болида — «Аэродинамика».
+ */
+export const CAR_TUNE: Record<DistrictId, Partial<Record<CarStage, string>>> = {
+  garage: { paint: 'paint-corner', chrome: 'compressor', lights: 'neon-sign', drive: 'lift' },
+  scrapyard: { paint: 'containers', chrome: 'tyre-piles', lights: 'floodlights', drive: 'gates' },
+  factory: { paint: 'paint-booth', chrome: 'car-wash', lights: 'race-box', drive: 'dyno' },
+};
 export const CAR_OF: Record<DistrictId, 'sedan' | 'pickup' | 'racer'> = { garage: 'sedan', scrapyard: 'pickup', factory: 'racer' };
 
 /** Награда испытания: шаг дороги; если все дороги открытых районов уже с разметкой — монеты вместо него. */

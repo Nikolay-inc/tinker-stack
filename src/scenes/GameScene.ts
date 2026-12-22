@@ -47,6 +47,8 @@ import { easedLevel, easeStepFor } from '../core/ease';
 import { pendingRules, rulesOfLevel } from '../rules';
 import { newColors } from '../teach';
 import { markTip, tipSeen } from '../tutorial';
+import { takeNewDistrict } from '../district';
+import { showNewDistrict } from '../ui/districtPanel';
 import { RULES_CLOSED } from './RulesScene';
 import { colorOf, isGrease, isHidden, isObstacle, isRusty, rankOf } from '../core/pieces';
 import { hint, solvableFrom, solve, TOOL_STATES } from '../core/solver';
@@ -3189,6 +3191,13 @@ export class GameScene extends Phaser.Scene {
       this.challengeGift = null;
       this.closeOverlay();
       showChallengeReward(this, gift, { onWorkshop: () => this.scene.start('Workshop', { gift: true }), onLater: () => this.leaveWin(go) });
+      return;
+    }
+    // Победа открыла новый район мастерской (уровни 30 и 60) — сразу показать его (1.1.0).
+    const district = takeNewDistrict();
+    if (district) {
+      this.closeOverlay();
+      showNewDistrict(this, district, { onGo: () => this.scene.start('Workshop', { district }), onClose: () => this.scene.isActive() && this.leaveWin(go) });
       return;
     }
     // Имя — один раз после победы на уровне 3 (можно пропустить), потом идём дальше тем же путём.

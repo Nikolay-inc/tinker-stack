@@ -26,6 +26,8 @@ import { C, W } from '../ui/theme';
 import { addHeader, addTabBar, showCurrencyIntro, TAB_BAR_HALF, tabCenter, type Tab } from '../ui/meta';
 import { markTip, tipSeen, tutorialDone } from '../tutorial';
 import { districtOpen } from '../core/workshop';
+import { takeNewDistrict } from '../district';
+import { showNewDistrict } from '../ui/districtPanel';
 import { uiText } from '../ui/UIText';
 import { Modal } from '../ui/Modal';
 import { richText } from '../ui/currency';
@@ -259,7 +261,14 @@ export class MenuScene extends Phaser.Scene {
     });
     this.events.once('shutdown', off);
 
-    if (!tipSeen('tabs')) this.time.delayedCall(700, () => this.showTabsTip(barY));
+    // Новый район мастерской, о котором игрок ещё не знает (прошёл 30 или 60 до обновления или пропустил уровень), — окно.
+    const district = tipSeen('tabs') ? takeNewDistrict() : null;
+    if (district)
+      this.time.delayedCall(600, () => {
+        if (!this.scene.isActive()) return;
+        showNewDistrict(this, district, { onGo: () => this.scene.start('Workshop', { district }), onClose: () => this.scene.isActive() && this.scene.restart() });
+      });
+    else if (!tipSeen('tabs')) this.time.delayedCall(700, () => this.showTabsTip(barY));
     // Смена открылась — один раз енот показывает кнопку (не вместе с другими окнами: знакомство с валютами — раньше).
     else if (shiftUnlocked() && tipSeen('currency') && !tipSeen('shift')) showTour(this, 'shift', [{ x: shiftX, y: shiftY, text: t('tour_shift') }], 700);
     // Обучение пройдено — один раз знакомим с валютами (дальше они только значками). Не вместе с подсказкой вкладок.

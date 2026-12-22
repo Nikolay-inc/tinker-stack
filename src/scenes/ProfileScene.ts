@@ -9,7 +9,8 @@ import { Account } from '../cloud/account';
 import { AVATARS, isAvatarUnlocked } from '../core/avatars';
 import { skinOfAvatar } from '../core/skins';
 import { openPrivacy, openTerms, sendFeedback } from '../feedback';
-import { LANGS, setLocale, systemLang, t, type Lang } from '../i18n';
+import { repNow } from '../orders';
+import { LANGS, setLocale, systemLang, t, tk, type Lang } from '../i18n';
 import { displayName, getProfile, levelsPassed, ownedSkins, setAvatar, totalStars } from '../profile';
 import { openedRules } from '../rules';
 import { SaveService } from '../save/SaveService';
@@ -55,11 +56,16 @@ export class ProfileScene extends Phaser.Scene {
     const badge = addRaccoonBadge(this, 210, y0, 100);
     badge.setSize(200, 200).setInteractive({ useHandCursor: true });
     badge.on('pointerup', () => this.showAvatars());
-    const name = text(this, 0, y0 - 30, displayName(profile), 60, C.text, true, { w: 520 }).setOrigin(0, 0.5);
-    name.setPosition(350, y0 - 30);
+    const name = text(this, 0, y0 - 52, displayName(profile), 60, C.text, true, { w: 520 }).setOrigin(0, 0.5);
+    name.setPosition(350, y0 - 52);
+    // Звание мастерской (1.1.0): уровень репутации и ступень.
+    const rep = repNow();
+    const rank = text(this, 0, y0 + 12, t('orders_rep', { n: rep.level, tier: tk(`rep_tier_${rep.tier}`) }), 36, '#ffd36b', true, { w: 610 }).setOrigin(0, 0.5);
+    rank.setPosition(402, y0 + 12);
+    drawStar(this.add.graphics(), 372, y0 + 10, 22, C.star);
     const user = Account.user;
-    text(this, 350, y0 + 50, user?.email ?? t('profile_guest'), 34, C.textDim, false, { w: 540 }).setOrigin(0, 0.5);
-    const pencil = new Button(this, W - 110, y0 - 30, { w: 96, h: 96, icon: 'pencil', onClick: () => this.editName() });
+    text(this, 350, y0 + 66, user?.email ?? t('profile_guest'), 34, C.textDim, false, { w: 540 }).setOrigin(0, 0.5);
+    const pencil = new Button(this, W - 110, y0 - 56, { w: 96, h: 96, icon: 'pencil', onClick: () => this.editName() });
 
     // Сводка: звёзды, пройдено, дни подряд, подсказки.
     const cards: { v: string; label: string; icon?: 'star' }[] = [

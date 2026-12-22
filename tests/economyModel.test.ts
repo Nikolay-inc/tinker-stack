@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adSpeedup, ALL_ADS_SPEEDUP, checkGoals, EXTRA_MINUTES, GOALS, levelMinutes, PROFILES, simulate, starsFor, type ModelLevel } from '../src/core/economyModel';
+import { adSpeedup, ALL_ADS_SPEEDUP, checkGoals, checkPace, EXTRA_MINUTES, GOALS, levelMinutes, PROFILES, PROPOSED_PRICES, simulate, starsFor, type ModelLevel } from '../src/core/economyModel';
 import { buildingBolts, PRICES } from '../src/core/workshopData';
 import { CURVE } from '../src/levels/curve';
 import { isChallenge } from '../src/levels/worlds';
@@ -39,5 +39,16 @@ describe('модель экономики (npm run sim-economy)', () => {
     expect(buildingBolts('garage', 0, 2)).toBeGreaterThan(buildingBolts('garage', 0, 1));
     expect(buildingBolts('garage', 9, 3)).toBeLessThan(buildingBolts('garage', 9, 1));
     expect(simulate(levels, PROFILES[1], 0, PRICES)).toEqual(runs[1]);
+  });
+
+  it('машина мечты каждого района собирается к концу его 30 уровней (средний, без покупок) — и сейчас, и с предложенными ценами', () => {
+    for (const pr of [PRICES, PROPOSED_PRICES]) for (const p of simulate(levels, PROFILES[1], 0, pr).pace) expect(p.carAt).toBeLessThanOrEqual(30);
+  });
+
+  it('предложенные цены болтов держат старые цели и темп глав', () => {
+    const next = [0, EXTRA_MINUTES].flatMap((extra) => PROFILES.map((p) => simulate(levels, p, extra, PROPOSED_PRICES)));
+    expect(checkGoals(next)).toEqual([]);
+    expect(checkPace(next[1], next[4])).toEqual([]);
+    expect(PROPOSED_PRICES.tuningK).toBeGreaterThan(PROPOSED_PRICES.upgradeK);
   });
 });

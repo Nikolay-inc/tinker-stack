@@ -6,6 +6,7 @@ import { drawSteelBar, drawSteelPill, drawSteelPlate, steelRivet, steelWindows }
 import { addLevelBackground } from './artLevel';
 import { keepFitted, popupArea, type ViewRect } from './viewport';
 import { ordersReadyCount } from '../orders';
+import { newDistrict } from '../district';
 import { avatarTexture, faceImage, myAvatar } from './raccoon';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
@@ -246,7 +247,8 @@ export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key:
       g.strokeRoundedRect(x - step / 2 + 14, y - 70, step - 28, 144, 32);
     }
     // Картинками значок — целиком на лицевой части плашки (отступы ≥ 10 % её высоты), подпись — под ней на панели.
-    const ig = scene.add.graphics().setPosition(x, art ? y - 24 : y - 16);
+    const fresh = tab.key === 'Workshop' && newDistrict() !== null;
+    const ig = scene.add.graphics().setPosition(fresh ? x - 78 : x, art ? y - 24 : y - 16);
     const iconColor = steel ? (on ? 0x3a1d05 : 0xd4dadf) : on ? C.primary : 0xe0c49c;
     drawTabIcon(ig, tab.key, art ? 48 : 60, iconColor);
     // Подпись сжимается по ширине вкладки (как кнопки), с зазором до соседних — на длинных языках не налезает.
@@ -264,10 +266,19 @@ export function addTabBar(scene: Phaser.Scene, active: Tab, y: number, go: (key:
     });
     zone.setData('tab', tab.key);
     bar.add([g, ig, label, zone]);
+    // Новый район мастерской, где игрок ещё не был (1.1.0), — «новое» рядом со значком вкладки, пока не зайдёт.
+    if (fresh) {
+      const tag = scene.add.container(x + 40, y - 24).setName('tab-new');
+      const lbl = text(scene, 0, 0, t('ws_new_badge'), 34, '#ffffff', true, { w: 170, lines: 1 });
+      const tw = lbl.width * lbl.scaleX + 40;
+      tag.add([scene.add.graphics().fillStyle(0xd63a2f, 1).fillRoundedRect(-tw / 2, -25, tw, 50, 25).lineStyle(4, 0xfff4dc, 1).strokeRoundedRect(-tw / 2, -25, tw, 50, 25), lbl]);
+      bar.add(tag);
+      scene.tweens.add({ targets: tag, scale: 1.06, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    }
     // Выполненные незабранные заказы клиентов (этап 9.4) — красный кружок с числом на «Мастерской».
     const ready = tab.key === 'Workshop' ? ordersReadyCount() : 0;
     if (ready > 0) {
-      const bx = x + 40;
+      const bx = fresh ? x - 50 : x + 40;
       const by = y - 60;
       if (uiOn(scene, 'badge')) bar.add(uiImage(scene, 'badge', bx, by, 64));
       else {

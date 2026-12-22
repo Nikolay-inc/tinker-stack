@@ -44,7 +44,7 @@ describe('заказы клиентов', () => {
   });
 
   it('нормализация и слияние устройств', () => {
-    expect(normalizeOrders(null)).toEqual(defaultOrders());
+    expect(normalizeOrders(null)).toEqual({ ...defaultOrders(), levelSeen: null });
     const base = ensureOrders(defaultOrders(), '2026-12-14', none);
     const a = { ...base, daily: base.daily.map((q, i) => (i === 0 ? { ...q, progress: q.target, claimed: true } : q)), points: 4 };
     const b = { ...base, daily: base.daily.map((q, i) => (i === 1 ? { ...q, progress: 1 } : q)), points: 6, tierSeen: 1 };
