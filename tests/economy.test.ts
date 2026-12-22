@@ -106,7 +106,7 @@ describe('сохранение: миграция v1 → v3', () => {
   it('прогресс и playerId сохраняются, экономика — с нуля, язык — системный', () => {
     const d = migrate(v1);
     expect(d.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(14);
+    expect(SAVE_VERSION).toBe(15);
     expect(d.profile).toMatchObject({ playerId: 'player-0001-abcdef', hintsUsed: 4, accountAsked: true });
     expect(d.progress).toMatchObject({ unlocked: 4, stars: { 1: 3, 2: 2, 3: 1 }, muted: true, language: '' });
     expect(d.economy).toEqual(defaultEconomy());

@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -296,6 +296,8 @@ function normalizeLog(raw: unknown): LogEvent[] {
  * v14 — Украшения 2.0 (1.1): economy.workshop.decor { bought, legacy, placed } вместо { owned, placed } по слотам и
  *      economy.shop.decor (премиум). Старые покупки — в legacy по прежним ценам, на карте — ближайшие новые украшения
  *      на ближайших местах (normalizeDecor в src/core/decor.ts).
+ * v15 — новые цены построек (1.1): economy.workshop.old — ступени и уровень репутации, полученные до обновления, по
+ *      прежним ценам, поэтому баланс болтов не меняется (normalizeWorkshop).
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();

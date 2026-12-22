@@ -11,8 +11,8 @@ export type DistrictId = (typeof DISTRICTS)[number];
 export const DISTRICT_AFTER: Record<DistrictId, number> = { garage: 0, scrapyard: 30, factory: 60 };
 /** Цены в монетах растут с районом (как streetPrice в Glowtrail). */
 export const DISTRICT_MULT: Record<DistrictId, number> = { garage: 1, scrapyard: 1.25, factory: 1.5 };
-/** Болты за главу не растут (2 за звезду), поэтому постройки дальних районов дорожают чуть-чуть. */
-export const BOLTS_MULT: Record<DistrictId, number> = { garage: 1, scrapyard: 1.05, factory: 1.1 };
+/** Болты за главу не растут (2 за звезду), поэтому постройки во всех районах стоят одинаково (1.1.0). */
+export const BOLTS_MULT: Record<DistrictId, number> = { garage: 1, scrapyard: 1, factory: 1 };
 
 /** Постройки района (по 10): «Руины» → «Восстановлено» → «Улучшено» → «Тюнинг» — всё за болты. */
 export const BUILDINGS: Record<DistrictId, readonly string[]> = {
@@ -21,13 +21,13 @@ export const BUILDINGS: Record<DistrictId, readonly string[]> = {
   factory: ['conveyor', 'paint-booth', 'dyno', 'race-box', 'car-wash', 'hangar', 'gantry-crane', 'retro-museum', 'billboard', 'hq-trailer'],
 };
 /** Болты за восстановление постройки (по порядку построек района, до множителя района). */
-export const RESTORE_BOLTS: readonly number[] = [4, 5, 6, 6, 7, 8, 9, 9, 10, 11];
+export const RESTORE_BOLTS: readonly number[] = [3, 6, 6, 6, 7, 8, 8, 9, 12, 13];
 /**
- * Улучшение — в 1,5 раза дороже восстановления, тюнинг — 0,4: болты конечны (звёзды до 3 на каждом уровне плюс
- * репутация), и тюнинг всех построек должен быть по силам среднему игроку, который добирает звёзды.
+ * Улучшение — чуть дороже восстановления, тюнинг — вдвое (1.1.0, темп глав PACE_GOALS в economyModel.ts): район
+ * восстановлен к 21–26 уровню главы, все ★★ — к её концу, ★★★ всех построек — долгая цель на перепрохождения.
  */
-export const UPGRADE_K = 1.5;
-export const TUNING_K = 0.4;
+export const UPGRADE_K = 1.1;
+export const TUNING_K = 2;
 
 /** Цена ступени постройки в болтах (step: 1 — восстановить, 2 — улучшить, 3 — тюнинг). */
 export function buildingBolts(d: DistrictId, index: number, step: 1 | 2 | 3): number {
@@ -39,7 +39,7 @@ export function buildingBolts(d: DistrictId, index: number, step: 1 | 2 | 3): nu
  * болтов — без неё болтов из звёзд не хватит на тюнинг (их не больше 2 × 3 звезды × 90 уровней).
  */
 export const REPUTATION_STEP = 5;
-export const REPUTATION_BOLTS = 6;
+export const REPUTATION_BOLTS = 2;
 /**
  * Ступени репутации (этап 9.4): с какого уровня репутации (уровень = очки / REPUTATION_STEP; очки — купленные ступени
  * построек, украшения и заказы клиентов) и сколько болтов дают один раз (болты, а не монеты: монеты держат «хвост»
@@ -52,6 +52,18 @@ export const REP_TIERS: readonly { level: number; bolts: number }[] = [
   { level: 20, bolts: 20 },
   { level: 30, bolts: 30 },
 ];
+
+/**
+ * Цены построек и болты за уровень репутации до 1.1.0. По ним считаются ступени и уровни, полученные до обновления
+ * (Workshop.old): купленное не дорожает и баланс болтов не меняется.
+ */
+export const OLD_BOLTS = {
+  restore: [4, 5, 6, 6, 7, 8, 9, 9, 10, 11] as readonly number[],
+  upgradeK: 1.5,
+  tuningK: 0.4,
+  boltsMult: { garage: 1, scrapyard: 1.05, factory: 1.1 } as Record<DistrictId, number>,
+  repBolts: 6,
+};
 
 /** Подъездные дороги: 4 на район, ступени грунт → щебень → асфальт → разметка с фонарями, за монеты. */
 export const ROADS_PER_DISTRICT = 4;
@@ -169,7 +181,7 @@ export const PRICES: Prices = {
 };
 
 /** Цена ступени постройки при заданных ценах. */
-export function buildingBoltsAt(pr: Prices, d: DistrictId, index: number, step: 1 | 2 | 3): number {
+export function buildingBoltsAt(pr: Pick<Prices, 'restore' | 'upgradeK' | 'tuningK' | 'boltsMult'>, d: DistrictId, index: number, step: 1 | 2 | 3): number {
   const base = pr.restore[index] * pr.boltsMult[d];
   return Math.max(1, Math.round(base * (step === 1 ? 1 : step === 2 ? pr.upgradeK : pr.tuningK)));
 }

@@ -20,6 +20,8 @@ import {
   REP_TIERS,
   ROADS_PER_DISTRICT,
   buildingBolts,
+  buildingBoltsAt,
+  OLD_BOLTS,
   roadPrice,
   type DistrictId,
 } from './workshopData';
@@ -42,9 +44,14 @@ export interface Workshop {
    * (id уровня → постройка) и какой шаг дороги выдан бесплатно (id уровня → «район:номер:ступень»).
    */
   challenges: { earned: string[]; tuned: Record<string, string>; roads: Record<string, string> };
+  /**
+   * Получено до 1.1.0, по прежним ценам (OLD_BOLTS): сколько ступеней постройки уже было куплено и какой был уровень
+   * репутации. Баланс болтов считается из состояния — без этого новые цены пересчитали бы и старые покупки.
+   */
+  old: { steps: Record<string, number>; levels: number };
 }
 
-export const defaultWorkshop = (): Workshop => ({ buildings: {}, roads: {}, decor: defaultDecor(), car: {}, challenges: { earned: [], tuned: {}, roads: {} } });
+export const defaultWorkshop = (): Workshop => ({ buildings: {}, roads: {}, decor: defaultDecor(), car: {}, challenges: { earned: [], tuned: {}, roads: {} }, old: { steps: {}, levels: 0 } });
 
 // ---------------------------------------------------------------------------
 // Районы и постройки
@@ -205,8 +212,10 @@ export function reputation(w: Workshop, orderPoints = 0): Reputation {
   const level = Math.floor(points / REPUTATION_STEP);
   const tier = repTierOf(level);
   const tierBolts = REP_TIERS.slice(0, tier + 1).reduce((s, x) => s + x.bolts, 0);
-  return { points, level, into: points - level * REPUTATION_STEP, step: REPUTATION_STEP, bolts: level * REPUTATION_BOLTS + tierBolts, tier, next: REP_TIERS[tier + 1] ?? null };
+  return { points, level, into: points - level * REPUTATION_STEP, step: REPUTATION_STEP, bolts: repLevelBolts(w, level) + tierBolts, tier, next: REP_TIERS[tier + 1] ?? null };
 }
+/** Болты за уровни репутации с первого по level: полученные до 1.1.0 — по прежней награде. */
+export const repLevelBolts = (w: Workshop, level: number) => Math.min(level, w.old.levels) * OLD_BOLTS.repBolts + Math.max(0, level - w.old.levels) * REPUTATION_BOLTS;
 /** Ступень репутации по уровню. */
 export const repTierOf = (level: number) => REP_TIERS.reduce((t, x, i) => (level >= x.level ? i : t), 0);
 export const reputationBolts = (w: Workshop, orderPoints = 0) => reputation(w, orderPoints).bolts;
@@ -253,13 +262,19 @@ export function freeTuning(w: Workshop, id: string): Workshop | 'none' | 'notUpg
 // ---------------------------------------------------------------------------
 // Сколько потрачено (из состояния)
 
+/** Сколько заплачено за купленную ступень: до 1.1.0 — по прежней цене. */
+function paidBolts(w: Workshop, b: BuildingDef, step: 1 | 2 | 3): number {
+  if (step === 1 && b.id === FREE_FIRST) return 0;
+  return step <= (w.old.steps[b.id] ?? 0) ? buildingBoltsAt(OLD_BOLTS, b.district, b.index, step) : stepBolts(b.id, step);
+}
+
 /** Болты, потраченные на постройки и украшения за болты (подарки испытаний — бесплатно). */
 export function workshopBolts(w: Workshop): number {
   const free = new Set(Object.values(w.challenges.tuned));
   let sum = 0;
   for (const b of ALL_BUILDINGS) {
     const s = buildingStep(w, b.id);
-    for (let k = 1; k <= s; k++) if (!(k === 3 && free.has(b.id))) sum += stepBolts(b.id, k as 1 | 2 | 3);
+    for (let k = 1; k <= s; k++) if (!(k === 3 && free.has(b.id))) sum += paidBolts(w, b, k as 1 | 2 | 3);
   }
   return sum + decorSpent(w.decor, 'bolts');
 }
@@ -286,8 +301,11 @@ const validRoad = (k: string) => {
   return extra === undefined && isDistrict(d) && /^\d+$/.test(i) && Number(i) < ROADS_PER_DISTRICT;
 };
 
-/** Мастерская из сырых данных: неизвестное и мусор отбрасываются, ступени — в пределах. */
-export function normalizeWorkshop(raw: unknown): Workshop {
+/**
+ * Мастерская из сырых данных: неизвестное и мусор отбрасываются, ступени — в пределах. Нет поля old — сохранение до
+ * 1.1.0: всё купленное и нынешний уровень репутации (orderPoints — очки заказов) считаются по прежним ценам.
+ */
+export function normalizeWorkshop(raw: unknown, orderPoints = 0): Workshop {
   const w = defaultWorkshop();
   if (!isObj(raw)) return w;
   if (isObj(raw.buildings)) for (const [k, v] of Object.entries(raw.buildings)) if (buildingDef(k) && int(v)) w.buildings[k] = Math.min(MAX_STEP, int(v));
@@ -301,6 +319,10 @@ export function normalizeWorkshop(raw: unknown): Workshop {
     if (isObj(c.tuned)) for (const [k, v] of Object.entries(c.tuned)) if (w.challenges.earned.includes(k) && typeof v === 'string' && buildingDef(v)) w.challenges.tuned[k] = v;
     if (isObj(c.roads)) for (const [k, v] of Object.entries(c.roads)) if (w.challenges.earned.includes(k) && typeof v === 'string' && validRoad(v.split(':').slice(0, 2).join(':'))) w.challenges.roads[k] = v;
   }
+  if (isObj(raw.old)) {
+    if (isObj(raw.old.steps)) for (const [k, v] of Object.entries(raw.old.steps)) if (int(v) && w.buildings[k]) w.old.steps[k] = Math.min(w.buildings[k], int(v));
+    w.old.levels = int(raw.old.levels);
+  } else w.old = { steps: { ...w.buildings }, levels: reputation(w, orderPoints).level };
   return w;
 }
 
@@ -321,5 +343,6 @@ export function mergeWorkshop(local: Workshop, cloud: Workshop): Workshop {
       tuned: { ...cloud.challenges.tuned, ...local.challenges.tuned },
       roads: { ...cloud.challenges.roads, ...local.challenges.roads },
     },
+    old: { steps: maxRec(local.old.steps, cloud.old.steps), levels: Math.max(local.old.levels, cloud.old.levels) },
   };
 }

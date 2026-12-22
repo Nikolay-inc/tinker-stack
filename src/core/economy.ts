@@ -109,7 +109,6 @@ export function normalizeEconomy(raw: unknown): Economy {
     e.replays.day = raw.replays.day;
     for (const [k, v] of Object.entries(raw.replays.counts)) if (num(v) > 0) e.replays.counts[k] = num(v);
   }
-  e.workshop = normalizeWorkshop(raw.workshop);
   if (isObj(raw.upgrades)) for (const id of UPGRADES) e.upgrades[id] = Math.min(maxLevel(id), num(raw.upgrades[id]));
   if (isObj(raw.hints))
     e.hints = {
@@ -121,6 +120,7 @@ export function normalizeEconomy(raw: unknown): Economy {
     e.daily = { lastDay: raw.daily.lastDay, streak: Math.min(7, num(raw.daily.streak)) };
   e.shift = normalizeShift(raw.shift);
   e.orders = normalizeOrders(raw.orders);
+  e.workshop = normalizeWorkshop(raw.workshop, e.orders.points);
   e.shop = normalizeShop(raw.shop);
   // Премиум-украшение стоит, только пока оно куплено.
   e.workshop.decor = settleDecor(e.workshop.decor, e.shop.decor);

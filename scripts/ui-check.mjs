@@ -46,7 +46,7 @@ const TIPS = ['tabs', 'currency', 'stars', 'tour_profile', 'tour_shop', 'ws_firs
 const stars = {};
 for (let i = 1; i <= 31; i++) stars[i] = i % 4 === 0 ? 2 : 3;
 const SAVE = {
-  version: 14,
+  version: 15,
   profile: { playerId: 'ui-check', tipsSeen: TIPS.concat(['rule_chain', 'rule_magnet', 'rule_rust', 'rule_box']), accountAsked: true, nameAsked: true, name: 'Механик', avatar: 1 },
   progress: { unlocked: 33, stars, attempts: Object.fromEntries(Object.keys(stars).map((k) => [k, 1])), lossStreak: {}, skipped: {} },
   economy: {

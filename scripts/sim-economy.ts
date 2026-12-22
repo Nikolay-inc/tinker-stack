@@ -4,17 +4,17 @@
 // «добирать» после уровня 90. Падает (код 1), если не выполнены цели экономики (GOALS): средний без перепрохождений —
 // ≥ 85% восстановленных и улучшенных построек района к концу главы, слабый — ≥ 75%; первая покупка ≤ 20 мин;
 // пауза между покупками в первый час ≤ 8 мин; «хвост» среднего с 15 мин в день — 14–45 дней.
-// Темп глав (PACE_GOALS): что готово на 10, 20 и 30 уровне главы. -- --proposal — то же с предложенными ценами болтов
-// (PROPOSED_PRICES): нарушение темпа — ошибка; с текущими ценами, пока новые не приняты, — предупреждение.
+// Темп глав (PACE_GOALS): что готово на 10, 20 и 30 уровне главы, нарушение — ошибка. -- --old-prices — то же с ценами
+// болтов до 1.1.0 (OLD_PRICES), для сравнения: темп — предупреждение.
 
-import { adSpeedup, ALL_ADS_SPEEDUP, checkGoals, checkPace, EXTRA_MINUTES, GOALS, PROFILES, priceTable, progressDays, PROPOSED_PRICES, simulate, type ModelLevel, type SimResult } from '../src/core/economyModel';
+import { adSpeedup, ALL_ADS_SPEEDUP, checkGoals, checkPace, EXTRA_MINUTES, GOALS, OLD_PRICES, PROFILES, priceTable, progressDays, simulate, type ModelLevel, type SimResult } from '../src/core/economyModel';
 import { AD_DEFAULTS } from '../src/monetization/rules';
 import { PRICES, UPGRADE_ORDER, UPGRADE_PRICES } from '../src/core/workshopData';
 import { CURVE } from '../src/levels/curve';
 import { isChallenge } from '../src/levels/worlds';
 
-const proposal = process.argv.includes('--proposal');
-const prices = proposal ? PROPOSED_PRICES : PRICES;
+const old = process.argv.includes('--old-prices');
+const prices = old ? OLD_PRICES : PRICES;
 const levels: ModelLevel[] = CURVE.map((s) => ({ num: s.num, target: s.target, challenge: isChallenge(s.num) }));
 const NAMES = { weak: 'слабый', average: 'средний', strong: 'сильный' } as const;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -93,8 +93,8 @@ const avgAds = adsRuns.find((x) => x.p.id === 'average')!;
 const speed = adSpeedup(avgAds.free, avgAds.ads);
 if (speed === null || speed < ALL_ADS_SPEEDUP.min || speed > ALL_ADS_SPEEDUP.max) problems.push(`«смотрит все ролики» (средний, ${EXTRA_MINUTES} мин): быстрее на ${speed === null ? '—' : Math.round(speed)} % (нужно ${ALL_ADS_SPEEDUP.min}–${ALL_ADS_SPEEDUP.max} %)`);
 const pace = checkPace(runs.find((r) => r.profile === 'average' && r.extra === 0)!, runs.find((r) => r.profile === 'average' && r.extra === EXTRA_MINUTES)!);
-if (proposal) problems.push(...pace.map((x) => `темп — ${x}`));
-else if (pace.length) console.log(`\n! Темп глав слишком быстрый (предупреждение, пока не приняты новые цены: npm run sim-economy -- --proposal):\n${pace.map((x) => `  - ${x}`).join('\n')}`);
+if (!old) problems.push(...pace.map((x) => `темп — ${x}`));
+else if (pace.length) console.log(`\n! Темп глав слишком быстрый (цены до 1.1.0):\n${pace.map((x) => `  - ${x}`).join('\n')}`);
 if (problems.length) {
   console.error(`\n✗ Цели экономики не выполнены:\n${problems.map((x) => `  - ${x}`).join('\n')}`);
   process.exit(1);

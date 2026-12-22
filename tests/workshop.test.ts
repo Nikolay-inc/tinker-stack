@@ -72,8 +72,8 @@ describe('мастерская: районы и постройки', () => {
     expect(stepBolts('lift', 1)).toBe(buildingBolts('garage', 1, 1));
     expect(stepBolts('lift', 2)).toBe(buildingBolts('garage', 1, 2));
     expect(stepBolts('lift', 3)).toBe(buildingBolts('garage', 1, 3));
-    // Дальние районы дороже, но чуть-чуть.
-    expect(stepBolts('press', 1)).toBeGreaterThanOrEqual(stepBolts('workbench', 2) / 1.5);
+    // Болтов за главу больше не становится — цены районов одинаковые.
+    expect(stepBolts('press', 1)).toBe(buildingBolts('garage', 0, 1));
     let w = defaultWorkshop();
     expect(nextStep(w, 'workbench')).toEqual({ step: 1, bolts: 0 });
     for (const step of [1, 2, 3]) {
@@ -149,9 +149,9 @@ describe('мастерская: траты считаются из состоя�
     const p = placeDecor(w.decor, 'garage', 0, 'plant_tyre_bed', { coins: 99, bolts: 0, premium: [] }, ALL);
     if (typeof p === 'string') throw new Error(p);
     const r = { workshop: { ...w, decor: p.decor } };
-    expect(reputation(r.workshop)).toMatchObject({ points: 5, level: 1, into: 0, step: 5, bolts: 6, tier: 0 });
+    expect(reputation(r.workshop)).toMatchObject({ points: 5, level: 1, into: 0, step: 5, bolts: 2, tier: 0 });
     const e = { ...defaultEconomy(), coinsEarned: 99, workshop: r.workshop };
-    expect(balance(e, 'bolts', { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 })).toBe(30 + 6 - workshopBolts(r.workshop));
+    expect(balance(e, 'bolts', { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 })).toBe(30 + 2 - workshopBolts(r.workshop));
   });
 });
 

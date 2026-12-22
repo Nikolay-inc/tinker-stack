@@ -46,10 +46,10 @@ describe('новый уровень репутации', () => {
   it('каждый уровень — один раз, болты за уровень; ступень — вместе с уровнем', () => {
     expect(takeRepUp()).toBeNull();
     steps(5);
-    expect(takeRepUp()).toEqual({ level: 1, bolts: 6, tier: null });
+    expect(takeRepUp()).toEqual({ level: 1, bolts: 2, tier: null });
     expect(takeRepUp()).toBeNull();
     steps(30);
-    expect(takeRepUp()).toEqual({ level: 6, bolts: 5 * 6 + 10, tier: 1 });
+    expect(takeRepUp()).toEqual({ level: 6, bolts: 5 * 2 + 10, tier: 1 });
   });
 
   it('старое сохранение: о прежних уровнях не сообщаем', () => {
@@ -57,6 +57,6 @@ describe('новый уровень репутации', () => {
     SaveService.update((d) => void (d.economy.orders.levelSeen = null));
     expect(takeRepUp()).toBeNull();
     steps(15);
-    expect(takeRepUp()).toEqual({ level: 3, bolts: 6, tier: null });
+    expect(takeRepUp()).toEqual({ level: 3, bolts: 2, tier: null });
   });
 });

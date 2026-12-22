@@ -10,7 +10,7 @@ import { AD_DEFAULTS } from '../monetization/rules';
 import { DAILY } from './calendar';
 import { BOLTS_PER_STAR, COINS_PER_STAR, FIRST_WIN_COINS, REPLAY_COINS } from './economy';
 import { DECOR_REP_MAX } from './decor';
-import { BUILDINGS, buildingBoltsAt, CAR_NEED, CAR_STAGES, CAR_TUNE, CHALLENGE_ROAD_COINS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, REP_TIERS, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
+import { BUILDINGS, buildingBoltsAt, CAR_NEED, CAR_STAGES, CAR_TUNE, CHALLENGE_ROAD_COINS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, OLD_BOLTS, PRICES, REP_TIERS, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
 
 const round5 = (x: number) => Math.round(x / 5) * 5;
 
@@ -611,16 +611,5 @@ export function checkPace(avg0: SimResult, avg15: SimResult): string[] {
   return out;
 }
 
-/**
- * Предложенные цены болтов (часть Д): ждут согласия заказчика, в игре пока действуют PRICES. Показать —
- * npm run sim-economy -- --proposal. Дороже всего ★★★, репутация даёт меньше болтов, цены районов ровные: доход болтов
- * от главы к главе не растёт, и с множителями 1,6 и 2,3 «Свалка» и «Завод» не достраиваются.
- */
-export const PROPOSED_PRICES: Prices = {
-  ...PRICES,
-  restore: [3, 6, 6, 6, 7, 8, 8, 9, 12, 13],
-  upgradeK: 1.1,
-  tuningK: 2,
-  boltsMult: { garage: 1, scrapyard: 1, factory: 1 },
-  repBolts: 2,
-};
+/** Цены болтов до 1.1.0 — для сравнения: npm run sim-economy -- --old-prices (темп глав с ними слишком быстрый). */
+export const OLD_PRICES: Prices = { ...PRICES, ...OLD_BOLTS };

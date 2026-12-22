@@ -5,8 +5,8 @@ import { earn, localDay } from './core/economy';
 import { applyOrderEvent, claimOrder, ensureOrders, ordersReady, type Order, type OrderContext, type OrderEvent } from './core/orders';
 import { isHidden, isRusty } from './core/pieces';
 import type { Level } from './core/types';
-import { reputation } from './core/workshop';
-import { REP_TIERS, REPUTATION_BOLTS } from './core/workshopData';
+import { reputation, repLevelBolts } from './core/workshop';
+import { REP_TIERS } from './core/workshopData';
 import { LEVELS } from './levels/index';
 import { SaveService } from './save/SaveService';
 import { shiftUnlocked } from './shift';
@@ -95,7 +95,7 @@ export interface RepUp {
 /** Репутация доросла до уровня, о котором игрок ещё не знает (и отметить, что узнал), — или null. */
 export function takeRepUp(): RepUp | null {
   const rep = repNow();
-  const o = SaveService.load().economy.orders;
+  const { orders: o, workshop: w } = SaveService.load().economy;
   // Старое сохранение: уровни до 1.1.0 игрок уже видел; о новой ступени (tierSeen) сообщаем, как раньше.
   const from = o.levelSeen ?? rep.level;
   const tierUp = rep.tier > o.tierSeen;
@@ -104,5 +104,5 @@ export function takeRepUp(): RepUp | null {
     SaveService.update((d) => void (d.economy.orders = { ...d.economy.orders, levelSeen: Math.max(from, rep.level), tierSeen: Math.max(o.tierSeen, rep.tier) }));
   if (rep.level <= from && !tierUp) return null;
   const tiers = REP_TIERS.slice(o.tierSeen + 1, rep.tier + 1).reduce((n, x) => n + x.bolts, 0);
-  return { level: rep.level, bolts: Math.max(0, rep.level - from) * REPUTATION_BOLTS + tiers, tier: tierUp ? rep.tier : null };
+  return { level: rep.level, bolts: Math.max(0, repLevelBolts(w, rep.level) - repLevelBolts(w, from)) + tiers, tier: tierUp ? rep.tier : null };
 }

@@ -178,7 +178,7 @@ describe('покупки: начисление один раз на транза
   it('сохранение v12: старое — пустой раздел покупок, мусор отбрасывается', () => {
     const d = migrate({ version: 11, progress: {}, economy: { coinsEarned: 5 } });
     expect(d.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(14);
+    expect(SAVE_VERSION).toBe(15);
     expect(d.economy.shop).toEqual(defaultShop());
     expect(normalizeShop({ noAds: 'yes', tx: ['a', 'a', 3, ''], starter: true }).tx).toEqual(['a']);
     expect(normalizeShop({ starter: true }).noAds).toBe(true);
