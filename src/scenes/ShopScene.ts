@@ -1,6 +1,7 @@
-// Вкладка «Магазин» (этап 11, по образцу ShopScene Glowtrail): две витрины — «Покупки» (11.1: стартовый набор,
+// Вкладка «Магазин» (этап 11, по образцу ShopScene Glowtrail): три витрины — «Покупки» (11.1: стартовый набор,
 // «Без рекламы», подсказки и монеты, «Восстановить покупки»; в веб-версии — те же товары с пометкой «доступно в
-// приложении», стор не ответил — вывеска «скоро») и «Скины» (11.2: детали, стеллаж, лампа, машина, одежда енота).
+// приложении», стор не ответил — вывеска «скоро») и «Скины» (11.2: детали, стеллаж, лампа, машина, одежда енота) и
+// «Украшения» (1.1: премиум-украшения двора мастерской).
 
 import Phaser from 'phaser';
 import type { SkinSlot } from '../core/skins';
@@ -8,6 +9,9 @@ import { t } from '../i18n';
 import { loadProducts, purchasesShown, storeStatus } from '../monetization/index';
 import { ART, checkLoaded, queueArt } from '../ui/art';
 import { addComingSoon, addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
+import { PREMIUM_DECOR } from '../core/decor';
+import { decorArtNames, releaseDecorArt } from '../ui/decorArt';
+import { drawDecorShop } from '../ui/decorPanels';
 import { drawPurchases } from '../ui/storeUi';
 import { drawSkins, SLOT_ORDER } from '../ui/skinShop';
 import type { Rect } from '../ui/decorLayout';
@@ -19,7 +23,15 @@ import { edgeRows, stretchLayout } from '../ui/viewport';
 import { goTab } from './MenuScene';
 import { sfx } from '../audio';
 
-type ShopTab = 'purchases' | 'skins';
+type ShopTab = 'purchases' | 'skins' | 'decor';
+const TABS = [
+  ['purchases', 'shop_tab_purchases'],
+  ['skins', 'shop_tab_skins'],
+  ['decor', 'shop_tab_decor'],
+] as const;
+/** Вкладки витрин: ширина и шаг. */
+const TAB_W = 306;
+const TAB_STEP = 322;
 
 export class ShopScene extends Phaser.Scene {
   private tab: ShopTab = 'purchases';
@@ -38,11 +50,12 @@ export class ShopScene extends Phaser.Scene {
 
   preload() {
     // Образец покраски машины — седан мечты картинкой (догружается, как в мастерской).
-    this.artQueued = queueArt(this, [ART.car('sedan', true)]);
+    this.artQueued = queueArt(this, [ART.car('sedan', true), ...decorArtNames(PREMIUM_DECOR.map((d) => d.id))]);
   }
 
   create() {
     checkLoaded(this, this.artQueued);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => releaseDecorArt(this));
     const b = stretchLayout(this);
     const { topY, rowY } = edgeRows(b);
     this.cameras.main.fadeIn(200, 34, 21, 13);
@@ -54,11 +67,12 @@ export class ShopScene extends Phaser.Scene {
     const avoid: Rect[] = [rect(title.getBounds())];
     // Витрины — переключатель под заголовком.
     const tabY = topY + 238;
-    (['purchases', 'skins'] as const).forEach((k, i) => {
-      const btn = new Button(this, W / 2 + (i ? 1 : -1) * 232, tabY, {
-        w: 440,
+    TABS.forEach(([k, label], i) => {
+      const btn = new Button(this, W / 2 + (i - 1) * TAB_STEP, tabY, {
+        w: TAB_W,
         h: 92,
-        label: t(k === 'purchases' ? 'shop_tab_purchases' : 'shop_tab_skins'),
+        label: t(label),
+        maxW: TAB_W,
         primary: this.tab === k,
         fontSize: 34,
         onClick: () => {
@@ -69,14 +83,15 @@ export class ShopScene extends Phaser.Scene {
         },
       });
       btn.setName(`tab:${k}`);
-      avoid.push({ x: btn.x - 220, y: tabY - 46, w: 440, h: 92 });
+      avoid.push({ x: btn.x - TAB_W / 2, y: tabY - 46, w: TAB_W, h: 92 });
     });
     const area = { top: tabY + 70, bottom: rowY - 70 };
     if (this.tab === 'skins') {
       avoid.push(
         ...drawSkins(this, area, this.slot, (s) => ((this.slot = s), refresh()), refresh).map(rect),
       );
-    } else if (purchasesShown()) avoid.push(...drawPurchases(this, area, refresh).map(rect));
+    } else if (this.tab === 'decor' && purchasesShown()) avoid.push(...drawDecorShop(this, area, refresh).map(rect));
+    else if (purchasesShown()) avoid.push(...drawPurchases(this, area, refresh).map(rect));
     else {
       avoid.push(addComingSoon(this, (area.top + area.bottom) / 2, 'Shop', t('shop_soon_title'), t('shop_soon_text')));
       // Список товаров ещё грузится — витрина появится, как только стор ответит.
@@ -88,7 +103,7 @@ export class ShopScene extends Phaser.Scene {
     // Рука показывает вкладку витрины; место облачка выбирает showTour (не закрывает заголовок и карточки).
     // Скины (после сборки 89: рука была на заголовке, облачко — на слотах и карточках): рука — у правого края вкладки
     // «Скины», облачко не задевает карточки и панель вкладок (свободное место под карточками).
-    if (this.tab === 'skins') showTour(this, 'tour_skins', [{ x: W / 2 + 232 + 150, y: tabY, text: t('tour_skins') }], 600, [...avoid, { x: 0, y: rowY - 20, w: W, h: 400 }]);
-    else showTour(this, 'tour_shop', [{ x: W / 2 - 232, y: tabY, text: t('tour_shop') }]);
+    if (this.tab === 'skins') showTour(this, 'tour_skins', [{ x: W / 2 + TAB_W / 2 - 30, y: tabY, text: t('tour_skins') }], 600, [...avoid, { x: 0, y: rowY - 20, w: W, h: 400 }]);
+    else if (this.tab === 'purchases') showTour(this, 'tour_shop', [{ x: W / 2 - TAB_STEP, y: tabY, text: t('tour_shop') }]);
   }
 }

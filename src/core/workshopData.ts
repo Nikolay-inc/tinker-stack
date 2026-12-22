@@ -2,6 +2,7 @@
 // экономики (npm run sim-economy, src/core/economyModel.ts); мастерская (этап 6) и бустеры (этап 7) возьмут их отсюда.
 // Цифры подобраны симуляцией под цели экономики — менять вместе с npm run sim-economy.
 
+import { simplestDecorPrices } from './decor';
 import { skinBoltPrices, skinCoinPrices } from './skins';
 
 /** Районы мастерской: «Гараж» — сразу, «Свалка» — после уровня 30, «Завод» — после уровня 60. */
@@ -57,27 +58,22 @@ export const ROADS_PER_DISTRICT = 4;
 export const ROAD_PRICES: readonly number[] = [30, 55, 90];
 export const roadPrice = (d: DistrictId, step: number) => Math.round((ROAD_PRICES[step] * DISTRICT_MULT[d]) / 5) * 5;
 
-/** Украшения: слотов на район и цена самого простого варианта (монеты) — её считает модель экономики. */
-export const DECOR_SLOTS = 24;
-export const DECOR_FIRST_COINS = 15;
-export const decorPrice = (d: DistrictId) => Math.round((DECOR_FIRST_COINS * DISTRICT_MULT[d]) / 5) * 5;
-
 /**
- * Варианты украшения в слоте (3–5, по кругу): нечётные — за болты (немного: болты конечны и нужны постройкам),
- * чётные — за монеты × район. Купленный вариант остаётся навсегда, смена и снятие бесплатны.
+ * Старые украшения (до 1.1): слот «район:слот» со своим типом и 3–5 вариантами. Покупки старых сохранений остаются в
+ * decor.legacy с прежними ценами — баланс после переноса не меняется; новый каталог — src/core/decor.ts.
  */
-export const DECOR_COINS: readonly (number | null)[] = [DECOR_FIRST_COINS, null, 30, null, 55];
-export const DECOR_BOLTS: readonly (number | null)[] = [null, 3, null, 6, null];
-export const decorVariants = (slot: number) => [3, 4, 3, 5, 4][slot % 5];
-export function decorVariantPrice(d: DistrictId, variant: number): { currency: 'coins' | 'bolts'; amount: number } {
-  const bolts = DECOR_BOLTS[variant];
+export const OLD_DECOR_SLOTS = 24;
+const OLD_DECOR_COINS: readonly (number | null)[] = [15, null, 30, null, 55];
+const OLD_DECOR_BOLTS: readonly (number | null)[] = [null, 3, null, 6, null];
+export const oldDecorVariants = (slot: number) => [3, 4, 3, 5, 4][slot % 5];
+export function oldDecorPrice(d: DistrictId, variant: number): { currency: 'coins' | 'bolts'; amount: number } {
+  const bolts = OLD_DECOR_BOLTS[variant];
   if (bolts) return { currency: 'bolts', amount: bolts };
-  return { currency: 'coins', amount: Math.round(((DECOR_COINS[variant] ?? DECOR_FIRST_COINS) * DISTRICT_MULT[d]) / 5) * 5 };
+  return { currency: 'coins', amount: Math.round(((OLD_DECOR_COINS[variant] ?? 15) * DISTRICT_MULT[d]) / 5) * 5 };
 }
-/** Что стоит в слотах (по кругу): бочки, канистры, клумбы из шин, вывески, неон, флажки, ящики с инструментом, конусы. */
-export const DECOR_TYPES = ['barrel', 'canister', 'tyre-bed', 'sign', 'neon', 'flags', 'toolbox', 'cone'] as const;
-export type DecorType = (typeof DECOR_TYPES)[number];
-export const decorType = (slot: number): DecorType => DECOR_TYPES[slot % DECOR_TYPES.length];
+export const OLD_DECOR_TYPES = ['barrel', 'canister', 'tyre-bed', 'sign', 'neon', 'flags', 'toolbox', 'cone'] as const;
+export type OldDecorType = (typeof OLD_DECOR_TYPES)[number];
+export const oldDecorType = (slot: number): OldDecorType => OLD_DECOR_TYPES[slot % OLD_DECOR_TYPES.length];
 
 /** Первое восстановление (верстак «Гаража») — бесплатное: его показывает рука при первом входе в мастерскую. */
 export const FREE_FIRST = 'workbench';
@@ -133,7 +129,8 @@ export interface Prices {
   repStep: number;
   repBolts: number;
   roads: readonly number[];
-  decorFirst: number;
+  /** Монеты за украшение в каждом месте района (самое простое подходящее) — по порядку мест. */
+  decor: readonly number[];
   upgrades: Record<UpgradeId, readonly number[]>;
   /** Скины за монеты и за болты (этап 11.2, каталог src/core/skins.ts); в «хвост» не входят, считаются отдельно. */
   skins: readonly number[];
@@ -148,7 +145,9 @@ export const PRICES: Prices = {
   repStep: REPUTATION_STEP,
   repBolts: REPUTATION_BOLTS,
   roads: ROAD_PRICES,
-  decorFirst: DECOR_FIRST_COINS,
+  get decor() {
+    return simplestDecorPrices();
+  },
   upgrades: UPGRADE_PRICES,
   // Геттеры: skins.ts сам берёт CAR_STAGES отсюда — каталог читается при обращении, а не при загрузке модуля.
   get skins() {

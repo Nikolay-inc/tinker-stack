@@ -21,7 +21,7 @@ export interface TourStep {
   text: string;
 }
 
-export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], delay = 600, avoid: Box[] = []) {
+export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], delay = 600, avoid: Box[] = [], onDone?: () => void) {
   if (tipSeen(id) || !steps.length) return;
   scene.time.delayedCall(delay, () => {
     if (!scene.scene.isActive()) return;
@@ -46,6 +46,7 @@ export function showTour(scene: Phaser.Scene, id: TipId, steps: TourStep[], dela
         offBack();
         scene.tweens.killTweensOf(hand);
         scene.tweens.add({ targets: c, alpha: 0, duration: 180, onComplete: () => c.destroy() });
+        onDone?.();
         return;
       }
       const s = steps[i];

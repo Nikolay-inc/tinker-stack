@@ -6,6 +6,7 @@ import Phaser from 'phaser';
 import { districtBuildings } from '../core/workshop';
 import { CAR_OF, type DistrictId } from '../core/workshopData';
 import { ART, artKey, districtArtNames, GARAGE_BUILDINGS, hasArt, onArtFallback } from './art';
+import { decorArtNames } from './decorArt';
 import { ART_RES, buildingKey, drawBuildingCode, drawCarCode, dreamCarKey, DREAM_H, DREAM_W, ruin } from './workshopArt';
 import { ART_H, ART_W, MAP_W } from './workshopLayout';
 import { glow, groundShadow, hazard, metalPanel, roundRect, type Ctx } from './paint';
@@ -26,7 +27,7 @@ export function workshopArtNames(only?: DistrictId): string[] {
       ? [ART.yard, ...GARAGE_BUILDINGS.flatMap((n) => [ART.building(n), ART.ruins(n), ART.restored(n)])]
       : [ART.districtYard(d), ...districtArtNames(d).flatMap((n) => [ART.restored(n, d), ART.ruins(n, d)])];
   // Машина — только своего района (сборка 64): кадры всех трёх машин — ещё ~25 МБ холстов и картинок.
-  return [...(only ? [only] : DISTRICTS).flatMap(of), ...(only ? [carKind(only)] : CAR_KINDS).flatMap(carArtNames)];
+  return [...(only ? [only] : DISTRICTS).flatMap(of), ...(only ? [carKind(only)] : CAR_KINDS).flatMap(carArtNames), ...decorArtNames()];
 }
 
 /** Основа ступеней 1–3 постройки: у «Гаража» — `restored/` или общая картинка, у остальных районов — `restored/`. */

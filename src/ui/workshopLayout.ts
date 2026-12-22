@@ -6,6 +6,7 @@
 // проезда (дороги 0 и 1), внизу улица: левый и правый въезды (дороги 2 и 3), между ними — место машины мечты.
 
 import { pads as artPads } from 'virtual:art-manifest';
+import { DECOR_BOX, DECOR_PLACES, placesOf, type DecorPlace } from '../core/decorPlaces';
 import type { DistrictId } from '../core/workshopData';
 
 export const MAP_W = 1080;
@@ -16,9 +17,6 @@ export const ART_H = 200;
 /** Бирка под постройкой: цена, замок или ступени. */
 export const BADGE_W = 150;
 export const BADGE_H = 44;
-/** Украшение в слоте (масштаб 1). */
-export const DECOR_W = 60;
-export const DECOR_H = 76;
 /** Машина мечты на улице. */
 export const CAR_BOX = { x: 540, base: 1118, w: 300, h: 114 };
 
@@ -64,19 +62,17 @@ export const ROADS: readonly Rect[] = [
 /** Площадка машины мечты между въездами. */
 export const CAR_PAD: Rect = { x0: 380, y0: 1040, x1: 700, y1: 1120 };
 
-/** 24 слота украшений (x, низ): у построек, по краям проездов и улицы — не на постройках, бирках и машине. */
-export const SLOTS: readonly { x: number; base: number }[] = [
-  ...[40, 360, 720, 1040].map((x) => ({ x, base: BACK })),
-  ...[40, 360, 720, 1040].map((x) => ({ x, base: 383 })),
-  ...[270, 540, 810].map((x) => ({ x, base: MIDDLE })),
-  ...[30, 270, 540, 810, 1050].map((x) => ({ x, base: 723 })),
-  ...[40, 360, 720, 1040].map((x) => ({ x, base: FRONT })),
-  ...[40, 240, 840, 1040].map((x) => ({ x, base: 1148 })),
-];
+/** Во дворе в коде (запасная графика) места мельче — и украшения тоже. */
+export const CODE_DECOR_K = 0.55;
+/** Рамка украшения на месте (k — масштаб двора в коде); над дорогой — во всю её ширину. */
+export const placeRect = (p: DecorPlace, k = 1): Rect => {
+  const b = DECOR_BOX[p.kind];
+  const w = p.w ?? b.w * k;
+  return { x0: p.x - w / 2, x1: p.x + w / 2, y0: p.base - b.h * k, y1: p.base };
+};
 
 export const artRect = (s: Spot): Rect => ({ x0: s.x - (ART_W * s.scale) / 2, x1: s.x + (ART_W * s.scale) / 2, y0: s.base - ART_H * s.scale, y1: s.base });
 export const badgeRect = (s: Spot, b: { w: number; h: number } = { w: BADGE_W, h: BADGE_H }): Rect => ({ x0: s.x - b.w / 2, x1: s.x + b.w / 2, y0: s.base + 6, y1: s.base + 6 + b.h });
-export const slotRect = (p: { x: number; base: number }): Rect => ({ x0: p.x - DECOR_W / 2, x1: p.x + DECOR_W / 2, y0: p.base - DECOR_H, y1: p.base });
 /** Значок «можно собрать» машины — круг справа от неё, на въезде. */
 export const CAR_BADGE = { x: CAR_BOX.x + CAR_BOX.w / 2 + 35, y: CAR_BOX.base - 68, r: 26 };
 export const carBadgeRect = (b = CAR_BADGE): Rect => ({ x0: b.x - b.r, x1: b.x + b.r, y0: b.y - b.r, y1: b.y + b.r });
@@ -118,7 +114,9 @@ export interface YardLayout {
   carBadge: { x: number; y: number; r: number };
   /** Плашка под постройкой (у двора в коде — BADGE_W × BADGE_H, шрифт 30). */
   badge?: { w: number; h: number; font: number };
-  slots: readonly { x: number; base: number }[];
+  /** Места украшений по номерам (вид места — placeKind) и масштаб украшений. */
+  places: readonly DecorPlace[];
+  decorK: number;
   /** Табличка дороги (одна на район) в режиме «Украсить». */
   sign: { x: number; y: number };
   /** Фонари по участкам дороги (горят, когда у участка разметка). */
@@ -128,7 +126,7 @@ export interface YardLayout {
   road?: readonly Pt[];
 }
 
-export const CODE_YARD: YardLayout = { h: MAP_H, spots: SPOTS, roads: ROADS, carPad: CAR_PAD, car: CAR_BOX, carBadge: CAR_BADGE, slots: SLOTS, sign: ROAD_SIGN, lamps: ROAD_LAMPS };
+export const CODE_YARD: YardLayout = { h: MAP_H, spots: SPOTS, roads: ROADS, carPad: CAR_PAD, car: CAR_BOX, carBadge: CAR_BADGE, places: placesOf(DECOR_PLACES.code), decorK: CODE_DECOR_K, sign: ROAD_SIGN, lamps: ROAD_LAMPS };
 
 /**
  * Двор района картинкой (10В.3): workshop/<район>/yard целиком (864 × 1536 у «Гаража»), растянут на ширину карты.
@@ -247,16 +245,14 @@ const pathBox = (p: readonly Pt[]): Rect => {
  */
 export interface YardExtras {
   road: readonly Pt[];
-  slots: readonly (readonly [number, number])[];
   lamps: readonly (readonly { x: number; y: number }[])[];
 }
 const GARAGE_EXTRAS: YardExtras = {
   road: [[620, 1920], [502, 1854], [469, 1832], [450, 1816], [426, 1790], [406, 1762], [392, 1733], [383, 1702], [379, 1672], [380, 1652], [384, 1633], [395, 1605], [405, 1586], [426, 1559], [570, 1381], [604, 1332], [623, 1297], [636, 1261], [643, 1227], [645, 1193], [643, 1162], [633, 1124], [621, 1099], [598, 1068], [562, 1036], [530, 1014], [494, 994], [446, 974], [420, 960], [400, 942], [385, 921], [372, 889], [368, 842], [371, 794], [382, 745], [396, 705], [414, 666], [436, 629], [469, 583], [499, 549], [532, 519], [567, 493], [605, 471], [666, 446], [708, 435], [740, 430], [919, 421], [1060, 410]],
-  slots: [[950, 2230], [120, 390], [160, 1570], [910, 1830], [380, 2390], [180, 2010], [100, 1280], [100, 2280], [900, 1660], [1040, 2370], [740, 800], [750, 2370], [580, 2410], [430, 1120], [550, 1230], [800, 1940], [370, 580], [900, 790], [1050, 2100], [110, 1410], [480, 400], [880, 2360], [250, 2360], [300, 1630]],
   lamps: [[{x: 347, y: 1576}], [{x: 546, y: 1317}, {x: 673, y: 1078}], [], [{x: 918, y: 477}]],
 };
 
-export function artYard(p: YardPads = GARAGE_PADS, extras: YardExtras = GARAGE_EXTRAS): YardLayout {
+export function artYard(p: YardPads = GARAGE_PADS, extras: YardExtras = GARAGE_EXTRAS, d: DistrictId = 'garage'): YardLayout {
   const img = Math.round(YARD_SRC.h * YARD_K);
   // Машина мечты — главный экспонат: по центру «витрины» под картинкой двора, крупно (на 375 pt — ~190 pt).
   const car = { x: MAP_W / 2, base: img + 300, w: 560, h: 280 };
@@ -271,7 +267,8 @@ export function artYard(p: YardPads = GARAGE_PADS, extras: YardExtras = GARAGE_E
     carPad: { x0: car.x - 330, y0: img + 40, x1: car.x + 330, y1: car.base + 50 },
     car,
     carBadge: { x: car.x + car.w / 2 + 50, y: car.base - car.h / 2, r: 34 },
-    slots: extras.slots.map(([x, base]) => ({ x, base })),
+    places: placesOf(DECOR_PLACES[d]),
+    decorK: 1,
     sign: extras.road.length ? signAt(roadPart(extras.road, 0), spots, ART_BADGE) : { x: MAP_W / 2, y: img / 2 },
     lamps: extras.lamps,
   };
@@ -284,12 +281,10 @@ export const ART_YARD: YardLayout = artYard((artPads.garage as YardPads | undefi
 // Дороги, слоты и фонари — scripts/yard-extras.ts (те же правила, что в тесте; рельсы и стену цеха обходит).
 const SCRAPYARD_EXTRAS: YardExtras = {
   road: [[670, 1920], [629, 1724], [600, 1617], [581, 1563], [565, 1526], [538, 1479], [514, 1446], [463, 1384], [441, 1353], [418, 1309], [400, 1263], [374, 1156], [353, 1037], [350, 969], [358, 905], [373, 856], [397, 802], [421, 763], [450, 729], [477, 709], [509, 694], [536, 688], [611, 679], [652, 668], [687, 652], [719, 630], [774, 579], [864, 478], [965, 372], [1007, 322], [1060, 250]],
-  slots: [[950, 2230], [550, 1200], [160, 1570], [910, 1490], [60, 980], [380, 2390], [860, 1840], [180, 2010], [760, 1750], [970, 1040], [100, 2280], [60, 1410], [900, 1660], [640, 1400], [1040, 2370], [220, 1000], [750, 2370], [460, 1940], [1040, 890], [580, 2410], [740, 490], [820, 1030], [1050, 510], [1050, 2100]],
   lamps: [[{x: 583, y: 1778}, {x: 623, y: 1519}], [{x: 363, y: 1323}], [{x: 596, y: 737}], [{x: 779, y: 489}, {x: 1023, y: 390}]],
 };
 const FACTORY_EXTRAS: YardExtras = {
   road: [[10, 148], [495, 276], [594, 307], [735, 357]],
-  slots: [[950, 2230], [910, 1830], [50, 320], [380, 2390], [180, 2010], [600, 1490], [760, 1750], [240, 1290], [1010, 1960], [100, 2280], [510, 1590], [900, 1660], [1040, 2370], [750, 2370], [580, 2410], [800, 1940], [40, 470], [1050, 2100], [880, 2360], [250, 2360], [340, 1420], [330, 1170], [350, 1020], [720, 1620]],
   lamps: [[], [], [{x: 415, y: 313}, {x: 495, y: 335}], [{x: 592, y: 366}, {x: 672, y: 394}]],
 };
 const EXTRAS: Record<DistrictId, YardExtras> = { garage: GARAGE_EXTRAS, scrapyard: SCRAPYARD_EXTRAS, factory: FACTORY_EXTRAS };
@@ -298,6 +293,6 @@ const EXTRAS: Record<DistrictId, YardExtras> = { garage: GARAGE_EXTRAS, scrapyar
 export function artYardOf(d: DistrictId): YardLayout | null {
   if (d === 'garage') return ART_YARD;
   const p = artPads[d] as YardPads | undefined;
-  return p ? (ART_YARDS[d] ??= artYard(p, EXTRAS[d])) : null;
+  return p ? (ART_YARDS[d] ??= artYard(p, EXTRAS[d], d)) : null;
 }
 const ART_YARDS: Partial<Record<DistrictId, YardLayout>> = {};

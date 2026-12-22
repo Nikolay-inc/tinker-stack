@@ -190,3 +190,26 @@ Tinker Stack iOS, entitlement `no_ads` = noads + starter; AdMob — iOS-прил
   пик WebContent 519 МБ (6 уровней пройдено) и 596 МБ (60 уровней, все районы в картинках).
 - iOS 1.0.0 (65) загружена в App Store Connect; AAB `artifacts/android/tinkerstack-1.0.0-66.aab`.
 - Проверить на iPhone 11 / SE: свежая установка → 6 уровней → трасса → мастерская → все районы → трасса → уровень, 10 кругов.
+
+### Обновление 1.1.0 (сборка 69) — «Украшения 2.0»
+
+Сборку не загружать, пока в `public/art/workshop/decor/` нет картинок всех 23 украшений (`public/art/README2.md`,
+раздел «Украшения двора»): без картинки стоит цветная заглушка с id.
+
+1. Создать 6 товаров, одинаковые ID в обоих сторах, **непотребляемые** (App Store — Non-Consumable, Google Play —
+   одноразовый товар со способом покупки `base`):
+
+   | ID | Цена | Название |
+   | --- | --- | --- |
+   | `com.severgames.tinkerstack.decor_lights_arch` | $0.99 | Арка из огоньков |
+   | `com.severgames.tinkerstack.decor_retro_jukebox` | $0.99 | Музыкальный автомат |
+   | `com.severgames.tinkerstack.decor_neon_arch` | $1.49 | Неоновая арка «TINKER STACK» |
+   | `com.severgames.tinkerstack.decor_tyre_fountain` | $1.49 | Фонтан из покрышек |
+   | `com.severgames.tinkerstack.decor_gold_car` | $1.99 | Золотой седан |
+   | `com.severgames.tinkerstack.decor_rocket_garage` | $1.99 | Ракета-вывеска |
+
+2. RevenueCat: импортировать товары в приложения iOS и Android. Entitlement **не нужен** (и к `no_ads` не привязывать):
+   владение — по купленным ID, «Восстановить покупки» возвращает и украшения.
+3. App Store Connect: новые покупки приложить к версии 1.1.0 (первая проверка — вместе со сборкой).
+4. Условия использования изменились (премиум-украшения): `npm run legal:sync`, коммит и пуш сайта студии.
+5. Собрать: `npm run android:bundle`, iOS — как обычно (`npm run build:app` поднимет номер до 69).

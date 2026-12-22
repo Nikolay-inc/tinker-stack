@@ -4,7 +4,7 @@
 
 import { defaultEconomy, normalizeEconomy, type Economy } from '../core/economy';
 
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 export const SAVE_KEY = 'tinker-stack.save';
 export const MAX_LOG = 2000;
 
@@ -293,6 +293,9 @@ function normalizeLog(raw: unknown): LogEvent[] {
  * v12 — economy.shop: покупки и реклама (этап 11.1: «Без рекламы», стартовый набор, транзакции, счётчики роликов);
  *      у старого игрока — ничего не куплено (normalizeEconomy).
  * v13 — economy.style: скины деталей, стеллажа, лампы и машины (этап 11.2); у старого игрока — то, что есть сразу.
+ * v14 — Украшения 2.0 (1.1): economy.workshop.decor { bought, legacy, placed } вместо { owned, placed } по слотам и
+ *      economy.shop.decor (премиум). Старые покупки — в legacy по прежним ценам, на карте — ближайшие новые украшения
+ *      на ближайших местах (normalizeDecor в src/core/decor.ts).
  */
 export function migrate(raw: unknown): SaveData {
   if (!isObj(raw) || typeof raw.version !== 'number') return emptySave();

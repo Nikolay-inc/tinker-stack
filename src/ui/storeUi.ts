@@ -30,6 +30,7 @@ import { raccoonArt } from './artRaccoon';
 import { haptics } from '../haptics';
 import { toast } from './meta';
 import { Modal } from './Modal';
+import { decorSprite } from './decorArt';
 import { drawSteelPlate, steelWindows } from './steelPlate';
 import { C, W } from './theme';
 import { uiText } from './UIText';
@@ -44,24 +45,28 @@ export function productLabel(key: ProductKey): string {
   const g = PRODUCT_GRANTS[key];
   if (key === 'noads') return t('store_noads');
   if (key === 'starter') return t('starter_title');
+  if (g.decor) return tk(`decor.${g.decor}`);
   if (g.hints) return t('store_hints', { n: g.hints });
   return t('store_coins', { n: fmt(g.coins ?? 0) });
 }
 
-const ICON: Record<ProductKey, IconName | 'coin'> = { noads: 'shield', starter: 'gift', hints_10: 'bulb', hints_30: 'bulb', coins_s: 'coin', coins_l: 'coin' };
+const ICON: Record<ProductKey, IconName | 'coin'> = { noads: 'shield', starter: 'gift', hints_10: 'bulb', hints_30: 'bulb', coins_s: 'coin', coins_l: 'coin', decor_lights_arch: 'gift', decor_retro_jukebox: 'gift', decor_neon_arch: 'gift', decor_tyre_fountain: 'gift', decor_gold_car: 'gift', decor_rocket_garage: 'gift' };
 
-/** Купить с сообщением о результате; onDone — после успешной покупки (обновить экран). */
-export async function purchase(scene: Phaser.Scene, key: ProductKey, onDone?: () => void): Promise<BuyResult> {
+/**
+ * Купить с сообщением о результате; onDone — после успешной покупки (обновить экран). onPlace — «Поставить сейчас»
+ * в окне благодарности премиум-украшения (вместо onDone).
+ */
+export async function purchase(scene: Phaser.Scene, key: ProductKey, onDone?: () => void, onPlace?: () => void): Promise<BuyResult> {
   sfx.tap();
   const r = await buy(key);
   if (!scene.scene.isActive()) return r;
   if (r === 'ok') {
     // Спасибо за покупку — окно с салютом; экран (onDone) обновляем после закрытия.
-    showThanks(scene, key, onDone);
+    showThanks(scene, key, onDone, onPlace);
   } else if (r === 'restored') {
     // Стор отдал прежнюю покупку бесплатно («уже куплено» у Apple): не «спасибо», а «уже ваше».
     sfx.tap();
-    toastThen(scene, t(key === 'starter' ? 'purchase_restored_starter' : 'purchase_restored_noads'), onDone);
+    toastThen(scene, t(PRODUCT_GRANTS[key].decor ? 'purchase_restored_decor' : key === 'starter' ? 'purchase_restored_starter' : 'purchase_restored_noads'), onDone);
   } else if (r === 'failed' || r === 'unavailable') {
     sfx.invalid();
     toast(scene, t('purchase_failed'));
@@ -80,7 +85,7 @@ export async function restoreWithToast(scene: Phaser.Scene, onDone?: () => void)
   const r = await restorePurchases();
   if (!scene.scene.isActive()) return;
   if (!r) return void toast(scene, t('restore_failed'));
-  if (r.noAds || r.restored > 0) toastThen(scene, t('restore_done'), onDone);
+  if (r.noAds || r.restored > 0 || r.decor > 0) toastThen(scene, t('restore_done'), onDone);
   else toast(scene, t('restore_none'));
 }
 
@@ -91,8 +96,10 @@ const SALUTE = [0xffd36b, 0xff7a4d, 0x7ee0ff, 0x9bf07a, 0xff9ad5, 0xffffff];
  * «Спасибо за покупку!» — после успешной покупки (не после восстановления): лента с заголовком, салют над лучами,
  * крупный значок товара, енот радуется, ниже — что игрок получил, и «Отлично!». onClose — обновить экран.
  */
-export function showThanks(scene: Phaser.Scene, key: ProductKey, onClose?: () => void) {
-  const m = new Modal(scene, { w: 900, onClose, closable: true });
+export function showThanks(scene: Phaser.Scene, key: ProductKey, onClose?: () => void, onPlace?: () => void) {
+  let placing = false;
+  const m = new Modal(scene, { w: 900, depth: 130, onClose: () => !placing && onClose?.(), closable: true });
+  const decor = PRODUCT_GRANTS[key].decor;
   m.title(t('thanks_title'), TYPE.title * 1.1, '#ffd36b');
   const HH = 300;
   const hero = scene.add.container(0, 0);
@@ -106,8 +113,8 @@ export function showThanks(scene: Phaser.Scene, key: ProductKey, onClose?: () =>
   const glow = scene.add.image(0, 0, 'glow').setTint(0xffd36b).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.6).setDisplaySize(HH * 1.1, HH * 1.1);
   hero.add([rays, glow]);
   scene.tweens.add({ targets: rays, angle: 360, duration: 14000, repeat: -1 });
-  // Значок товара крупно, с «пружиной».
-  const icon = ICON[key] === 'coin' ? iconObj(scene, 'coin', 0, 0, 74) : scene.add.graphics();
+  // Значок товара крупно, с «пружиной»; украшение — само, со своей анимацией.
+  const icon = decor ? scene.add.container(0, 0, [decorSprite(scene, decor, 300, 210).setPosition(0, 105)]) : ICON[key] === 'coin' ? iconObj(scene, 'coin', 0, 0, 74) : scene.add.graphics();
   if (icon instanceof Phaser.GameObjects.Graphics) drawIcon(icon, ICON[key] as IconName, 170, 0xffd36b);
   hero.add(icon);
   scene.tweens.add({ targets: icon, scale: { from: icon.scale * 0.4, to: icon.scale }, duration: 560, ease: 'Back.out' });
@@ -147,10 +154,17 @@ export function showThanks(scene: Phaser.Scene, key: ProductKey, onClose?: () =>
   const timer = scene.time.addEvent({ delay: 420, loop: true, callback: burst });
   hero.once(Phaser.GameObjects.Events.DESTROY, () => timer.remove());
   m.add(hero, HH, 10);
-  m.text(t('thanks_text'), TYPE.body, C.textDim, 2);
-  grantRows(scene, m, key);
-  m.space(6);
-  m.buttons([new Button(scene, 0, 0, { w: 420, h: 130, label: t('ws_step_great'), primary: true, onClick: () => m.close() })]);
+  if (decor) {
+    m.text(tk(`decor.${decor}`), TYPE.body * 1.1, C.text, 2, true);
+    m.text(t('decor_put_question'), TYPE.body, C.textDim, 2);
+    m.buttons([new Button(scene, 0, 0, { w: 520, h: 130, label: t('decor_put_now'), primary: true, fontSize: 44, onClick: () => ((placing = !!onPlace), m.close(true), onPlace?.()) })]);
+    m.buttons([new Button(scene, 0, 0, { w: 300, h: 96, label: t('later'), fontSize: TYPE.caption, onClick: () => m.close() })]);
+  } else {
+    m.text(t('thanks_text'), TYPE.body, C.textDim, 2);
+    grantRows(scene, m, key);
+    m.space(6);
+    m.buttons([new Button(scene, 0, 0, { w: 420, h: 130, label: t('ws_step_great'), primary: true, onClick: () => m.close() })]);
+  }
   sfx.win();
   haptics.win();
   m.open();
@@ -170,7 +184,7 @@ function toastThen(scene: Phaser.Scene, msg: string, onDone?: () => void) {
 }
 
 /** Кнопка «Купить за <цена>»; цена догружается из стора, если её ещё нет. В вебе — неактивная «В приложении». */
-function priceButton(scene: Phaser.Scene, key: ProductKey, o: { w: number; h: number; fontSize: number; primary?: boolean; onClick: () => void }) {
+export function priceButton(scene: Phaser.Scene, key: ProductKey, o: { w: number; h: number; fontSize: number; primary?: boolean; onClick: () => void }) {
   const btn = new Button(scene, 0, 0, { w: o.w, h: o.h, label: storeSupported() ? priceOf(key) : t('store_in_app'), fontSize: o.fontSize, primary: o.primary ?? true, onClick: o.onClick }).setName(`money:${key}`);
   if (!storeSupported()) btn.setEnabled(false);
   else if (priceOf(key) === '…') void loadProducts().then(() => btn.scene && btn.setLabel(priceOf(key)));

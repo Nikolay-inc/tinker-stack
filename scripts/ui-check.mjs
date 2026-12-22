@@ -42,11 +42,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Состояние игрока для проверки: середина игры (пройден «Гараж», открыта «Свалка», часть построек восстановлена),
 // все подсказки знакомства уже показаны — иначе облачка енота закрывают окна.
-const TIPS = ['tabs', 'currency', 'stars', 'tour_profile', 'tour_shop', 'ws_first', 'ws_tour', 'ws_decor', 'ws_car', 'ws_tools', 'boost_magnet', 'boost_key', 'boost_shelf', 'hints_limit', 'world_scrapyard', 'world_factory', 'ws_scrapyard', 'ws_factory', 'shift', 'orders', 'tour_skins'];
+const TIPS = ['tabs', 'currency', 'stars', 'tour_profile', 'tour_shop', 'ws_first', 'ws_tour', 'ws_decor2', 'ws_car', 'ws_tools', 'boost_magnet', 'boost_key', 'boost_shelf', 'hints_limit', 'world_scrapyard', 'world_factory', 'ws_scrapyard', 'ws_factory', 'shift', 'orders', 'tour_skins'];
 const stars = {};
 for (let i = 1; i <= 31; i++) stars[i] = i % 4 === 0 ? 2 : 3;
 const SAVE = {
-  version: 13,
+  version: 14,
   profile: { playerId: 'ui-check', tipsSeen: TIPS.concat(['rule_chain', 'rule_magnet', 'rule_rust', 'rule_box']), accountAsked: true, nameAsked: true, name: 'Механик', avatar: 1 },
   progress: { unlocked: 33, stars, attempts: Object.fromEntries(Object.keys(stars).map((k) => [k, 1])), lossStreak: {}, skipped: {} },
   economy: {
@@ -55,7 +55,7 @@ const SAVE = {
     workshop: {
       buildings: { workbench: 3, lift: 2, tyres: 1, welding: 1, press: 1 },
       roads: { 'garage:0': 1 },
-      decor: { owned: ['garage:0:0', 'garage:0:1'], placed: { 'garage:0': 1 } },
+      decor: { bought: { plant_pot: 2, plant_bush: 1, light_lamp: 3, flag_bunting_road: 1 }, legacy: [], placed: { garage: { 0: 'plant_pot', 3: 'light_lamp', 4: 'light_lamp', 22: 'plant_bush', 36: 'flag_bunting_road' } } },
       car: { garage: 3 },
       challenges: { earned: [], tuned: {}, roads: {} },
     },
@@ -80,8 +80,20 @@ const SCENARIOS = [
   { name: 'ws_car', scene: 'Workshop', data: { district: 'garage' }, open: `s.openCar()` },
   { name: 'ws_tools', scene: 'Workshop', data: { district: 'garage' }, open: `s.openTools()` },
   { name: 'ws_orders', scene: 'Workshop', data: { district: 'garage' }, open: `const { SaveService } = await imp('/src/save/SaveService.ts'); (await imp('/src/orders.ts')).ordersNow(); SaveService.update((d) => { const q = d.economy.orders.daily; if (q[0]) q[0].progress = q[0].target; if (q[1]) { q[1].progress = q[1].target; q[1].claimed = true; } }); s.openOrders()` },
-  { name: 'ws_decor', scene: 'Workshop', data: { district: 'garage' }, open: `s.openDecor(0)` },
-  { name: 'ws_decor5', scene: 'Workshop', data: { district: 'garage' }, open: `s.openDecor(3)` },
+  // Украшения 2.0: каталог (все вкладки, «Заменить»), выбор места (малое, большое, над дорогой), меню поставленного,
+  // премиум: окно, покупка, «уже ваше», вкладка магазина; двор «Завода» открыт, все места проверяет PLACES_CHECK.
+  ...['all', 'premium', 'green', 'light', 'flags', 'retro'].map((tab) => ({ name: `decor_${tab}`, scene: 'Workshop', data: { district: 'garage', edit: true }, open: `(await imp('/src/ui/decorPanels.ts')).showDecorCatalog(s, { tab: '${tab}' })` })),
+  { name: 'decor_scrolled', scene: 'Workshop', data: { district: 'garage', edit: true }, open: `(await imp('/src/ui/decorPanels.ts')).showDecorCatalog(s, { tab: 'all', scroll: -700 })` },
+  { name: 'decor_replace', scene: 'Workshop', data: { district: 'garage', edit: true }, open: `(await imp('/src/ui/decorPanels.ts')).showDecorCatalog(s, { tab: 'all', slot: 22 })` },
+  ...['light_fire_barrel', 'plant_flower_car', 'flag_banner_road'].map((id) => ({ name: `decor_place_${id}`, scene: 'Workshop', data: { district: 'garage', edit: true }, open: `s.startPlacing('${id}')` })),
+  { name: 'decor_menu', scene: 'Workshop', data: { district: 'garage', edit: true }, open: `s.openDecorMenu(22)` },
+  { name: 'decor_noplace', scene: 'Workshop', data: { district: 'garage', edit: true }, open: `(await imp('/src/ui/meta.ts')).toast(s, t('decor_no_place'))` },
+  { name: 'decor_buy', scene: 'Workshop', data: { district: 'garage', edit: true }, open: `(await imp('/src/ui/decorPanels.ts')).showPremiumDecor(s, 'prem_neon_arch')` },
+  { name: 'decor_thanks', scene: 'Shop', data: { tab: 'decor' }, open: `(await imp('/src/ui/storeUi.ts')).showThanks(s, 'decor_neon_arch')` },
+  { name: 'decor_restored', scene: 'Shop', data: { tab: 'decor' }, prep: `localStorage.setItem('tinker-stack.teststore', JSON.stringify({ users: { $anon: [{ key: 'decor_gold_car', txId: 'ui-check-3' }] } }))`, open: `window.confirm = () => true; await (await imp('/src/ui/storeUi.ts')).purchase(s, 'decor_gold_car')` },
+  { name: 'shop_decor', scene: 'Shop', data: { tab: 'decor' }, prep: `SaveService.update((d) => void (d.economy.shop.decor = ['prem_gold_car']))` },
+  { name: 'tour_decor', scene: 'Workshop', data: { district: 'garage' }, prep: `SaveService.update((d) => void (d.profile.tipsSeen = d.profile.tipsSeen.filter((x) => x !== 'ws_decor2')))`, open: `s.toggleEdit()`, wait: 1200 },
+  { name: 'ws_factory_open', scene: 'Workshop', data: { district: 'factory' }, prep: `SaveService.update((d) => { for (let i = 32; i <= 60; i++) d.progress.stars[i] = 2; d.progress.unlocked = 61; })` },
   { name: 'ws_road', scene: 'Workshop', data: { district: 'garage' }, open: `s.openRoad()` },
   { name: 'ws_need_more', scene: 'Workshop', data: { district: 'garage' }, open: `(await imp('/src/ui/notEnough.ts')).showNotEnough(s, 'bolts', 12)` },
   { name: 'ws_rep', scene: 'Workshop', data: { district: 'garage' }, open: `(await imp('/src/ui/workshopPanels.ts')).showReputation(s)` },
@@ -152,6 +164,11 @@ const PAGE_CHECK = String.raw`(() => {
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
   };
+  // Нажимается ли объект в точке на самом деле (у карточек каталога зона обрезана видимой частью списка).
+  const hits = (o, x, y) => {
+    const p = o.getWorldTransformMatrix().applyInverse(x, y);
+    return !!o.input.hitAreaCallback(o.input.hitArea, p.x + (o.displayOriginX || 0), p.y + (o.displayOriginY || 0), o);
+  };
   const buttonLabel = (b) => { const t = b.list?.find((c) => c.type === 'Text' && c.text?.trim()); return t ? '«' + t.text.replace(/\n/g, ' ') + '»' : 'кнопка без подписи'; };
   const name = (o) => o.type === 'Text' ? '«' + o.text.replace(/\n/g, ' ').slice(0, 40) + '»' : isButton(o) ? buttonLabel(o) : (plateName(o) || o.type);
   // Все объекты в порядке отрисовки: сцены снизу вверх, в сцене — по глубине, в контейнере — по списку.
@@ -200,6 +217,7 @@ const PAGE_CHECK = String.raw`(() => {
   for (const t of texts) {
     if (t.fs < 33.5) add(t, name(t.o) + ' — шрифт ' + t.fs.toFixed(0) + ' < 34');
     if (t.o.text.includes('…')) add(t, name(t.o) + ' — обрезан многоточием');
+    if (/\p{Ll}-\n\p{Ll}/u.test((t.o.getWrappedText?.() ?? [t.o.text]).join('\n'))) add(t, name(t.o) + ' — слово разорвано переносом');
     const v = t.cam.worldView;
     const view = { x: v.x, y: v.y, w: v.width, h: v.height };
     if (!masked(t.o) && !scroll(t.o) && cross(t.ink, view) > 0 && !inside(t.ink, view, 1)) add(t, name(t.o) + ' — обрезан краем экрана');
@@ -244,10 +262,43 @@ const PAGE_CHECK = String.raw`(() => {
     const pt = Math.min(b.r.w, b.r.h) * b.cam.zoom * css;
     if (pt < 43.5) add(b, 'кнопка ' + buttonLabel(b.o) + ' — зона нажатия ' + Math.round(b.r.w * b.cam.zoom * css) + '×' + Math.round(b.r.h * b.cam.zoom * css) + ' pt');
     const cx = b.r.x + b.r.w / 2, cy = b.r.y + b.r.h / 2;
-    const top = zones.filter((z) => z.i > b.i && z.sc === b.sc && has(z.r, cx, cy) && !isIn(z.o, b.o) && !isIn(b.o, z.o)).pop();
+    const top = zones.filter((z) => z.i > b.i && z.sc === b.sc && has(z.r, cx, cy) && hits(z.o, cx, cy) && !isIn(z.o, b.o) && !isIn(b.o, z.o)).pop();
     if (top) add(b, 'кнопку ' + buttonLabel(b.o) + ' перекрывает ' + name(top.o));
   }
   return [...new Set(out)];
+})()`;
+
+// Мастерская: ни одно из 40 мест украшений не заходит на постройки, их бирки, значок машины и друг на друга, и каждое
+// можно прокруткой вывести из-под шапки и нижних кнопок.
+const PLACES_CHECK = String.raw`(async () => {
+  const s = window.__tinkerGame.scene.getScene('Workshop');
+  if (!s.sys.isActive() || s.editMode || s.modal || !s.districtShown()) return [];
+  const { placeRect, carBadgeRect } = await import('/src/ui/workshopLayout.ts');
+  const out = [];
+  const world = (r) => ({ x: s.mapX + r.x0 * s.mapS, y: s.mapY + r.y0 * s.mapS, w: (r.x1 - r.x0) * s.mapS, h: (r.y1 - r.y0) * s.mapS });
+  const cross = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
+  const all = s.Y.places.map((p) => world(placeRect(p, s.Y.decorK)));
+  if (all.length < 40) out.push('Workshop: мест украшений ' + all.length + ' < 40');
+  const solid = s.map.list.filter((o) => /^(building|tag):/.test(o.name)).map((o) => {
+    // Бирка следующей постройки пульсирует — берём её размер в покое.
+    const b = o.getBounds(), k = o.name.startsWith('tag:') ? 1 / o.scale : 1;
+    return { n: o.name, x: b.centerX - (b.width * k) / 2, y: b.centerY - (b.height * k) / 2, w: b.width * k, h: b.height * k };
+  });
+  if (solid.length < 20) out.push('Workshop: построек и бирок ' + solid.length + ' < 20');
+  solid.push({ n: 'значок машины', ...world(carBadgeRect(s.Y.carBadge)) });
+  const v = s.cameras.main.worldView;
+  s.editMode = true;
+  const a = s.mapArea(), bottom = s.marksBottom();
+  s.editMode = false;
+  all.forEach((r, i) => {
+    for (const o of solid) if (cross(r, o)) out.push('Workshop: место ' + i + ' на ' + o.n);
+    all.forEach((q, j) => j > i && cross(r, q) && out.push('Workshop: места ' + i + ' и ' + j + ' налезают'));
+    if (r.x < v.x - 1 || r.x + r.w > v.x + v.width + 1) out.push('Workshop: место ' + i + ' за краем экрана');
+    // Прокрутка от a.minY до a.maxY: низ места — над кнопками, верх — под шапкой.
+    if (r.y + r.h - s.mapY + a.minY > bottom + 1) out.push('Workshop: место ' + i + ' не выходит из-под кнопок');
+    if (r.y - s.mapY + a.maxY < s.rows.bottom - 1) out.push('Workshop: место ' + i + ' не выходит из-под шапки');
+  });
+  return out;
 })()`;
 
 // HTML-окна поверх игры: текст не мельче 34 единиц, ничего не вылезает за окно и экран.
@@ -338,7 +389,7 @@ const quiet = async (ms = 900) => {
   // Ждём, пока закончатся появления окон (tweens) и загрузка картинок.
   await sleep(250);
   for (let t = 0; t < ms * 4; t += 150) {
-    const busy = await ev(`(() => { const g = window.__tinkerGame; return g.scene.scenes.some((s) => s.sys.isActive() && (s.tweens.getTweens().some((tw) => !(tw.loop === -1 || tw.data?.some((d) => d.repeat === -1)) && !tw.targets?.some((o) => o?.name === 'popup') && !tw.isPaused() && tw.totalProgress < 1) || s.load.isLoading())); })()`);
+    const busy = await ev(`(() => { const g = window.__tinkerGame; return g.scene.scenes.some((s) => s.sys.isActive() && (s.tweens.getTweens().some((tw) => !(tw.loop === -1 || tw.data?.some((d) => d.repeat === -1)) && !tw.targets?.some((o) => o?.name === 'popup' || o?.parentContainer?.getData?.('fx')) && !tw.isPaused() && tw.totalProgress < 1) || s.load.isLoading())); })()`);
     if (!busy && t >= ms) return;
     await sleep(150);
   }
@@ -367,14 +418,14 @@ for (const [w, h] of SIZES)
         const data = JSON.stringify(sc.data ?? {});
         // Каждый сценарий — с одного и того же сохранения (prep может его поменять) и пустым тестовым магазином.
         await ev(`(async () => { const { SaveService } = await import('/src/save/SaveService.ts'); localStorage.removeItem('tinker-stack.teststore'); SaveService.replace(${JSON.stringify(SAVE)}); ${sc.prep ?? ''}; return true; })()`);
-        await ev(`(() => { document.querySelectorAll('body > *:not(#game)').forEach((e) => e.remove()); const g = window.__tinkerGame; for (const s of g.scene.getScenes(true)) if (s.scene.key !== '${sc.scene}') s.scene.stop(); const s = g.scene.getScene('${sc.scene}'); if (s.sys.isActive()) s.scene.restart(${data}); else g.scene.start('${sc.scene}', ${data}); return true; })()`);
+        await ev(`(() => { document.querySelectorAll('body > *:not(#game)').forEach((e) => e.remove()); const g = window.__tinkerGame; const on = g.scene.getScenes(true); /* как в игре: прежняя сцена закрывается раньше, чем стартует новая */ const a = on.find((s) => s.scene.key === '${sc.scene}') ?? on[0]; for (const s of on) if (s !== a) s.scene.stop(); a.scene.start('${sc.scene}', ${data}); return true; })()`);
         await quiet(sc.scene === 'Game' ? 1600 : 1000);
         if (sc.open) {
           await ev(`(async () => { const s = window.__tinkerGame.scene.getScene('${sc.scene}'); const imp = (p) => import(p); const { t } = await import('/src/i18n/index.ts'); ${sc.open}; return true; })()`);
           await quiet(sc.html ? 400 : 1200);
         }
         if (sc.wait) await quiet(sc.wait);
-        const found = (await ev(sc.html ? DOM_CHECK : PAGE_CHECK)).concat(pageErrors.map((e) => 'ошибка в консоли: ' + e));
+        const found = (await ev(sc.html ? DOM_CHECK : PAGE_CHECK)).concat(sc.scene === 'Workshop' ? await ev(PLACES_CHECK) : []).concat(pageErrors.map((e) => 'ошибка в консоли: ' + e));
         if (SHOTS && `${w}x${h}` === SHOT_SIZE && safe === SAFE[0] && SHOT_LANGS.includes(lang) && (!SHOT_ONLY || SHOT_ONLY.includes(sc.name))) {
           const dir = join(SHOTS, lang);
           mkdirSync(dir, { recursive: true });

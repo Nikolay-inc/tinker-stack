@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { balance, defaultEconomy, mergeEconomy, normalizeEconomy } from '../src/core/economy';
+import { placeDecor } from '../src/core/decor';
 import {
   ALL_BUILDINGS,
   buildCarStage,
@@ -11,8 +12,6 @@ import {
   buyStep,
   carReady,
   carStage,
-  clearDecor,
-  decorPlaced,
   defaultWorkshop,
   districtBuildings,
   districtOpen,
@@ -23,7 +22,6 @@ import {
   nextToRestore,
   normalizeWorkshop,
   openDistricts,
-  placeDecor,
   reputation,
   restoredCount,
   roadStep,
@@ -34,7 +32,7 @@ import {
   workshopCoins,
   type Workshop,
 } from '../src/core/workshop';
-import { BUILDINGS, CAR_NEED, CAR_STAGES, DECOR_SLOTS, DISTRICTS, buildingBolts, decorVariantPrice, decorVariants, roadPrice } from '../src/core/workshopData';
+import { BUILDINGS, CAR_NEED, CAR_STAGES, DISTRICTS, buildingBolts, roadPrice } from '../src/core/workshopData';
 
 const ALL = ['garage', 'scrapyard', 'factory'] as const;
 const RICH = 1e6;
@@ -141,40 +139,13 @@ describe('мастерская: траты считаются из состоя�
     expect(roadNextPrice(old, 'garage')).toBe(roadPrice('garage', 0));
   });
 
-  it('украшения: 24 слота, 3–5 вариантов, за монеты или болты; купленное ставится бесплатно', () => {
-    expect(DECOR_SLOTS).toBe(24);
-    for (let s = 0; s < DECOR_SLOTS; s++) expect(decorVariants(s)).toBeGreaterThanOrEqual(3);
-    expect(decorVariantPrice('garage', 0)).toEqual({ currency: 'coins', amount: 15 });
-    expect(decorVariantPrice('garage', 1).currency).toBe('bolts');
-    let w = defaultWorkshop();
-    const have = { coins: 100, bolts: 10 };
-    const a = placeDecor(w, 'garage', 5, 1, have, ALL);
-    if (typeof a === 'string') throw new Error(a);
-    expect(a.bought).toEqual(decorVariantPrice('garage', 1));
-    w = a.workshop;
-    const b = placeDecor(w, 'garage', 5, 0, have, ALL);
-    if (typeof b === 'string') throw new Error(b);
-    w = b.workshop;
-    expect(decorPlaced(w, 'garage', 5)).toBe(0);
-    // Вернуть купленный вариант — бесплатно.
-    const c = placeDecor(w, 'garage', 5, 1, { coins: 0, bolts: 0 }, ALL);
-    if (typeof c === 'string') throw new Error(c);
-    expect(c.bought).toBeNull();
-    w = clearDecor(c.workshop, 'garage', 5);
-    expect(decorPlaced(w, 'garage', 5)).toBe(-1);
-    expect(w.decor.owned).toHaveLength(2);
-    expect(workshopCoins(w)).toBe(15);
-    expect(workshopBolts(w)).toBe(decorVariantPrice('garage', 1).amount);
-    expect(placeDecor(w, 'garage', 24, 0, have, ALL)).toBe('bad');
-    expect(placeDecor(w, 'garage', 3, 3, { coins: 0, bolts: 0 }, ALL)).toBe('notEnoughBolts');
-  });
-
   it('репутация: каждые 5 купленных ступеней и украшений — болты', () => {
     let w = restoreN(defaultWorkshop(), 'garage', 4);
     expect(reputation(w)).toMatchObject({ level: 0, into: 4 });
     w = restoreN(w, 'garage', 0);
-    const r = placeDecor(w, 'garage', 0, 0, { coins: 99, bolts: 0 }, ALL);
-    if (typeof r === 'string') throw new Error(r);
+    const p = placeDecor(w.decor, 'garage', 0, 'plant_tyre_bed', { coins: 99, bolts: 0, premium: [] }, ALL);
+    if (typeof p === 'string') throw new Error(p);
+    const r = { workshop: { ...w, decor: p.decor } };
     expect(reputation(r.workshop)).toMatchObject({ points: 5, level: 1, into: 0, step: 5, bolts: 6, tier: 0 });
     const e = { ...defaultEconomy(), coinsEarned: 99, workshop: r.workshop };
     expect(balance(e, 'bolts', { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 })).toBe(30 + 6 - workshopBolts(r.workshop));
@@ -254,7 +225,8 @@ describe('сохранение мастерской', () => {
     });
     expect(w.buildings).toEqual({ workbench: 3, lift: 1 });
     expect(w.roads).toEqual({ 'garage:0': 3 });
-    expect(w.decor).toEqual({ owned: ['garage:1:0'], placed: { 'garage:1': 0 } });
+    expect(w.decor.legacy).toEqual(['garage:1:0']);
+    expect(Object.values(w.decor.placed.garage)).toHaveLength(1);
     expect(w.car).toEqual({ garage: 8 });
     expect(w.challenges).toEqual({ earned: ['10'], tuned: { '10': 'workbench' }, roads: { '10': 'garage:0:0' } });
   });
@@ -262,11 +234,11 @@ describe('сохранение мастерской', () => {
   it('слияние устройств: ступени — максимум, купленное — объединение, баланс не удваивается', () => {
     const a = restoreN(defaultWorkshop(), 'garage', 3);
     const b = restoreN(defaultWorkshop(), 'garage', 5);
-    b.decor.owned.push('garage:0:0');
-    b.decor.placed['garage:0'] = 0;
+    b.decor.bought.plant_tyre_bed = 1;
+    b.decor.placed.garage = { 0: 'plant_tyre_bed' };
     const m = mergeWorkshop(a, b);
     expect(restoredCount(m, 'garage')).toBe(5);
-    expect(m.decor.owned).toEqual(['garage:0:0']);
+    expect(m.decor).toEqual(b.decor);
     expect(mergeWorkshop(m, m)).toEqual(m);
     const ea = { ...defaultEconomy(), coinsEarned: 100, workshop: a };
     const eb = { ...defaultEconomy(), coinsEarned: 100, workshop: b };

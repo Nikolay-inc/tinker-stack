@@ -20,6 +20,8 @@ export interface ModalOpts {
   /** Крестик в углу и тап по фону закрывают окно. */
   closable?: boolean;
   onClose?: () => void;
+  /** Без анимации появления (окно перерисовано: другая вкладка). */
+  instant?: boolean;
   /** Внутренние поля. */
   pad?: number;
 }
@@ -216,6 +218,10 @@ export class Modal {
     const k = Math.min(1, (view.safeBottom - view.safeTop - 40) / h, (Math.min(view.w, W) - 30) / w);
     this.body.setY((view.safeTop + view.safeBottom) / 2);
     this.body.setData('panel', { w, h });
+    if (this.opts.instant) {
+      this.body.setScale(k);
+      return this;
+    }
     this.root.setAlpha(0);
     this.scene.tweens.add({ targets: this.root, alpha: 1, duration: 200 });
     this.body.setScale(k * 0.92);

@@ -2,6 +2,7 @@
 // счётчики роликов и межуровневой рекламы, показы стартового набора. Чистые функции без Phaser и без SDK — покрыты тестами.
 // Правила частоты (когда можно показать ролик, межуровневую рекламу, стартовый набор) — src/monetization/rules.ts.
 
+import { DECOR_PRODUCTS, decorOfProduct, isPremiumDecor, PREMIUM_DECOR, type DecorProduct } from './decor';
 import { STARTER_SKIN } from './skins';
 
 /** Счётчики рекламы — по дню (местное время YYYY-MM-DD) и время последних показов (мс с 1970). */
@@ -25,6 +26,8 @@ export interface ShopState {
   noAds: boolean;
   /** Стартовый набор куплен. */
   starter: boolean;
+  /** Купленные премиум-украшения (id каталога src/core/decor.ts, v14); слияние — объединение. */
+  decor: string[];
   /** Обработанные транзакции (id стора): потребляемые начисляются один раз. Слияние — объединение. */
   tx: string[];
   /** Стартовый набор: сколько раз предлагали и в какой день последний раз. */
@@ -37,6 +40,7 @@ export interface ShopState {
 export const defaultShop = (): ShopState => ({
   noAds: false,
   starter: false,
+  decor: [],
   tx: [],
   starterOffer: { shown: 0, lastDay: '' },
   almost: { day: '', count: 0 },
@@ -63,6 +67,7 @@ export function normalizeShop(raw: unknown): ShopState {
   s.noAds = raw.noAds === true;
   s.starter = raw.starter === true;
   if (s.starter) s.noAds = true;
+  if (Array.isArray(raw.decor)) s.decor = [...new Set(raw.decor.filter((x): x is string => typeof x === 'string' && isPremiumDecor(x)))];
   if (Array.isArray(raw.tx)) s.tx = [...new Set(raw.tx.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 200))].slice(-MAX_TX);
   if (isObj(raw.starterOffer)) s.starterOffer = { shown: num(raw.starterOffer.shown), lastDay: str(raw.starterOffer.lastDay) };
   if (isObj(raw.almost)) s.almost = { day: str(raw.almost.day), count: num(raw.almost.count) };
@@ -93,6 +98,7 @@ export function mergeShop(a: ShopState, b: ShopState): ShopState {
   return {
     noAds: a.noAds || b.noAds || a.starter || b.starter,
     starter: a.starter || b.starter,
+    decor: [...new Set([...a.decor, ...b.decor])],
     tx: [...new Set([...a.tx, ...b.tx])].slice(-MAX_TX),
     starterOffer: { shown: Math.max(a.starterOffer.shown, b.starterOffer.shown), lastDay: a.starterOffer.lastDay > b.starterOffer.lastDay ? a.starterOffer.lastDay : b.starterOffer.lastDay },
     almost: later(a.almost, b.almost),
@@ -110,7 +116,7 @@ export function mergeShop(a: ShopState, b: ShopState): ShopState {
 // ---------------------------------------------------------------------------
 // Товары: что даёт каждая покупка (вещь набора — скин неоновой лампы, этап 11.2)
 
-export type ProductKey = 'noads' | 'starter' | 'hints_10' | 'hints_30' | 'coins_s' | 'coins_l';
+export type ProductKey = 'noads' | 'starter' | 'hints_10' | 'hints_30' | 'coins_s' | 'coins_l' | DecorProduct;
 
 export interface ProductGrant {
   noAds?: boolean;
@@ -118,6 +124,8 @@ export interface ProductGrant {
   hints?: number;
   coins?: number;
   item?: string;
+  /** Премиум-украшение (id каталога). */
+  decor?: string;
 }
 
 export const PRODUCT_GRANTS: Record<ProductKey, ProductGrant> = {
@@ -127,12 +135,13 @@ export const PRODUCT_GRANTS: Record<ProductKey, ProductGrant> = {
   hints_30: { hints: 30 },
   coins_s: { coins: 800 },
   coins_l: { coins: 2500 },
+  ...(Object.fromEntries(PREMIUM_DECOR.map((d) => [d.product!, { decor: d.id }])) as Record<DecorProduct, ProductGrant>),
 };
 
 /** Потребляемые (можно покупать снова; начисляются по транзакции) и непотребляемые (навсегда, восстанавливаются). */
-export const CONSUMABLE: Record<ProductKey, boolean> = { noads: false, starter: false, hints_10: true, hints_30: true, coins_s: true, coins_l: true };
+export const CONSUMABLE: Record<ProductKey, boolean> = { noads: false, starter: false, hints_10: true, hints_30: true, coins_s: true, coins_l: true, ...(Object.fromEntries(DECOR_PRODUCTS.map((k) => [k, false])) as Record<DecorProduct, boolean>) };
 
-export const PRODUCT_KEYS: readonly ProductKey[] = ['starter', 'noads', 'hints_10', 'hints_30', 'coins_s', 'coins_l'];
+export const PRODUCT_KEYS: readonly ProductKey[] = ['starter', 'noads', 'hints_10', 'hints_30', 'coins_s', 'coins_l', ...DECOR_PRODUCTS];
 
 /**
  * Покупка или восстановление по транзакции: что начислить сейчас. Повторная транзакция — ничего (null).
@@ -147,6 +156,8 @@ export function applyTransaction(s: ShopState, key: ProductKey, txId: string, mo
   const tx = [...s.tx, txId].slice(-MAX_TX);
   if (key === 'starter' && s.starter) return { shop: { ...s, tx }, grant: {} };
   if (key === 'noads' && s.noAds) return { shop: { ...s, tx }, grant: {} };
+  // Премиум-украшение — навсегда: покупка и восстановление дают одно и то же (владение, не монеты).
+  if (g.decor) return { shop: { ...s, tx, decor: [...new Set([...s.decor, g.decor])] }, grant: {} };
   const shop: ShopState = { ...s, tx, noAds: s.noAds || !!g.noAds, starter: s.starter || !!g.starter };
   if (mode === 'restore') return { shop, grant: g.item ? { item: g.item } : {} };
   const grant: ProductGrant = { ...g };
@@ -158,8 +169,9 @@ export function applyTransaction(s: ShopState, key: ProductKey, txId: string, mo
 /**
  * Право «без рекламы» пришло из стора (восстановление, вход в аккаунт на новом устройстве) без транзакции,
  * которую мы видим: включаем флаг. Стартовый набор при восстановлении отдаёт и вещь (монеты и подсказки —
- * только при покупке, их уже получили на первом устройстве).
+ * только при покупке, их уже получили на первом устройстве). Премиум-украшения — по истории покупок.
  */
-export function applyEntitlements(s: ShopState, owned: { noAds: boolean; starter: boolean }): ShopState {
-  return { ...s, noAds: s.noAds || owned.noAds || owned.starter, starter: s.starter || owned.starter };
+export const decorOfPurchases = (keys: readonly string[]): string[] => keys.flatMap((k) => decorOfProduct(k)?.id ?? []);
+export function applyEntitlements(s: ShopState, owned: { noAds: boolean; starter: boolean; decor?: readonly string[] }): ShopState {
+  return { ...s, decor: [...new Set([...s.decor, ...(owned.decor ?? [])])], noAds: s.noAds || owned.noAds || owned.starter, starter: s.starter || owned.starter };
 }

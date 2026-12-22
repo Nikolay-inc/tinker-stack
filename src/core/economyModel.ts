@@ -9,7 +9,8 @@ import { MILESTONE_REWARD, SHIFT_COINS, type Milestone } from './shift';
 import { AD_DEFAULTS } from '../monetization/rules';
 import { DAILY } from './calendar';
 import { BOLTS_PER_STAR, COINS_PER_STAR, FIRST_WIN_COINS, REPLAY_COINS } from './economy';
-import { buildingBoltsAt, CHALLENGE_ROAD_COINS, DECOR_SLOTS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, REP_TIERS, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
+import { DECOR_REP_MAX } from './decor';
+import { buildingBoltsAt, CHALLENGE_ROAD_COINS, DISTRICT_AFTER, DISTRICT_MULT, DISTRICTS, PRICES, REP_TIERS, ROADS_PER_DISTRICT, UPGRADE_ORDER, type DistrictId, type Prices } from './workshopData';
 
 const round5 = (x: number) => Math.round(x / 5) * 5;
 
@@ -79,7 +80,7 @@ function districtGoals(d: DistrictId, pr: Prices): Goal[] {
   const out: Goal[] = [];
   for (const step of [1, 2, 3] as const) for (let i = 0; i < 10; i++) out.push({ kind: 'building', district: d, index: i, step, bolts: buildingBoltsAt(pr, d, i, step) });
   for (let step = 0; step < pr.roads.length; step++) for (let r = 0; r < ROADS_PER_DISTRICT; r++) out.push({ kind: 'road', district: d, road: r, step, coins: round5(pr.roads[step] * DISTRICT_MULT[d]) });
-  for (let s = 0; s < DECOR_SLOTS; s++) out.push({ kind: 'decor', district: d, slot: s, coins: round5(pr.decorFirst * DISTRICT_MULT[d]) });
+  pr.decor.forEach((coins, slot) => out.push({ kind: 'decor', district: d, slot, coins }));
   return out;
 }
 
@@ -235,7 +236,8 @@ export function simulate(levels: ModelLevel[], p: Profile, extra: number, pr: Pr
   let tierGiven = 0;
   let orderDay = 0;
   function giveRep() {
-    const steps = [...bought].filter((g) => g.kind === 'building' || g.kind === 'decor').length + orderPoints;
+    const n = (kind: Goal['kind']) => [...bought].filter((g) => g.kind === kind).length;
+    const steps = n('building') + Math.min(DECOR_REP_MAX, n('decor')) + orderPoints;
     const level = Math.floor(steps / pr.repStep);
     for (; repGiven < level; repGiven++) boltsBonus += pr.repBolts;
     for (; tierGiven + 1 < REP_TIERS.length && level >= REP_TIERS[tierGiven + 1].level; tierGiven++) boltsBonus += REP_TIERS[tierGiven + 1].bolts;

@@ -4,10 +4,10 @@
 import { repNow } from '../orders';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { buildingDef, buildingStep, carDone, carNextNeed, carReady, carStage, decorOwned, decorPlaced, nextStep, nextToRestore, restoredCount, roadNext, roadNextPrice, roadSteps } from '../core/workshop';
-import { CAR_OF, CAR_STAGES, decorType, decorVariantPrice, decorVariants, REP_TIERS, REPUTATION_BOLTS, REPUTATION_STEP, type DistrictId } from '../core/workshopData';
+import { buildingDef, buildingStep, carDone, carNextNeed, carReady, carStage, nextStep, nextToRestore, restoredCount, roadNext, roadNextPrice, roadSteps } from '../core/workshop';
+import { CAR_OF, CAR_STAGES, REP_TIERS, REPUTATION_BOLTS, REPUTATION_STEP, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
-import { buildCar, buyBuilding, buyRoadStep, claimTuning, removeDecor, setDecor, tuningGift, workshopNow } from '../workshopStore';
+import { buildCar, buyBuilding, buyRoadStep, claimTuning, tuningGift, workshopNow } from '../workshopStore';
 import { richText } from './currency';
 import { Button, drawIcon, drawStar, HAND_TIP, text } from './draw';
 import { SKINS } from '../core/skins';
@@ -18,7 +18,7 @@ import { C } from './theme';
 import { TYPE } from './typo';
 import { uiText } from './UIText';
 import { carStageKey } from './carFrames';
-import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, createYardTextures, decorPreviewKey, dreamCarKey, roadKey } from './workshopArt';
+import { ART_RES, buildingKey, createBuildingTextures, createCarTextures, createYardTextures, dreamCarKey, roadKey } from './workshopArt';
 import { ART_H, ART_W } from './workshopLayout';
 import { card, plate, uiOn } from './uiArt';
 import { stepStars } from './stepStars';
@@ -27,6 +27,8 @@ import { roadLook, roadSampleKey } from './yardRoad';
 
 export interface WorkshopHost extends Phaser.Scene {
   district: DistrictId;
+  /** Выбрать место украшению (подсветка свободных подходящих мест); from — откуда переставляем. */
+  startPlacing(id: string, from?: number): void;
   /** Украшение встало в слот — «пружинка» на карте. */
   playDecor(slot: number): void;
   /** Дорога стала лучше — вспышка на карте. */
@@ -251,118 +253,6 @@ export function showReputation(host: WorkshopHost) {
   m.buttons([new Button(host, 0, 0, { w: 300, h: 120, label: t('ok'), onClick: () => m.close() })]);
   m.open();
   return m;
-}
-
-// ---------------------------------------------------------------------------
-// Украшения
-
-/** Окно слота: варианты украшения карточками (стоит / куплено / цена), «Убрать». */
-export function showDecor(host: WorkshopHost, slot: number) {
-  const scene = host;
-  const d = host.district;
-  const v = workshopNow();
-  const type = decorType(slot);
-  const n = decorVariants(slot);
-  const placed = decorPlaced(v.w, d, slot);
-  const m = track(host, new Modal(scene, { w: 960 }));
-  const title = uiText(scene, 0, 0, tk(`decor.${type}`), { w: m.titleW, lines: 1, size: TYPE.title });
-  m.addTitle(title, title.height);
-  const hint = uiText(scene, 0, 0, t('decor_text'), { w: m.inner, lines: 2, size: TYPE.caption, color: C.textDim, bold: false });
-  m.add(hint, hint.height);
-  // Карточки крупные (после аудита сборки 65): три варианта — один ряд во всю ширину окна, 4–5 — два ряда (3 + 1–2).
-  // Сверху — крупный образец украшения, под ним — плашка: цена, «Куплено» или «Стоит» (стоящий — в зелёной рамке).
-  const gap = 20;
-  const cw = Math.floor((m.inner - gap * 2) / 3);
-  const ch = 330;
-  const plateH = 66;
-  const cards = Array.from({ length: n }, (_, k) => {
-    const c = scene.add.container(0, 0);
-    const owned = decorOwned(v.w, d, slot, k);
-    const on = k === placed;
-    const g = scene.add.graphics();
-    const pl = card(scene, 0, 0, cw, ch, 0.4);
-    if (pl) c.add(pl);
-    else {
-      g.fillStyle(on ? 0x3d5a24 : 0x2a1c12, 1);
-      g.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
-      g.lineStyle(4, C.brassDark, 1);
-      g.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
-    }
-    if (on || owned) {
-      g.lineStyle(on ? 8 : 4, 0x9be37a, on ? 1 : 0.55);
-      g.strokeRoundedRect(-cw / 2 + 4, -ch / 2 + 4, cw - 8, ch - 8, 18);
-    }
-    // Образец — всё место над плашкой.
-    const top = -ch / 2 + 26;
-    const ph = ch - 26 - 22 - plateH - 16;
-    const img = scene.add.image(0, top + ph / 2, decorPreviewKey(scene, type, k));
-    img.setScale(Math.min((cw - 56) / img.width, ph / img.height));
-    const py = ch / 2 - 22 - plateH / 2;
-    const pw = cw - 44;
-    const back = uiOn(scene, 'pill') ? plate(scene, 'pill', 0, py, pw, plateH) : null;
-    if (!back) {
-      g.fillStyle(0x120a05, 0.75);
-      g.fillRoundedRect(-pw / 2, py - plateH / 2, pw, plateH, plateH / 2);
-    }
-    const parts: Phaser.GameObjects.GameObject[] = [g, img];
-    if (back) parts.splice(0, 0, back);
-    if (on || owned) {
-      const color = on ? '#9be37a' : '#e8f0d0';
-      const label = uiText(scene, 0, py, t(on ? 'decor_placed' : 'decor_owned'), { w: pw - 54, lines: 1, size: 34, minScale: 1, color });
-      const tick = scene.add.graphics();
-      drawIcon(tick, 'check', 28, on ? 0x9be37a : 0xe8f0d0);
-      // Галочка и подпись — одной группой по центру плашки.
-      const lw = label.width * label.scaleX;
-      label.setX(17);
-      tick.setPosition(17 - lw / 2 - 20, py);
-      parts.push(label, tick);
-    } else {
-      const price = decorVariantPrice(d, k);
-      parts.push(richText(scene, 0, py, `${price.amount} {${price.currency === 'coins' ? 'coin' : 'bolt'}}`, TYPE.caption, '#ffe8b0', true, pw - 24));
-    }
-    const zone = scene.add.zone(0, 0, cw, ch).setInteractive({ useHandCursor: true });
-    zone.on('pointerup', () => pickDecor(host, m, slot, k));
-    c.add([...parts, zone]);
-    return { obj: c, w: cw };
-  });
-  for (let i = 0; i < cards.length; i += 3) m.row(cards.slice(i, i + 3), ch, gap);
-  const btns = [new Button(scene, 0, 0, { w: 280, h: 120, label: t('decor_done'), primary: true, onClick: () => m.close() })];
-  if (placed >= 0)
-    btns.unshift(
-      new Button(scene, 0, 0, {
-        w: 280,
-        h: 120,
-        icon: 'trash',
-        label: t('decor_remove'),
-        onClick: () => {
-          removeDecor(d, slot);
-          sfx.drop();
-          m.close(true);
-          host.refresh();
-        },
-      }),
-    );
-  m.buttons(btns);
-  m.open();
-  return m;
-}
-
-function pickDecor(host: WorkshopHost, m: Modal, slot: number, variant: number) {
-  const d = host.district;
-  const r = setDecor(d, slot, variant);
-  if (r === 'notEnoughCoins' || r === 'notEnoughBolts') {
-    const kind = r === 'notEnoughCoins' ? 'coins' : 'bolts';
-    const price = decorVariantPrice(d, variant).amount;
-    const have = workshopNow()[kind];
-    m.close(true);
-    showNotEnough(host, kind, price - have);
-    return;
-  }
-  if (typeof r === 'string') return;
-  sfx.place(2);
-  m.close(true);
-  host.refresh();
-  host.playDecor(slot);
 }
 
 // ---------------------------------------------------------------------------

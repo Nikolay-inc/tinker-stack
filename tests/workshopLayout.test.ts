@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DECOR_SLOTS, ROADS_PER_DISTRICT } from '../src/core/workshopData';
-import { ART_YARD, artRect, artYardOf, badgeRect, carBadgeRect, carRect, CODE_YARD, lampRect, MAP_W, onPad, overlap, PATH_W, pathHits, pathLen, pathPoint, roadPart, signRect, slotRect, type Rect, type YardLayout } from '../src/ui/workshopLayout';
+import { DECOR_BOX, PLACE_KINDS, placeKind, PLACES } from '../src/core/decorPlaces';
+import { ROADS_PER_DISTRICT } from '../src/core/workshopData';
+import { ART_YARD, artRect, artYardOf, badgeRect, carBadgeRect, carRect, CODE_YARD, lampRect, MAP_W, onPad, overlap, PATH_W, pathHits, pathLen, pathPoint, roadPart, signRect, placeRect, type Rect, type YardLayout } from '../src/ui/workshopLayout';
 
 // Двор в коде и дворы картинкой: «Гараж» (этап 10Б.5), «Свалка» и «Завод» (10В.0, площадки — pads.json). У двора
 // картинкой рисунки построек могут заходить друг за друга (рисуются сзади вперёд), остальное — как в коде.
@@ -10,19 +11,20 @@ describe.each([
   ['«Свалка» картинкой', artYardOf('scrapyard'), true],
   ['«Завод» картинкой', artYardOf('factory'), true],
 ] as [string, YardLayout, boolean][])('раскладка района мастерской (%s)', (_name, Y, artsMayOverlap) => {
-  const { spots: SPOTS, roads: ROADS, slots: SLOTS, sign: SIGN, lamps: ROAD_LAMPS, carPad: CAR_PAD } = Y;
+  const { spots: SPOTS, roads: ROADS, places: DECOR, sign: SIGN, lamps: ROAD_LAMPS, carPad: CAR_PAD } = Y;
   const MAP_H = Y.h;
   const inside = (r: Rect) => r.x0 >= 0 && r.x1 <= MAP_W && r.y0 >= 0 && r.y1 <= MAP_H;
   const arts = SPOTS.map(artRect);
   const badges = SPOTS.map((sp) => badgeRect(sp, Y.badge));
-  const slots = SLOTS.map(slotRect);
+  const slots = DECOR.map((p) => placeRect(p, Y.decorK));
   const solid = [...arts, ...badges, carRect(Y.car)];
 
-  it('10 построек, дорога из 4 участков, 24 слота — всё внутри карты', () => {
+  it('10 построек, дорога из 4 участков, 40 мест украшений — всё внутри карты', () => {
     expect(SPOTS).toHaveLength(10);
     expect(ROADS).toHaveLength(ROADS_PER_DISTRICT);
     expect(ROAD_LAMPS).toHaveLength(ROADS_PER_DISTRICT);
-    expect(SLOTS).toHaveLength(DECOR_SLOTS);
+    expect(PLACES).toBeGreaterThanOrEqual(40);
+    expect(DECOR).toHaveLength(PLACES);
     // Дорога картинкой может уходить за край карты (выезд на дорогу картинки) — внутри должна быть её ось.
     for (const r of [...arts, ...badges, ...slots, ...(Y.road ? [] : ROADS), carRect(Y.car), signRect(SIGN)]) expect(inside(r)).toBe(true);
     for (const [x, y] of Y.road ?? []) expect(x >= 0 && x <= MAP_W && y >= 0 && y <= MAP_H).toBe(true);
@@ -60,13 +62,29 @@ describe.each([
     expect(parts.reduce((s, q) => s + pathLen(q), 0)).toBeCloseTo(pathLen(p), 3);
   });
 
-  it('слоты украшений и табличка дороги — на свободном месте', () => {
+  it('места трёх видов: малые, большие и 3–4 над дорогой; размер — по постройкам', () => {
+    for (const [i, p] of DECOR.entries()) expect(p.kind, `место ${i}`).toBe(placeKind(i));
+    expect(PLACE_KINDS.road).toBeGreaterThanOrEqual(3);
+    expect(PLACE_KINDS.road).toBeLessThanOrEqual(4);
+    // Над дорогой — во всю её ширину; малое ~0,35 высоты постройки, большое ~0,6.
+    for (const p of DECOR.filter((q) => q.kind === 'road')) expect(p.w ?? 0).toBeGreaterThanOrEqual(Y.road ? PATH_W : 60);
+    const h = arts[0].y1 - arts[0].y0;
+    expect((DECOR_BOX.small.h * Y.decorK) / h).toBeGreaterThan(0.25);
+    expect((DECOR_BOX.small.h * Y.decorK) / h).toBeLessThan(0.45);
+    // Запасной двор в коде тесный — большие там чуть мельче.
+    expect((DECOR_BOX.large.h * Y.decorK) / h).toBeGreaterThan(Y.road ? 0.45 : 0.4);
+    expect((DECOR_BOX.large.h * Y.decorK) / h).toBeLessThan(0.75);
+  });
+
+  it('места украшений и табличка дороги — на свободном месте', () => {
     const g = signRect(SIGN);
     for (const [i, s] of slots.entries()) {
-      for (const o of solid) expect(overlap(s, o), `слот ${i}`).toBe(false);
-      for (let j = i + 1; j < slots.length; j++) expect(overlap(s, slots[j]), `слоты ${i} × ${j}`).toBe(false);
-      expect(overlap(s, g), `слот ${i} и табличка`).toBe(false);
-      if (Y.road) expect(pathHits(Y.road, s), `слот ${i} на дороге`).toBe(false);
+      for (const o of solid) expect(overlap(s, o), `место ${i}`).toBe(false);
+      // Жёлтая плашка цены выше бирки на 15 % (WorkshopScene.badge).
+      if (Y.badge) for (const b of badges) expect(overlap(s, { ...b, y0: b.y0 - 2, y1: b.y1 + 8 }), `место ${i} и цена`).toBe(false);
+      for (let j = i + 1; j < slots.length; j++) expect(overlap(s, slots[j]), `места ${i} × ${j}`).toBe(false);
+      expect(overlap(s, g), `место ${i} и табличка`).toBe(false);
+      if (Y.road && DECOR[i].kind !== 'road') expect(pathHits(Y.road, s), `место ${i} на дороге`).toBe(false);
     }
     if (Y.road) {
       // Двор картинкой: табличка — на первом участке дороги, не на площадках и бирках.
@@ -85,7 +103,7 @@ describe.each([
       for (const p of list) {
         const r = lampRect(p);
         expect(inside(r)).toBe(true);
-        if (Y.road) expect(pathHits(roadPart(Y.road, i), lampRect(p), 24), `фонарь ${i} у своего участка`).toBe(true);
+        if (Y.road && DECOR[i].kind !== 'road') expect(pathHits(roadPart(Y.road, i), lampRect(p), 24), `фонарь ${i} у своего участка`).toBe(true);
         else expect(p.x >= ROADS[i].x0 && p.x <= ROADS[i].x1).toBe(true);
         for (const o of [...solid, ...slots]) expect(overlap(r, o), `фонарь ${i} ${p.x}`).toBe(false);
       }

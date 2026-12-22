@@ -11,7 +11,6 @@ import {
   CAR_NEED,
   CAR_STAGES,
   CHALLENGE_ROAD_COINS,
-  DECOR_SLOTS,
   DISTRICT_AFTER,
   DISTRICTS,
   FREE_FIRST,
@@ -20,11 +19,10 @@ import {
   REP_TIERS,
   ROADS_PER_DISTRICT,
   buildingBolts,
-  decorVariantPrice,
-  decorVariants,
   roadPrice,
   type DistrictId,
 } from './workshopData';
+import { decorRep, decorSpent, defaultDecor, mergeDecor, normalizeDecor, type Decor } from './decor';
 
 export const MAX_STEP = 3;
 export const ROAD_MAX = 3;
@@ -34,8 +32,8 @@ export interface Workshop {
   buildings: Record<string, number>;
   /** «район:номер» → ступень дороги 1–3 (нет записи — грунт). */
   roads: Record<string, number>;
-  /** Украшения: купленные варианты «район:слот:вариант» и что стоит в слоте «район:слот» → вариант. */
-  decor: { owned: string[]; placed: Record<string, number> };
+  /** Украшения 2.0: куплено, что где стоит (decor.ts). */
+  decor: Decor;
   /** Район → сколько этапов машины мечты собрано (0–8). */
   car: Record<string, number>;
   /**
@@ -45,7 +43,7 @@ export interface Workshop {
   challenges: { earned: string[]; tuned: Record<string, string>; roads: Record<string, string> };
 }
 
-export const defaultWorkshop = (): Workshop => ({ buildings: {}, roads: {}, decor: { owned: [], placed: {} }, car: {}, challenges: { earned: [], tuned: {}, roads: {} } });
+export const defaultWorkshop = (): Workshop => ({ buildings: {}, roads: {}, decor: defaultDecor(), car: {}, challenges: { earned: [], tuned: {}, roads: {} } });
 
 // ---------------------------------------------------------------------------
 // Районы и постройки
@@ -146,40 +144,6 @@ export function buyRoad(w: Workshop, d: DistrictId, coins: number, open: readonl
 }
 
 // ---------------------------------------------------------------------------
-// Украшения: в слоте 3–5 вариантов, купленный остаётся навсегда, смена и снятие бесплатны
-
-export const decorKey = (d: DistrictId, slot: number, variant: number) => `${d}:${slot}:${variant}`;
-export const slotKey = (d: DistrictId, slot: number) => `${d}:${slot}`;
-export const decorOwned = (w: Workshop, d: DistrictId, slot: number, variant: number) => w.decor.owned.includes(decorKey(d, slot, variant));
-/** Что стоит в слоте: номер варианта или −1 (пусто). */
-export const decorPlaced = (w: Workshop, d: DistrictId, slot: number) => w.decor.placed[slotKey(d, slot)] ?? -1;
-
-/** Поставить вариант: купленный — бесплатно, иначе купить (монеты или болты) и сразу поставить. */
-export function placeDecor(
-  w: Workshop,
-  d: DistrictId,
-  slot: number,
-  variant: number,
-  have: { coins: number; bolts: number },
-  open: readonly DistrictId[],
-): { workshop: Workshop; bought: { currency: 'coins' | 'bolts'; amount: number } | null } | BuyError {
-  if (slot < 0 || slot >= DECOR_SLOTS || variant < 0 || variant >= decorVariants(slot)) return 'bad';
-  if (!open.includes(d)) return 'locked';
-  const placed = { ...w.decor.placed, [slotKey(d, slot)]: variant };
-  if (decorOwned(w, d, slot, variant)) return { workshop: { ...w, decor: { ...w.decor, placed } }, bought: null };
-  const price = decorVariantPrice(d, variant);
-  if (have[price.currency] < price.amount) return price.currency === 'coins' ? 'notEnoughCoins' : 'notEnoughBolts';
-  return { workshop: { ...w, decor: { owned: [...w.decor.owned, decorKey(d, slot, variant)], placed } }, bought: price };
-}
-
-/** Убрать украшение из слота (купленное остаётся). */
-export function clearDecor(w: Workshop, d: DistrictId, slot: number): Workshop {
-  const placed = { ...w.decor.placed };
-  delete placed[slotKey(d, slot)];
-  return { ...w, decor: { ...w.decor, placed } };
-}
-
-// ---------------------------------------------------------------------------
 // Машина мечты
 
 export const carStage = (w: Workshop, d: DistrictId) => Math.min(CAR_STAGES.length, w.car[d] ?? 0);
@@ -206,7 +170,7 @@ export function buildCarStage(w: Workshop, d: DistrictId, open: readonly Distric
 export function reputationSteps(w: Workshop): number {
   let n = 0;
   for (const b of ALL_BUILDINGS) n += buildingStep(w, b.id);
-  return n + w.decor.owned.length;
+  return n + decorRep(w.decor);
 }
 export interface Reputation {
   /** Очки: ступени построек, украшения, заказы клиентов. */
@@ -282,12 +246,7 @@ export function workshopBolts(w: Workshop): number {
     const s = buildingStep(w, b.id);
     for (let k = 1; k <= s; k++) if (!(k === 3 && free.has(b.id))) sum += stepBolts(b.id, k as 1 | 2 | 3);
   }
-  for (const key of w.decor.owned) {
-    const [d, , v] = key.split(':');
-    const p = decorVariantPrice(d as DistrictId, Number(v));
-    if (p.currency === 'bolts') sum += p.amount;
-  }
-  return sum;
+  return sum + decorSpent(w.decor, 'bolts');
 }
 
 /** Монеты, потраченные на дороги и украшения (шаги дорог за испытания — бесплатно). */
@@ -298,12 +257,7 @@ export function workshopCoins(w: Workshop): number {
     const [d] = key.split(':') as [DistrictId];
     for (let k = 0; k < Math.min(ROAD_MAX, s); k++) if (!free.has(`${key}:${k}`)) sum += roadPrice(d, k);
   }
-  for (const key of w.decor.owned) {
-    const [d, , v] = key.split(':');
-    const p = decorVariantPrice(d as DistrictId, Number(v));
-    if (p.currency === 'coins') sum += p.amount;
-  }
-  return sum;
+  return sum + decorSpent(w.decor, 'coins');
 }
 
 // ---------------------------------------------------------------------------
@@ -316,10 +270,6 @@ const validRoad = (k: string) => {
   const [d, i, extra] = k.split(':');
   return extra === undefined && isDistrict(d) && /^\d+$/.test(i) && Number(i) < ROADS_PER_DISTRICT;
 };
-const validDecor = (k: string) => {
-  const [d, s, v, extra] = k.split(':');
-  return extra === undefined && isDistrict(d) && /^\d+$/.test(s) && /^\d+$/.test(v) && Number(s) < DECOR_SLOTS && Number(v) < decorVariants(Number(s));
-};
 
 /** Мастерская из сырых данных: неизвестное и мусор отбрасываются, ступени — в пределах. */
 export function normalizeWorkshop(raw: unknown): Workshop {
@@ -327,11 +277,7 @@ export function normalizeWorkshop(raw: unknown): Workshop {
   if (!isObj(raw)) return w;
   if (isObj(raw.buildings)) for (const [k, v] of Object.entries(raw.buildings)) if (buildingDef(k) && int(v)) w.buildings[k] = Math.min(MAX_STEP, int(v));
   if (isObj(raw.roads)) for (const [k, v] of Object.entries(raw.roads)) if (validRoad(k) && int(v)) w.roads[k] = Math.min(ROAD_MAX, int(v));
-  if (isObj(raw.decor)) {
-    const owned = Array.isArray(raw.decor.owned) ? raw.decor.owned.filter((x): x is string => typeof x === 'string' && validDecor(x)) : [];
-    w.decor.owned = [...new Set(owned)];
-    if (isObj(raw.decor.placed)) for (const [k, v] of Object.entries(raw.decor.placed)) if (typeof v === 'number' && w.decor.owned.includes(`${k}:${v}`)) w.decor.placed[k] = v;
-  }
+  w.decor = normalizeDecor(raw.decor);
   if (isObj(raw.car)) for (const [k, v] of Object.entries(raw.car)) if (isDistrict(k) && int(v)) w.car[k] = Math.min(CAR_STAGES.length, int(v));
   if (isObj(raw.challenges)) {
     const c = raw.challenges;
@@ -353,7 +299,7 @@ export function mergeWorkshop(local: Workshop, cloud: Workshop): Workshop {
   return {
     buildings: maxRec(local.buildings, cloud.buildings),
     roads: maxRec(local.roads, cloud.roads),
-    decor: { owned: [...new Set([...local.decor.owned, ...cloud.decor.owned])], placed: { ...cloud.decor.placed, ...local.decor.placed } },
+    decor: mergeDecor(local.decor, cloud.decor),
     car: maxRec(local.car, cloud.car),
     challenges: {
       earned: [...new Set([...local.challenges.earned, ...cloud.challenges.earned])],

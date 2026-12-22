@@ -6,16 +6,15 @@ import {
   buildCarStage,
   buyRoad,
   buyStep,
-  clearDecor,
   earnChallenge,
   freeTuning,
   openDistricts,
-  placeDecor,
   tuningCandidates,
   tuningsPending,
   type BuyError,
   type Workshop,
 } from './core/workshop';
+import { moveDecor, placeDecor, storeDecor, type PlaceError } from './core/decor';
 import type { DistrictId, UpgradeId } from './core/workshopData';
 import { SaveService, type LogEvent } from './save/SaveService';
 
@@ -56,17 +55,31 @@ export function buyRoadStep(d: DistrictId): { coins: number; i: number; step: nu
   return { coins: r.coins, i: r.i, step: r.step };
 }
 
-/** Поставить украшение (купить, если ещё не куплено). */
-export function setDecor(d: DistrictId, slot: number, variant: number): { bought: { currency: 'coins' | 'bolts'; amount: number } | null } | BuyError {
+/** Премиум-украшения игрока (владение — покупки стора). */
+export const premiumDecor = (): readonly string[] => SaveService.load().economy.shop.decor;
+
+/** Поставить украшение на место (нет на складе — купить); replace — вместо того, что там стоит. */
+export function setDecor(d: DistrictId, slot: number, id: string, replace = false): { bought: { currency: 'coins' | 'bolts'; amount: number } | null } | PlaceError {
   const v = workshopNow();
-  const r = placeDecor(v.w, d, slot, variant, { coins: v.coins, bolts: v.bolts }, v.open);
+  const r = placeDecor(v.w.decor, d, slot, id, { coins: v.coins, bolts: v.bolts, premium: premiumDecor() }, v.open, replace);
   if (typeof r === 'string') return r;
-  commit(r.workshop, r.bought ? { what: 'decor', id: `${d}:${slot}:${variant}`, price: r.bought.amount, currency: r.bought.currency } : null);
+  commit({ ...v.w, decor: r.decor }, { what: 'decor', id: `${d}:${slot}:${id}`, ...(r.bought ? { price: r.bought.amount, currency: r.bought.currency } : {}) });
   return { bought: r.bought };
 }
 
+/** Переставить украшение на другое свободное место района. */
+export function relocateDecor(d: DistrictId, from: number, to: number): boolean {
+  const w = workshopNow().w;
+  const r = moveDecor(w.decor, d, from, to);
+  if (typeof r === 'string') return false;
+  commit({ ...w, decor: r }, null);
+  return true;
+}
+
+/** Убрать украшение на склад. */
 export function removeDecor(d: DistrictId, slot: number) {
-  commit(clearDecor(workshopNow().w, d, slot), null);
+  const w = workshopNow().w;
+  commit({ ...w, decor: storeDecor(w.decor, d, slot) }, null);
 }
 
 /** Собрать следующий этап машины мечты. */

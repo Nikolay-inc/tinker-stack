@@ -170,6 +170,9 @@ export function newSession() {
 // Покупки
 
 export const noAdsOwned = () => shop().noAds || shop().starter;
+/** Премиум-украшения игрока (id каталога src/core/decor.ts). */
+export const premiumDecorOwned = (): readonly string[] => shop().decor;
+const decorOwnedByKey = (key: ProductKey) => !!PRODUCT_GRANTS[key].decor && shop().decor.includes(PRODUCT_GRANTS[key].decor!);
 export const starterOwned = () => shop().starter;
 /** Стартовый набор есть в витрине: не куплен, «Без рекламы» ещё нет и товар есть в сторе (в вебе — для витрины). */
 export const starterAvailable = () => starterVisible(shop()) && (!store.supported || productForSale('starter'));
@@ -275,7 +278,7 @@ export async function buy(key: ProductKey): Promise<BuyResult> {
   // Товара в сторе нет (ещё не созданы в Play Console) — не ходим в стор и не пишем purchase_fail.
   if (!productForSale(key) && !productForSale(key, await loadProducts())) return 'unavailable';
   logOnly({ ev: 'purchase_start', product: key });
-  const owned = key === 'noads' ? noAdsOwned() : key === 'starter' ? shop().starter : false;
+  const owned = key === 'noads' ? noAdsOwned() : key === 'starter' ? shop().starter : decorOwnedByKey(key);
   const r = await store.purchase(key);
   if (!r.ok) {
     logOnly({ ev: 'purchase_fail', product: key, error: r.error });
@@ -290,7 +293,7 @@ export async function buy(key: ProductKey): Promise<BuyResult> {
 }
 
 /** «Восстановить покупки» (магазин). null — стор не ответил. */
-export async function restorePurchases(): Promise<{ restored: number; noAds: boolean } | null> {
+export async function restorePurchases(): Promise<{ restored: number; noAds: boolean; decor: number } | null> {
   if (!store.supported) return null;
   const o = await store.restore();
   if (!o) {
@@ -299,7 +302,7 @@ export async function restorePurchases(): Promise<{ restored: number; noAds: boo
   }
   const n = applyOwned(o, 'restore');
   logOnly({ ev: 'restore', value: o.noAds ? 'noads' : 'none', amount: n });
-  return { restored: n, noAds: noAdsOwned() };
+  return { restored: n, noAds: noAdsOwned(), decor: premiumDecorOwned().length };
 }
 
 /** Что даёт товар (для витрины). */

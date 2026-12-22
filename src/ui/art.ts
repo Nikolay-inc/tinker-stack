@@ -79,6 +79,8 @@ export const ART = {
    */
   ruins: (id: string, d: DistrictId = 'garage') => `workshop/${d}/ruins/${id}`,
   restored: (id: string, d: DistrictId = 'garage') => `workshop/${d}/restored/${id}`,
+  /** Украшение двора (Украшения 2.0): нет картинки — цветная заглушка с id (decorArt.ts). */
+  decor: (id: string) => `workshop/decor/${id}`,
   /** Портрет клиента заказов (10В.0). */
   customer: (id: ClientId) => `customers/${id}`,
 };

@@ -6,7 +6,7 @@
 // покупок нет (supported = false, витрина пишет «доступно в приложении»). При разработке: ?store=fake.
 
 import { isNative, platform } from '../platform';
-import { CONSUMABLE, PRODUCT_KEYS, type ProductKey } from '../core/shop';
+import { CONSUMABLE, decorOfPurchases, PRODUCT_KEYS, type ProductKey } from '../core/shop';
 import { ENTITLEMENT_NO_ADS, productId, revenueCatKey, TEST_MODE } from './config';
 
 export interface StoreProduct {
@@ -40,6 +40,8 @@ export function isRestoredPurchase(key: ProductKey, startedAt: number, txDate: s
 export interface StoreOwned {
   noAds: boolean;
   starter: boolean;
+  /** Премиум-украшения (id каталога) — по истории покупок, право (entitlement) им не нужно. */
+  decor?: string[];
   transactions: { key: ProductKey; txId: string }[];
 }
 
@@ -86,7 +88,7 @@ export const offStore: StoreProvider = { ...noStore, kind: 'off', supported: tru
 // Тестовый магазин (нет ключа RevenueCat или ?store=fake при разработке)
 
 /** Тестовые цены — только для заглушки (в игре с RevenueCat цены приходят из стора). */
-export const TEST_PRICES_USD: Record<ProductKey, number> = { noads: 3.99, starter: 4.99, hints_10: 1.99, hints_30: 4.99, coins_s: 1.99, coins_l: 4.99 };
+export const TEST_PRICES_USD: Record<ProductKey, number> = { noads: 3.99, starter: 4.99, hints_10: 1.99, hints_30: 4.99, coins_s: 1.99, coins_l: 4.99, decor_lights_arch: 0.99, decor_retro_jukebox: 0.99, decor_neon_arch: 1.49, decor_tyre_fountain: 1.49, decor_gold_car: 1.99, decor_rocket_garage: 1.99 };
 
 export interface TestStoreOpts {
   /** Подтверждение покупки (по умолчанию — системный confirm). */
@@ -128,7 +130,7 @@ export function testStore(opts: TestStoreOpts = {}): StoreProvider {
   let user = '$anon';
   const ownedOf = (): StoreOwned => {
     const list = read().users[user] ?? [];
-    return { noAds: list.some((t) => t.key === 'noads' || t.key === 'starter'), starter: list.some((t) => t.key === 'starter'), transactions: list };
+    return { noAds: list.some((t) => t.key === 'noads' || t.key === 'starter'), starter: list.some((t) => t.key === 'starter'), decor: decorOfPurchases(list.map((t) => t.key)), transactions: list };
   };
   const fmt = (usd: number) => `${new Intl.NumberFormat(opts.locale ?? (typeof navigator !== 'undefined' ? navigator.language : 'en'), { style: 'currency', currency: 'USD' }).format(usd)} (test)`;
   const confirm =
@@ -186,7 +188,7 @@ export function ownedFromCustomerInfo(info: Pick<CustomerInfo, 'entitlements' | 
     const key = keyOfProduct(t.productIdentifier);
     return key && t.transactionIdentifier ? [{ key, txId: t.transactionIdentifier }] : [];
   });
-  return { noAds: !!info.entitlements.active[ENTITLEMENT_NO_ADS] || has('noads') || starter, starter, transactions };
+  return { noAds: !!info.entitlements.active[ENTITLEMENT_NO_ADS] || has('noads') || starter, starter, decor: decorOfPurchases(info.allPurchasedProductIdentifiers.map((id) => keyOfProduct(id) ?? '')), transactions };
 }
 
 function revenueCat(apiKey: string): StoreProvider {

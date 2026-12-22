@@ -21,6 +21,7 @@
 import { defaultDaily, type DailyState } from './calendar';
 import { defaultOrders, mergeOrders, normalizeOrders, type OrdersState } from './orders';
 import { defaultShift, mergeShift, normalizeShift, type ShiftState } from './shift';
+import { settleDecor } from './decor';
 import { defaultShop, mergeShop, normalizeShop, type ShopState } from './shop';
 import { defaultStyle, mergeStyle, normalizeStyle, type StyleState } from './skins';
 import { defaultWorkshop, mergeWorkshop, normalizeWorkshop, reputationBolts, workshopBolts, workshopCoins, type Workshop } from './workshop';
@@ -121,6 +122,8 @@ export function normalizeEconomy(raw: unknown): Economy {
   e.shift = normalizeShift(raw.shift);
   e.orders = normalizeOrders(raw.orders);
   e.shop = normalizeShop(raw.shop);
+  // Премиум-украшение стоит, только пока оно куплено.
+  e.workshop.decor = settleDecor(e.workshop.decor, e.shop.decor);
   e.style = normalizeStyle(raw.style);
   if (Array.isArray(raw.skins)) e.skins = [...new Set(raw.skins.filter((x): x is number => Number.isInteger(x) && x >= 0))];
   return e;

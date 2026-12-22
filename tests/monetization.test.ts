@@ -178,7 +178,7 @@ describe('покупки: начисление один раз на транза
   it('сохранение v12: старое — пустой раздел покупок, мусор отбрасывается', () => {
     const d = migrate({ version: 11, progress: {}, economy: { coinsEarned: 5 } });
     expect(d.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(13);
+    expect(SAVE_VERSION).toBe(14);
     expect(d.economy.shop).toEqual(defaultShop());
     expect(normalizeShop({ noAds: 'yes', tx: ['a', 'a', 3, ''], starter: true }).tx).toEqual(['a']);
     expect(normalizeShop({ starter: true }).noAds).toBe(true);
@@ -191,7 +191,7 @@ describe('покупки: начисление один раз на транза
       allPurchasedProductIdentifiers: [`${productId('noads')}:base`],
       nonSubscriptionTransactions: [{ transactionIdentifier: 'GPA.3312-1', productIdentifier: `${productId('coins_l')}:base`, purchaseDate: '', purchaseToken: 'tok' }] as never,
     });
-    expect(g).toEqual({ noAds: true, starter: false, transactions: [{ key: 'coins_l', txId: 'GPA.3312-1' }] });
+    expect(g).toEqual({ noAds: true, starter: false, decor: [], transactions: [{ key: 'coins_l', txId: 'GPA.3312-1' }] });
     expect(keyOfProduct('com.severgames.tinkerstack.hints_10')).toBe('hints_10');
     expect(keyOfProduct('com.severgames.tinkerstack.hints_10:option-1')).toBe('hints_10');
     expect(keyOfProduct('com.severgames.tinkerstack.gems')).toBeNull();

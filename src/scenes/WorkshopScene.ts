@@ -13,8 +13,8 @@ import { stageWork } from '../ui/carFrames';
 const WORK_MS = 1200;
 import Phaser from 'phaser';
 import { setMusicMood, sfx, worldMood } from '../audio';
-import { buildingStep, carReady, carStage, decorPlaced, districtBuildings, districtOpen, nextStep, nextToRestore, roadNextPrice, roadSteps } from '../core/workshop';
-import { CAR_OF, CAR_STAGES, decorType, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
+import { buildingStep, carReady, carStage, districtBuildings, districtOpen, nextStep, nextToRestore, roadNextPrice, roadSteps } from '../core/workshop';
+import { CAR_OF, CAR_STAGES, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
 import { markTip, tipSeen } from '../tutorial';
@@ -22,7 +22,7 @@ import { richText } from '../ui/currency';
 import { Button, drawIcon, drawStar, HAND_TIP, layoutRow, text } from '../ui/draw';
 import { createMapTextures } from '../ui/mapScenery';
 import { stepStars } from '../ui/stepStars';
-import { addComingSoon, addHeader, addTabBackground, addTabBar, TAB_BAR_HALF, type Tab } from '../ui/meta';
+import { addComingSoon, addHeader, addTabBackground, addTabBar, TAB_BAR_HALF, toast, type Tab } from '../ui/meta';
 import { drawSteelPill, steelWindows } from '../ui/steelPlate';
 import type { Modal } from '../ui/Modal';
 import { C, W } from '../ui/theme';
@@ -37,17 +37,18 @@ import {
   buildingKey,
   createBuildingTextures,
   createCarTextures,
-  createDecorTextures,
   createYardTextures,
-  decorTexKey,
   dreamCarKey,
   hasArt,
   roadKey,
 } from '../ui/workshopArt';
-import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, DECOR_H, MAP_W, PATH_W, roadPart, signRect, type YardLayout } from '../ui/workshopLayout';
+import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, MAP_W, PATH_W, placeRect, roadPart, signRect, type YardLayout } from '../ui/workshopLayout';
 import { yardRoadKey } from '../ui/yardRoad';
-import { buildingName, carStageName, drawLampAt, showBuilding, showStepDone, showCar, showDecor, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
-import { tuningGift, workshopNow } from '../workshopStore';
+import { decorAt, decorInStock, decorItem, decorPrice, freePlaces } from '../core/decor';
+import { decorOnPlace } from '../ui/decorArt';
+import { decorName, showDecorCatalog, showDecorMenu } from '../ui/decorPanels';
+import { buildingName, carStageName, drawLampAt, showBuilding, showStepDone, showCar, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
+import { premiumDecor, relocateDecor, setDecor, tuningGift, workshopNow } from '../workshopStore';
 import { showTools } from '../ui/toolsPanel';
 import { goTab } from './MenuScene';
 import { SKINS } from '../core/skins';
@@ -90,11 +91,15 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private wallet?: { refresh: () => void };
   private hand?: Phaser.GameObjects.Container;
   private goalRect = { x: 0, y: 0 };
-  /** Режим «Украсить»: видны слоты украшений и таблички дорог. */
+  /** Режим «Украсить»: тап по украшению — меню, видна табличка дороги, внизу — «Каталог». */
   editMode = false;
-  private decorImgs = new Map<number, Phaser.GameObjects.Image>();
+  /** Выбираем место украшению: подсвечены свободные подходящие места; from — откуда переставляем. */
+  private placing: { id: string; from?: number } | null = null;
+  private placeOnStart: string | null = null;
+  private decorImgs = new Map<number, Phaser.GameObjects.Container>();
+  private hint?: Phaser.GameObjects.Container;
   private bottom: Button[] = [];
-  /** Отметки режима «Украсить» (кружки слотов и табличка дороги) с центром в единицах карты и радиусом на экране. */
+  /** Отметки режима «Украсить» (места украшений и табличка дороги) с центром в единицах карты и радиусом на экране. */
   private marks: { obj: Phaser.GameObjects.Container; y: number; r: number }[] = [];
   /** Бирки построек: под шапкой или нижним рядом кнопок прячутся (не торчат из-под них наполовину). */
   private tags: { obj: Phaser.GameObjects.Container; y: number; r: number }[] = [];
@@ -127,9 +132,13 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     return this.districtShown() ? workshopArtNames(this.district) : [];
   }
 
-  init(data: { district?: DistrictId; edit?: boolean; gift?: boolean }) {
+  init(data: { district?: DistrictId; edit?: boolean; gift?: boolean; place?: string }) {
     if (data?.district) this.district = data.district;
-    this.editMode = !!data?.edit;
+    // Из магазина «Поставить сейчас»: сразу выбор места (закрытый район — «Гараж»).
+    this.placeOnStart = data?.place ?? null;
+    if (this.placeOnStart && !this.districtShown()) this.district = 'garage';
+    this.placing = null;
+    this.editMode = !!data?.edit || !!this.placeOnStart;
     this.openGiftOnStart = !!data?.gift;
   }
 
@@ -147,7 +156,6 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     // Только открытый район (сборка 64): постройки и машины всех трёх районов — ~150 холстов и ~110 МБ, на iPhone
     // WebView с ними и трассой выгружался. Уходим со сцены — холсты и картинки мастерской удаляются.
     createBuildingTextures(this, districtBuildings(this.district).map((x) => x.id).filter(hasArt));
-    createDecorTextures(this);
     createCarTextures(this, this.district, this.Y.car.w);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => releaseWorkshopArt(this));
     checkLoaded(this, this.artQueued);
@@ -176,7 +184,8 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.enableScroll();
     if (this.openGiftOnStart && tuningGift().pending) {
       this.time.delayedCall(350, () => this.openGift());
-    } else this.startTeaching();
+    } else if (this.placeOnStart) this.startPlacing(this.placeOnStart);
+    else this.startTeaching();
     // Новая ступень репутации (например, после заказов клиентов) — окно, когда нет других окон.
     this.time.delayedCall(1200, () => this.scene.isActive() && this.checkTier());
   }
@@ -200,12 +209,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
 
   /** Прокрутка двора пальцем и колесом (двор выше экрана); сдвиг больше 12 единиц — не тап. */
   private enableScroll() {
-    const set = (y: number) => {
-      this.mapY = Phaser.Math.Clamp(y, this.scrollMin, this.scrollMax);
-      this.map.setY(this.mapY);
-      this.scrolled = true;
-      this.updateMarks();
-    };
+    const set = (y: number) => this.scrollTo(y);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       this.dragMoved = false;
       this.dragFrom = this.modal || this.scrollMin >= this.scrollMax ? null : { y: p.worldY, map: this.mapY };
@@ -224,6 +228,13 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => !this.modal && set(this.mapY - dy));
   }
 
+  private scrollTo(y: number) {
+    this.mapY = Phaser.Math.Clamp(y, this.scrollMin, this.scrollMax);
+    this.map.setY(this.mapY);
+    this.scrolled = true;
+    this.updateMarks();
+  }
+
   // -------------------------------------------------------------------------
   // WorkshopHost
 
@@ -238,8 +249,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   playDecor(slot: number) {
     const img = this.decorImgs.get(slot);
     if (!img) return;
-    const k = img.scale;
-    this.tweens.add({ targets: img, scale: { from: k * 0.3, to: k }, duration: 420, ease: 'Back.out' });
+    this.tweens.add({ targets: img, scale: { from: 0.3, to: 1 }, duration: 420, ease: 'Back.out' });
   }
 
   playRoad(i: number) {
@@ -265,19 +275,20 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
   private drawBottom() {
     for (const b of this.bottom) b.destroy();
     this.bottom = [];
-    if (this.districtShown()) {
-      const b = new Button(this, W / 2, this.rowY - 118, {
-        w: 340,
-        h: 110,
-        icon: this.editMode ? 'check' : undefined,
-        label: this.editMode ? t('decor_done') : t('decor_mode'),
-        primary: this.editMode,
-        fontSize: 40,
-        onClick: () => this.toggleEdit(),
-      }).setDepth(21);
-      // Пока игрок не открывал «Украсить», а первое восстановление уже было, — кнопка зовёт.
-      if (!this.editMode && !tipSeen('ws_decor') && tipSeen('ws_first')) b.pulse(true);
+    this.drawPlaceHint();
+    const add = (o: { label: string; icon?: 'check' | 'close'; primary?: boolean; onClick: () => void }) => {
+      const b = new Button(this, W / 2, this.rowY - 118, { w: 340, h: 110, fontSize: 40, ...o }).setDepth(21);
       this.bottom.push(b);
+      return b;
+    };
+    if (this.placing) add({ label: t('cancel'), icon: 'close', onClick: () => this.stopPlacing() });
+    else if (this.editMode) {
+      add({ label: t('decor_catalog'), primary: true, onClick: () => this.openCatalog() });
+      add({ label: t('decor_done'), icon: 'check', onClick: () => this.toggleEdit() });
+    } else if (this.districtShown()) {
+      const b = add({ label: t('decor_mode'), onClick: () => this.toggleEdit() });
+      // Пока игрок не открывал «Украсить», а первое восстановление уже было, — кнопка зовёт.
+      if (!tipSeen('ws_decor2') && tipSeen('ws_first')) b.pulse(true);
     }
     // «Инструменты» (прокачка бустеров) — не зависят от района; в режиме «Украсить» не мешают.
     if (!this.editMode) {
@@ -326,7 +337,72 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.editMode = !this.editMode;
     this.drawMap();
     this.drawBottom();
-    if (this.editMode) this.teachDecor();
+    if (!this.editMode) return;
+    // «Украсить» — сразу каталог; в самый первый раз сначала облачка енота.
+    if (tipSeen('ws_decor2')) this.openCatalog();
+    else this.teachDecor();
+  }
+
+  private openCatalog() {
+    if (this.modal || this.placing) return;
+    showDecorCatalog(this);
+  }
+
+  // -------------------------------------------------------------------------
+  // Расстановка украшений: выбрали в каталоге — подсвечены свободные места
+
+  startPlacing(id: string, from?: number) {
+    const free = freePlaces(workshopNow().w.decor, this.district, id);
+    this.editMode = true;
+    this.placing = free.length ? { id, from } : null;
+    this.drawMap();
+    this.drawBottom();
+    if (!free.length) return void toast(this, t('decor_no_place'));
+    // Ни одного места не видно — двор прокручивается к ближайшему.
+    if (this.marks.some((m) => m.obj.visible)) return;
+    const mid = (this.rows.bottom + this.marksBottom()) / 2;
+    const to = this.marks.map((m) => mid - m.y * this.mapS).sort((a, b) => Math.abs(a - this.mapY) - Math.abs(b - this.mapY))[0];
+    const at = { y: this.mapY };
+    this.tweens.add({ targets: at, y: to, duration: 350, ease: 'Sine.inOut', onUpdate: () => this.scrollTo(at.y) });
+  }
+
+  private stopPlacing() {
+    if (!this.placing) return;
+    sfx.tap();
+    this.placing = null;
+    this.drawMap();
+    this.drawBottom();
+  }
+
+  private placeAt(slot: number) {
+    const p = this.placing;
+    if (!p || this.dragMoved || this.modal) return;
+    this.placing = null;
+    const ok = p.from !== undefined ? relocateDecor(this.district, p.from, slot) : typeof setDecor(this.district, slot, p.id) !== 'string';
+    if (ok) sfx.place(2);
+    else sfx.invalid();
+    this.refresh();
+    if (ok) this.playDecor(slot);
+  }
+
+  /** Плашка над кнопками: что ставим и сколько это стоит (платим, когда украшение встало). */
+  private drawPlaceHint() {
+    this.hint?.destroy();
+    this.hint = undefined;
+    const p = this.placing;
+    if (!p) return;
+    const d = workshopNow().w.decor;
+    const price = p.from === undefined && !decorInStock(d, p.id, premiumDecor()) ? decorPrice(decorItem(p.id)!) : null;
+    const name = decorName(p.id);
+    const label = price ? t('decor_place_buy', { name, price: `${price.amount} {${price.currency === 'coins' ? 'coin' : 'bolt'}}` }) : t('decor_place_hint', { name });
+    const c = this.add.container(W / 2, this.rowY - 232).setDepth(21);
+    const rt = richText(this, 0, 0, label, TYPE.caption, '#ffffff', true, W - 200, 2);
+    const w = rt.width + 90;
+    const h = rt.height + 34;
+    if (uiOn(this, 'pill')) c.add(plate(this, 'pill', 0, 0, w, Math.max(80, h)));
+    else c.add(this.add.graphics().fillStyle(0x120a05, 0.85).fillRoundedRect(-w / 2, -h / 2, w, h, 30));
+    c.add(rt);
+    this.hint = c;
   }
 
   // -------------------------------------------------------------------------
@@ -510,17 +586,15 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
         ...this.Y.spots.map((sp, i) => Math.min(badgeRect(sp, bs).y0, spriteTop(i))),
         signRect(this.Y.sign).y0,
         ...(this.Y.road ?? []).map(([, y]) => y - PATH_W / 2),
-        ...this.Y.slots.map((p) => p.base - 100),
+        ...this.Y.places.map((p) => placeRect(p, this.Y.decorK).y0),
       );
       const maxY = Math.max(yTop, this.rows.bottom + 24 - highest * s);
-      // «Украсить»: двор поднимается ещё выше, чтобы нижние слоты и табличка дороги вышли из-под кнопки «Готово»
-      // (под низом двора — продолжение тёмного пола витрины, drawArtYard).
-      if (this.editMode) {
-        const lowest = Math.max(...this.Y.slots.map((p) => p.base - DECOR_H / 2), this.Y.sign.y);
-        const need = this.marksBottom() - MARK_R - 16 - lowest * s;
-        return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY: Math.min(minY, need), maxY, ext: { top: 0, bottom: 0, side: 0 } };
-      }
-      return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY, maxY, ext: { top: 0, bottom: 0, side: 0 } };
+      // Двор поднимается ещё выше, чтобы нижние украшения (в «Украсить» — все места и табличка дороги) вышли из-под
+      // кнопок (под низом двора — продолжение тёмного пола витрины, drawArtYard). При входе прокрутка — прежняя (first).
+      const shown = this.Y.places.filter((_, slot) => this.editMode || decorAt(workshopNow().w.decor, this.district, slot));
+      const lowest = Math.max(this.editMode ? this.Y.sign.y : 0, ...shown.map((p) => p.base));
+      const need = this.marksBottom() - 90 - lowest * s;
+      return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY: Math.min(minY, need), first: minY, maxY, ext: { top: 0, bottom: 0, side: 0 } };
     }
     // Двор в коде — между шапкой и нижним рядом кнопок, края до экрана добиты стеной и землёй (ext).
     const cTop = this.rows.bottom + 30;
@@ -528,7 +602,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const s = Math.min(vw / MAP_W, Math.max(0.5, (cBot - cTop) / this.Y.h));
     const y = Math.max(cTop, (cTop + cBot) / 2 - (this.Y.h * s) / 2);
     const ext = { top: (y - yTop) / s, bottom: Math.max(0, (yBot - y) / s - this.Y.h), side: (vw / s - MAP_W) / 2 };
-    return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY: y, maxY: y, ext };
+    return { yTop, yBot, s, x: x0 - (MAP_W * s) / 2, minY: y, first: y, maxY: y, ext };
   }
 
   /** Прямоугольник карты в мировых координатах (для фона: декор стены его не задевает). */
@@ -547,7 +621,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     const firstBadge = badgeRect(this.Y.spots[0], this.Y.badge).y1;
     const carY = this.rowY - 250 - (this.Y.car.base + 50) * a.s;
     const first = tipSeen('ws_first') ? carY : Math.max(carY, this.rowY - 185 - firstBadge * a.s);
-    this.mapY = Phaser.Math.Clamp(this.scrolled ? this.mapY : first, a.minY, a.maxY);
+    this.mapY = Phaser.Math.Clamp(this.scrolled ? this.mapY : Math.max(first, a.first), a.minY, a.maxY);
     map.setPosition(a.x, this.mapY).setScale(a.s);
     if (!this.districtShown()) {
       const d = this.district;
@@ -568,23 +642,24 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
         const step = buildingStep(v.w, b.id);
         const img = this.add.image(sp.x, sp.base, buildingKey(b.id, step)).setOrigin(0.5, 1).setScale(sp.scale / ART_RES);
         img.setInteractive({ useHandCursor: true });
-        img.on('pointerup', () => this.openBuilding(b.id));
-        map.add(img);
+        // В «Украсить» — только украшения: окно постройки не открывается.
+        img.on('pointerup', () => !this.editMode && this.openBuilding(b.id));
+        map.add(img.setName(`building:${b.id}`));
         this.arts.set(b.id, img);
       },
     }));
     this.decorImgs.clear();
-    this.Y.slots.forEach((p, slot) => {
-      const variant = decorPlaced(v.w, this.district, slot);
-      if (variant < 0) return;
+    this.Y.places.forEach((p, slot) => {
+      const id = decorAt(v.w.decor, this.district, slot);
+      if (!id) return;
       items.push({
         base: p.base,
         add: () => {
-          const img = this.add.image(p.x, p.base, decorTexKey(decorType(slot), variant)).setOrigin(0.5, 1).setScale(1 / ART_RES);
-          img.setInteractive({ useHandCursor: true });
-          img.on('pointerup', () => this.editMode && this.openDecor(slot));
-          map.add(img);
-          this.decorImgs.set(slot, img);
+          const c = decorOnPlace(this, id, p, this.Y.decorK).setName(`decor:${slot}`);
+          // Переставляем это украшение — на старом месте оно бледное.
+          if (this.placing?.from === slot) c.setAlpha(0.4);
+          map.add(c);
+          this.decorImgs.set(slot, c);
         },
       });
     });
@@ -594,7 +669,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.tags = [];
     if (!this.editMode)
       for (const [i, b] of list.entries()) {
-        const tag = this.badge(b.id, i);
+        const tag = this.badge(b.id, i).setName(`tag:${b.id}`);
         map.add(tag);
         const bs = this.Y.badge ?? { w: BADGE_W, h: BADGE_H, font: 30 };
         this.tags.push({ obj: tag, y: tag.y, r: (bs.h * 0.6 * this.mapS) });
@@ -745,35 +820,24 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     return c;
   }
 
-  /** «Украсить»: кружки слотов (пустой — «+», занятый — кольцо) и табличка дороги со ступенями и ценой. */
+  /** «Украсить»: кольца вокруг украшений (тап — меню) и табличка дороги; выбираем место — только свободные места. */
   private drawEditMarkers() {
     const v = workshopNow();
-    // Отметки — в размере экрана, а не двора (на узком экране двор мельче): кружок с зоной нажатия ≥ 44 pt,
-    // цена на табличке не мельче 34.
+    // Отметки — в размере экрана, а не двора (на узком экране двор мельче): зона нажатия ≥ 44 pt, цена на табличке
+    // не мельче 34.
     const k = 1 / this.mapS;
-    this.Y.slots.forEach((p, slot) => {
-      const filled = decorPlaced(v.w, this.district, slot) >= 0;
-      const y = p.base - DECOR_H / 2;
-      const c = this.add.container(p.x, y).setScale(k);
-      const g = this.add.graphics();
-      if (filled) {
-        g.lineStyle(5, 0x9be37a, 0.95);
-        g.strokeCircle(0, 0, MARK_R + 4);
-      } else {
-        g.fillStyle(0x000000, 0.5);
-        g.fillCircle(0, 0, MARK_R);
-        g.lineStyle(5, 0xffd45a, 1);
-        g.strokeCircle(0, 0, MARK_R);
-        g.fillStyle(0xffd45a, 1);
-        g.fillRect(-15, -4, 30, 8);
-        g.fillRect(-4, -15, 8, 30);
-        this.tweens.add({ targets: c, scale: k * 1.1, duration: 600 + (slot % 4) * 90, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-      }
-      const zone = this.add.zone(0, 0, 132, 132).setInteractive({ useHandCursor: true });
-      zone.on('pointerup', () => this.openDecor(slot));
-      c.add([g, zone]);
-      this.map.add(c);
-      this.marks.push({ obj: c, y, r: MARK_R + 8 });
+    if (this.placing) return this.drawFreePlaces(k);
+    this.Y.places.forEach((p, slot) => {
+      if (!decorAt(v.w.decor, this.district, slot)) return;
+      const r = placeRect(p, this.Y.decorK);
+      const y = (r.y0 + r.y1) / 2;
+      const c = this.add.container(p.x, y).setName(`mark:${slot}`);
+      const g = this.add.graphics().lineStyle(4, 0x9be37a, 0.9);
+      g.strokeRoundedRect(r.x0 - p.x - 6, r.y0 - y - 6, r.x1 - r.x0 + 12, r.y1 - r.y0 + 12, 16);
+      const zone = this.add.zone(0, 0, Math.max(132 * k, r.x1 - r.x0), Math.max(132 * k, r.y1 - r.y0)).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => this.openDecorMenu(slot));
+      this.map.add(c.add([g, zone]));
+      this.marks.push({ obj: c, y, r: ((r.y1 - r.y0) / 2) * this.mapS });
     });
     {
       // Табличка дороги двора (одна на район): участки кружками по покрытию и цена следующего.
@@ -818,9 +882,36 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.updateMarks();
   }
 
+  /** Свободные места под выбранное украшение: пятно света на земле и «+»; тап мимо — отмена. */
+  private drawFreePlaces(k: number) {
+    const id = this.placing!.id;
+    const back = this.add.zone(MAP_W / 2, this.Y.h / 2, MAP_W * 3, this.Y.h * 3).setInteractive();
+    back.on('pointerup', () => !this.dragMoved && !this.modal && this.stopPlacing());
+    this.map.add(back);
+    for (const slot of freePlaces(workshopNow().w.decor, this.district, id)) {
+      const p = this.Y.places[slot];
+      const r = placeRect(p, this.Y.decorK);
+      const w = r.x1 - r.x0;
+      const y = (r.y0 + r.y1) / 2;
+      const c = this.add.container(p.x, y).setName(`free:${slot}`);
+      const g = this.add.graphics();
+      g.fillStyle(0xffd45a, 0.28).fillRoundedRect(-w / 2, r.y0 - y, w, r.y1 - r.y0, 16);
+      g.lineStyle(5, 0xffd45a, 1).strokeRoundedRect(-w / 2, r.y0 - y, w, r.y1 - r.y0, 16);
+      const plus = this.add.graphics().setScale(k);
+      plus.fillStyle(0x120a05, 0.7).fillCircle(0, 0, MARK_R);
+      plus.fillStyle(0xffd45a, 1).fillRect(-16, -4, 32, 8).fillRect(-4, -16, 8, 32);
+      const zone = this.add.zone(0, 0, Math.max(132 * k, w), Math.max(132 * k, r.y1 - r.y0)).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => this.placeAt(slot));
+      this.map.add(c.add([g, plus, zone]));
+      this.tweens.add({ targets: plus, scale: k * 1.18, duration: 560 + (slot % 4) * 80, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      this.marks.push({ obj: c, y, r: MARK_R });
+    }
+    this.updateMarks();
+  }
+
   /** Верх нижнего ряда кнопок (в мировых координатах). */
   private marksBottom() {
-    return this.rowY - 118 - 55 - 10;
+    return this.rowY - 118 - 55 - 10 - (this.placing ? 110 : 0);
   }
 
 
@@ -837,10 +928,10 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     }
   }
 
-  private openDecor(slot: number) {
+  private openDecorMenu(slot: number) {
     if (this.modal || this.dragMoved) return;
     sfx.tap();
-    showDecor(this, slot);
+    showDecorMenu(this, slot);
   }
 
   private openRoad() {
@@ -849,18 +940,16 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     showRoad(this);
   }
 
-  /** Первый вход в «Украсить»: рука показывает слот и табличку дороги. */
+  /** Первый вход в «Украсить»: рука показывает «Каталог» и табличку дороги, потом каталог открывается сам. */
   private teachDecor() {
-    const toWorld = (x: number, y: number) => ({ x: this.mapX + x * this.mapS, y: this.mapY + y * this.mapS });
-    const v = workshopNow();
-    const free = this.Y.slots.findIndex((_, k) => decorPlaced(v.w, this.district, k) < 0 && this.Y.slots[k].base > 900);
-    const slot = this.Y.slots[free >= 0 ? free : 0];
-    const a = toWorld(slot.x, slot.base - DECOR_H / 2);
-    const r = toWorld(this.Y.sign.x, this.Y.sign.y);
-    showTour(this, 'ws_decor', [
-      { x: a.x, y: a.y, text: t('ws_decor_slot') },
+    const cat = this.bottom[0];
+    // Табличка — у въезда, внизу двора: сначала прокрутить к ней.
+    this.scrollTo((this.rows.bottom + this.marksBottom()) / 2 - this.Y.sign.y * this.mapS);
+    const r = { x: this.mapX + this.Y.sign.x * this.mapS, y: this.mapY + this.Y.sign.y * this.mapS };
+    showTour(this, 'ws_decor2', [
       { x: r.x, y: r.y, text: t('ws_decor_road') },
-    ], 250);
+      { x: cat.x, y: cat.y, text: t('ws_decor_catalog') },
+    ], 250, [], () => this.scene.isActive() && this.editMode && this.openCatalog());
   }
 
   /** Машина мечты на площадке; этап готов — бирка «Собрать!» пульсирует. */
