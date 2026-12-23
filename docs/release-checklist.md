@@ -193,7 +193,7 @@ Tinker Stack iOS, entitlement `no_ads` = noads + starter; AdMob — iOS-прил
 
 ### Обновление 1.1.0 (сборка 69) — «Украшения 2.0»
 
-Сборку не загружать, пока в `public/art/workshop/decor/` нет картинок всех 23 украшений (`public/art/README2.md`,
+Сборку не загружать, пока в `public/art/workshop/decor/` нет картинок всех 29 украшений (не хватает 9 — список там же, `public/art/README2.md`,
 раздел «Украшения двора»): без картинки стоит цветная заглушка с id.
 
 1. Создать 6 товаров, одинаковые ID в обоих сторах, **непотребляемые** (App Store — Non-Consumable, Google Play —
