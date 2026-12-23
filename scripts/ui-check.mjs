@@ -375,7 +375,7 @@ if (!url) {
   }
 }
 const port = 9300 + Math.floor(Math.random() * 400);
-const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=/tmp/ui-check-${Date.now()}`, '--no-first-run', '--use-angle=metal', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=/tmp/ui-check-${Date.now()}-${port}`, '--no-first-run', '--use-angle=metal', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
 const stop = () => {
   try {
     chrome.kill();
@@ -422,6 +422,8 @@ const ev = async (expression) => {
 };
 await send('Page.enable');
 await send('Runtime.enable');
+// Экран компьютера погас или окно перекрыто — Chrome считает вкладку скрытой и останавливает кадры: игра замирает.
+await send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
 const quiet = async (ms = 900) => {
   // Ждём, пока закончатся появления окон (tweens) и загрузка картинок.
@@ -457,6 +459,8 @@ for (const [w, h] of SIZES)
         // Каждый сценарий — с одного и того же сохранения (prep может его поменять) и пустым тестовым магазином.
         await ev(`(async () => { const { SaveService } = await import('/src/save/SaveService.ts'); localStorage.removeItem('tinker-stack.teststore'); SaveService.replace(${JSON.stringify(SAVE)}); ${sc.prep ?? ''}; return true; })()`);
         await ev(`(() => { document.querySelectorAll('body > *:not(#game)').forEach((e) => e.remove()); const g = window.__tinkerGame; const on = g.scene.getScenes(true); /* как в игре: прежняя сцена закрывается раньше, чем стартует новая */ const a = on.find((s) => s.scene.key === '${sc.scene}') ?? on[0]; for (const s of on) if (s !== a) s.scene.stop(); a.scene.start('${sc.scene}', ${data}); return true; })()`);
+        // Сцена с картинками сначала догружает их (preload) — на загруженном компьютере это дольше паузы ниже.
+        for (let i = 0; i < 200 && !(await ev(`window.__tinkerGame.scene.isActive('${sc.scene}')`)); i++) await sleep(150);
         await quiet(sc.scene === 'Game' ? 1600 : 1000);
         if (sc.open) {
           await ev(`(async () => { const s = window.__tinkerGame.scene.getScene('${sc.scene}'); const imp = (p) => import(p); const { t } = await import('/src/i18n/index.ts'); ${sc.open}; return true; })()`);
