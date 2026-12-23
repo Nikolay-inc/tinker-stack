@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Украшения двора (версия 1.1.0): присланные картинки на белом фоне → public/art/workshop/decor/<id>.webp.
 
-Запуск: python3 scripts/art/decor_art.py <папка с исходниками 1248×832>
+Запуск: python3 scripts/art/decor_art.py <папка с исходниками 1248×832> [id …] (без id — все)
 Нужны Pillow, numpy, scipy и шрифт Russo One (npm-пакет, берётся из node_modules).
 
 Фон: заливка от края по светлому (min(RGB) выше порога T), тёмный контур рисунка её останавливает. Залитое — не
@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from scipy import ndimage as nd
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,7 +41,18 @@ ITEMS = {
     'sign_retro_board': ('27', 'large', None),
     'sign_arrow': ('28', 'small', (560, 150)),
     'retro_cone_set': ('29', 'small', (380, 85)),
+    'retro_bench': ('30', 'small', None),
+    'retro_soda': ('31', 'large', None),
+    'retro_pump': ('32', 'large', None),
+    'prem_lights_arch': ('33', 'road', None),
+    'prem_retro_jukebox': ('34', 'large', None),
+    'prem_neon_arch': ('35', 'road', None),
+    'prem_tyre_fountain': ('36', 'large', None),
+    'prem_gold_car': ('37', 'large', (560, 150)),
+    'prem_rocket_garage': ('39', 'large', None),
 }
+# По бокам листа — серые поля генератора: берём только середину (x0, x1).
+SIDES = {'light_fire_barrel': (302, 946), 'retro_pump': (274, 982)}
 # Мягкий свет вокруг лампы — порог заливки ниже обычного.
 LIGHT = {'light_lamp': 200, 'light_bulbs_road': 200}
 PAPER = 225
@@ -53,9 +64,11 @@ HOLES = {
     'flag_bunting_road': [(931, 294)],
     'flag_banner_road': [(1105, 364), (137, 231)],
     'sign_retro_board': [(389, 616), (860, 634)],
+    'retro_pump': [(536, 600), (531, 488), (536, 410), (519, 375)],
+    'prem_neon_arch': [(160, 412), (1092, 420), (661, 72)],
 }
 # У машин просветов много (стекло, бампер, лианы) — берём все замкнутые куски чистого белого листа.
-AUTO_HOLES = {'plant_flower_car', 'plant_flower_car_2', 'plant_flower_car_3', 'plant_flower_car_4'}
+AUTO_HOLES = {'retro_bench', 'plant_flower_car', 'plant_flower_car_2', 'plant_flower_car_3', 'plant_flower_car_4'}
 
 
 def banner_text(im, mirrored):
@@ -86,6 +99,39 @@ def banner_text(im, mirrored):
     # Умножение: складки ткани видны сквозь краску.
     shade = a.mean(axis=2, keepdims=True) / 225
     return Image.fromarray(np.clip(a * (1 - k) + ink * np.clip(shade, 0.6, 1.1) * k, 0, 255).astype(np.uint8))
+
+
+def neon_text(im, mirrored):
+    """«TINKER STACK» неоновыми трубками по дуге пустого щита. mirrored — щит отражён, буквы — нет."""
+    font = ImageFont.truetype(str(ROOT / 'node_modules/@fontsource/russo-one/files/russo-one-latin-400-normal.woff'), 98)
+    text, gap = 'TINKER STACK', 10
+    im = im.transpose(Image.FLIP_LEFT_RIGHT) if mirrored else im
+    adv = [font.getlength(ch) + gap for ch in text]
+    cx = im.width / 2
+    x = cx - (sum(adv) - gap) / 2
+    glow, tube, core = (Image.new('RGBA', im.size) for _ in range(3))
+    centers = []
+    for i, (ch, a) in enumerate(zip(text, adv)):
+        mid = x + (a - gap) / 2
+        x += a
+        if ch == ' ':
+            continue
+        centers.append(round((mid - 15) / (1235 - 15) - 0.5, 3))
+        # Щит — дуга: середина на y 198, края (±440) — на 252.
+        f = (mid - cx) / 440
+        y, turn = 200 + 52 * f * f, np.degrees(np.arctan(2 * 52 * f / 440))
+        c = (255, 95, 174) if i < 6 else (94, 224, 255)
+        light = (255, 214, 235, 255) if i < 6 else (214, 248, 255, 255)
+        for layer, stroke, color in ((glow, 7, c + (170,)), (tube, 3, c + (255,)), (core, 0, light)):
+            t = Image.new('RGBA', (240, 240))
+            ImageDraw.Draw(t).text((120, 120), ch, font=font, anchor='mm', fill=color, stroke_width=stroke, stroke_fill=color)
+            t = t.rotate(-turn, Image.BICUBIC)
+            layer.alpha_composite(t, (round(mid) - 120, round(y) - 120))
+    out = im.convert('RGBA')
+    for layer in (glow.filter(ImageFilter.GaussianBlur(9)), tube, core.filter(ImageFilter.GaussianBlur(1))):
+        out.alpha_composite(layer)
+    print('буквы, доля ширины от середины:', centers)
+    return out.convert('RGB')
 
 
 def cut(im, shadow, seeds, t=PAPER, auto=False):
@@ -135,16 +181,20 @@ def save(id_, im, kind, shadow, seeds, name=None):
 def main():
     src = Path(sys.argv[1])
     OUT.mkdir(parents=True, exist_ok=True)
+    only = set(sys.argv[2:])
     for id_, (file, kind, shadow) in ITEMS.items():
+        if only and id_ not in only:
+            continue
         im = Image.open(src / f'{file}.jpg').convert('RGB')
         ImageDraw.Draw(im).rectangle([1040, 0, 1248, 68], fill=(252, 252, 252))  # плашка генератора в углу листа
         seeds = HOLES.get(id_, [])
-        if id_ == 'light_fire_barrel':
-            im = im.crop((302, 0, 946, 832))  # по бокам листа — серые поля
-        if id_ == 'flag_banner_road':
+        if id_ in SIDES:
+            im = im.crop((SIDES[id_][0], 0, SIDES[id_][1], im.height))
+        label = {'flag_banner_road': banner_text, 'prem_neon_arch': neon_text}.get(id_)
+        if label:
             w = im.width
-            save(id_, banner_text(im, True), kind, shadow, [(w - 1 - x, y) for x, y in seeds], f'{id_}_flip')
-            im = banner_text(im, False)
+            save(id_, label(im, True), kind, shadow, [(w - 1 - x, y) for x, y in seeds], f'{id_}_flip')
+            im = label(im, False)
         save(id_, im, kind, shadow, seeds)
 
 

@@ -95,8 +95,8 @@ export function decorSprite(scene: Phaser.Scene, id: string, w: number, h: numbe
   c.setSize(img.displayWidth, img.displayHeight);
   // Метка — для ui-check: искры и вода идут без конца, их не ждём.
   if (fx) {
-    // Свет стоит по рисунку — отражается вместе с ним.
-    const light = scene.add.container(0, 0).setScale(flip ? -1 : 1, 1);
+    // Свет стоит по рисунку — отражается вместе с ним; у своей картинки с надписью буквы на прежних местах.
+    const light = scene.add.container(0, 0).setScale(flip && !own ? -1 : 1, 1);
     c.add(light).setData('fx', true);
     decorFx(scene, light, id, img.displayWidth, img.displayHeight);
   }
@@ -113,6 +113,17 @@ export function decorOnPlace(scene: Phaser.Scene, id: string, p: DecorPlace, k: 
 const ADD = Phaser.BlendModes.ADD;
 /** Лампочки гирлянды light_bulbs_road: доля ширины от середины и доля высоты от низа картинки. */
 const BULBS = [[-0.383, 0.741], [-0.245, 0.649], [-0.144, 0.607], [0.003, 0.589], [0.15, 0.616], [0.247, 0.653], [0.381, 0.737]] as const;
+/** Лампы арки prem_lights_arch, слева направо: так же, и цвет лампы. */
+const ARCH_BULBS = [
+  [-0.457, 0.506, 0xff5a4d], [-0.425, 0.582, 0xff5a4d], [-0.384, 0.664, 0xffc23d], [-0.332, 0.739, 0x5aa8ff], [-0.272, 0.798, 0xff5a4d], [-0.208, 0.846, 0xffc23d],
+  [-0.141, 0.879, 0x7be36a], [-0.072, 0.902, 0x5aa8ff], [0.001, 0.867, 0xc98bff], [0.072, 0.902, 0xc98bff], [0.141, 0.879, 0xff5a4d], [0.207, 0.846, 0xffc23d],
+  [0.272, 0.798, 0x5aa8ff], [0.332, 0.738, 0xc98bff], [0.383, 0.663, 0xff5a4d], [0.425, 0.582, 0xffc23d], [0.457, 0.506, 0xffc23d],
+] as const;
+/** Буквы арки prem_neon_arch (числа печатает scripts/art/decor_art.py). */
+const NEON_LETTERS = [-0.317, -0.267, -0.213, -0.149, -0.088, -0.026, 0.07, 0.13, 0.191, 0.253, 0.314] as const;
+/** Стеклянные трубки музыкального автомата и лампы постамента золотого седана. */
+const JUKE_TUBES = [[-0.448, 0.556, 0xff7ac0], [-0.381, 0.553, 0xff9a4a], [0.258, 0.505, 0xffd45a], [0.343, 0.506, 0x5af0e0]] as const;
+const CAR_LAMPS = [[-0.42, 0.454], [-0.368, 0.369], [-0.243, 0.303], [-0.094, 0.272], [0.088, 0.272], [0.238, 0.307], [0.362, 0.375], [0.41, 0.455], [0.394, 0.536]] as const;
 const RAINBOW = [0xff5a4d, 0xffc23d, 0x7be36a, 0x5ac8ff, 0xc98bff];
 
 /** Свет и движение поверх украшения (w × h, низ — в 0). Всё своё убирает вместе с контейнером. */
@@ -132,15 +143,11 @@ function decorFx(scene: Phaser.Scene, c: Phaser.GameObjects.Container, id: strin
   };
   /** Мягкое дыхание света. */
   const breathe = (g: Phaser.GameObjects.Image, from: number, to: number, duration: number) => tween({ targets: g, alpha: { from, to }, duration, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-  /** Огоньки дугой: n штук, горит каждый step-й, огонь бежит. */
-  const running = (n: number, y: (f: number) => number, d: number, delay: number, tint: (i: number) => number, on: (i: number, t: number) => boolean) => {
-    const dots = Array.from({ length: n }, (_, i) => {
-      const f = i / (n - 1);
-      return glow((f - 0.5) * w * 0.94, y(f), d, tint(i));
-    });
+  /** Огоньки по рисунку: какие горят на шаге t, решает on. */
+  const running = (dots: Phaser.GameObjects.Image[], delay: number, on: (i: number, t: number) => boolean) => {
     let t = 0;
     const tick = () => {
-      dots.forEach((g, i) => g.setAlpha(on(i, t) ? 1 : 0.18));
+      dots.forEach((g, i) => g.setAlpha(on(i, t) ? 1 : 0.12));
       t++;
     };
     tick();
@@ -165,20 +172,23 @@ function decorFx(scene: Phaser.Scene, c: Phaser.GameObjects.Container, id: strin
       breathe(glow(0, -h * 0.72, h * 0.95, 0xff8a2e), 0.35, 0.7, 320);
       return every(420, () => spark(rnd(-0.2, 0.2) * w, -h * 0.85, rnd(-10, 10), -h * rnd(0.25, 0.5), 0xffb347, w * 0.04, 700));
     }
+    case 'retro_pump':
+      return breathe(glow(-w * 0.058, -h * 0.908, w * 0.95, 0xffe9b8), 0.3, 0.6, 1500);
     case 'prem_lights_arch':
-      return running(15, (f) => -h * (0.55 + 0.42 * Math.sin(Math.PI * f)), w * 0.15, 130, (i) => RAINBOW[i % RAINBOW.length], (i, t) => (i - t + 1500) % 5 < 2);
+      return running(ARCH_BULBS.map(([x, y, c]) => glow(x * w, -y * h, w * 0.14, c)), 130, (i, t) => (i - t + 1500) % 5 < 2);
     case 'prem_neon_arch': {
       // Буквы загораются по одной, потом вся вывеска мигает дважды.
-      const n = 11;
-      return running(n, (f) => -h * (0.74 + 0.12 * Math.sin(Math.PI * f)), w * 0.17, 170, (i) => (i < 6 ? 0xff5fae : 0x5ee0ff), (i, t) => {
+      const n = NEON_LETTERS.length;
+      return running(NEON_LETTERS.map((x, i) => glow(x * w, -h * (0.767 - 0.52 * x * x), w * 0.15, i < 6 ? 0xff5fae : 0x5ee0ff)), 170, (i, t) => {
         const k = t % (n + 8);
         return k < n ? i <= k : (k - n) % 2 === 1 || k - n > 4;
       });
     }
     case 'prem_retro_jukebox': {
-      const a = glow(0, -h * 0.62, w * 1.2, RAINBOW[0], 0.6);
+      const a = glow(0, -h * 0.55, w * 1.3, RAINBOW[0], 0.4);
       let t = 0;
-      every(260, () => a.setTint(RAINBOW[++t % RAINBOW.length]));
+      every(520, () => a.setTint(RAINBOW[++t % RAINBOW.length]));
+      JUKE_TUBES.forEach(([x, y, c], i) => breathe(glow(x * w, -y * h, w * 0.2, c).setDisplaySize(w * 0.2, h * 0.7), 0.15, 0.95, 420 + i * 90));
       return every(900, () => {
         // Нота: кружок со штилем и флажком.
         const g = scene.add.graphics({ x: rnd(-0.25, 0.25) * w, y: -h });
@@ -194,15 +204,17 @@ function decorFx(scene: Phaser.Scene, c: Phaser.GameObjects.Container, id: strin
     case 'prem_tyre_fountain': {
       breathe(glow(0, -h * 0.75, w * 0.9, 0x7fd4ff), 0.25, 0.5, 900);
       return every(70, () => {
+        // Капли падают в нижнюю чашу, а не мимо неё.
         const s = rnd(-1, 1);
-        const d = scene.add.circle(0, -h * 0.94, w * 0.022, 0xbfeaff, 0.95);
+        const d = scene.add.circle(0, -h * 0.98, w * 0.022, 0xbfeaff, 0.95);
         c.add(d);
-        tween({ targets: d, x: s * w * 0.42, duration: 760, ease: 'Linear' });
-        tween({ targets: d, y: { from: -h * 0.94, to: -h * 0.2 }, duration: 760, ease: 'Back.in', easeParams: [2.4], onComplete: () => d.destroy() });
+        tween({ targets: d, x: s * w * 0.25, duration: 760, ease: 'Linear' });
+        tween({ targets: d, y: { from: -h * 0.98, to: -h * rnd(0.28, 0.4) }, duration: 760, ease: 'Back.in', easeParams: [2.4], onComplete: () => d.destroy() });
       });
     }
     case 'prem_gold_car': {
-      breathe(glow(0, -h * 0.5, w * 1.45, 0xffd45a), 0.4, 0.75, 1300);
+      breathe(glow(0, -h * 0.55, w * 1.35, 0xffd45a), 0.25, 0.5, 1300);
+      CAR_LAMPS.forEach(([x, y], i) => breathe(glow(x * w, -y * h, w * 0.12, 0xffe08a), 0.3, 1, 700 + (i % 3) * 180));
       return every(480, () => {
         const st = scene.add.graphics({ x: rnd(-0.42, 0.42) * w, y: -h * rnd(0.3, 0.95) });
         drawStar(st, 0, 0, w * 0.06, 0xfff6cf);
@@ -211,9 +223,10 @@ function decorFx(scene: Phaser.Scene, c: Phaser.GameObjects.Container, id: strin
       });
     }
     case 'prem_rocket_garage': {
-      const fire = glow(0, -h * 0.1, w * 0.95, 0xff8a2e, 0.9);
+      const nx = -w * 0.106; // сопло на рисунке левее середины: справа торчит вывеска
+      const fire = glow(nx, -h * 0.07, w * 0.6, 0xff8a2e, 0.9);
       tween({ targets: fire, scaleY: fire.scaleY * 1.35, alpha: { from: 0.65, to: 1 }, duration: 110, yoyo: true, repeat: -1 });
-      return every(90, () => spark(rnd(-0.12, 0.12) * w, -h * 0.12, rnd(-0.4, 0.4) * w, h * rnd(0, 0.12), Phaser.Math.RND.pick([0xffe08a, 0xffb347, 0xff6a3d]), w * 0.022, 460));
+      return every(90, () => spark(nx + rnd(-0.1, 0.1) * w, -h * 0.1, rnd(-0.3, 0.3) * w, h * rnd(0, 0.12), Phaser.Math.RND.pick([0xffe08a, 0xffb347, 0xff6a3d]), w * 0.022, 460));
     }
   }
 }

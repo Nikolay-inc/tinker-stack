@@ -194,6 +194,12 @@ describe('перенос сохранений до 1.1', () => {
     for (const it of DECOR) expect(decorPlacedCount(m, it.id)).toBeLessThanOrEqual(decorCount(m, it.id));
     expect(mergeDecor(m, m)).toEqual(m);
   });
+  it('у каждого украшения есть картинка, у рисунков с надписью — и развёрнутая', () => {
+    const drawn = readdirSync('public/art/workshop/decor');
+    for (const { id } of DECOR) expect(drawn).toContain(`${id}.webp`);
+    for (const id of ['flag_banner_road', 'prem_neon_arch']) expect(drawn).toContain(`${id}_flip.webp`);
+  });
+
   it('старые покупки не превращаются в украшения без картинки (они скрыты)', () => {
     const drawn = readdirSync('public/art/workshop/decor').map((f) => f.replace('.webp', ''));
     for (let slot = 0; slot < OLD_DECOR_SLOTS; slot++) for (let v = 0; v < oldDecorVariants(slot); v++) expect(drawn).toContain(legacyId(`garage:${slot}:${v}`));
