@@ -29,6 +29,7 @@ import { Preferences } from '@capacitor/preferences';
 import { initLifecycle } from './lifecycle';
 import { createPreferencesBackend } from './save/preferencesBackend';
 import { SaveService } from './save/SaveService';
+import { patchNineSlice } from './ui/nineSlice';
 import { patchTileSprite } from './ui/tileSprite';
 import { bootGuard, markEnter, markSettled, SETTLE_MS, type BootPlan } from './crashGuard';
 import { markTip } from './tutorial';
@@ -134,6 +135,7 @@ async function boot() {
   guard = bootGuard();
   if (guard.codeArt) forceCodeArt();
   patchTileSprite();
+  patchNineSlice();
   game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
