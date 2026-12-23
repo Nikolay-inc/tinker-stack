@@ -11,7 +11,7 @@ import { ART, checkLoaded, queueArt } from '../ui/art';
 import { addComingSoon, addHeader, addTabBackground, addTabBar, type Tab } from '../ui/meta';
 import { PREMIUM_DECOR } from '../core/decor';
 import { decorArtNames, releaseDecorArt } from '../ui/decorArt';
-import { drawDecorShop } from '../ui/decorPanels';
+import { drawDecorShop, shopDecor } from '../ui/decorPanels';
 import { drawPurchases } from '../ui/storeUi';
 import { drawSkins, SLOT_ORDER } from '../ui/skinShop';
 import type { Rect } from '../ui/decorLayout';
@@ -67,8 +67,11 @@ export class ShopScene extends Phaser.Scene {
     const avoid: Rect[] = [rect(title.getBounds())];
     // Витрины — переключатель под заголовком.
     const tabY = topY + 238;
-    TABS.forEach(([k, label], i) => {
-      const btn = new Button(this, W / 2 + (i - 1) * TAB_STEP, tabY, {
+    const tabs = TABS.filter(([k]) => k !== 'decor' || shopDecor().length > 0);
+    if (!tabs.some(([k]) => k === this.tab)) this.tab = 'purchases';
+    const tabX = (k: ShopTab) => W / 2 + (tabs.findIndex(([x]) => x === k) - (tabs.length - 1) / 2) * TAB_STEP;
+    tabs.forEach(([k, label]) => {
+      const btn = new Button(this, tabX(k), tabY, {
         w: TAB_W,
         h: 92,
         label: t(label),
@@ -103,7 +106,7 @@ export class ShopScene extends Phaser.Scene {
     // Рука показывает вкладку витрины; место облачка выбирает showTour (не закрывает заголовок и карточки).
     // Скины (после сборки 89: рука была на заголовке, облачко — на слотах и карточках): рука — у правого края вкладки
     // «Скины», облачко не задевает карточки и панель вкладок (свободное место под карточками).
-    if (this.tab === 'skins') showTour(this, 'tour_skins', [{ x: W / 2 + TAB_W / 2 - 30, y: tabY, text: t('tour_skins') }], 600, [...avoid, { x: 0, y: rowY - 20, w: W, h: 400 }]);
-    else if (this.tab === 'purchases') showTour(this, 'tour_shop', [{ x: W / 2 - TAB_STEP, y: tabY, text: t('tour_shop') }]);
+    if (this.tab === 'skins') showTour(this, 'tour_skins', [{ x: tabX('skins') + TAB_W / 2 - 30, y: tabY, text: t('tour_skins') }], 600, [...avoid, { x: 0, y: rowY - 20, w: W, h: 400 }]);
+    else if (this.tab === 'purchases') showTour(this, 'tour_shop', [{ x: tabX('purchases'), y: tabY, text: t('tour_shop') }]);
   }
 }

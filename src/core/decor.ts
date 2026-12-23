@@ -201,15 +201,15 @@ export const storeDecor = (d: Decor, district: DistrictId, slot: number): Decor 
 // ---------------------------------------------------------------------------
 // Перенос старых украшений (сохранения до v14)
 
-/** Старый тип и вариант (чётный — за монеты, нечётный — за болты) → ближайшее новое украшение. */
+/** Старый тип и вариант (чётный — за монеты, нечётный — за болты) → ближайшее новое украшение (только с картинкой: ненарисованные скрыты). */
 const FROM_OLD: Record<OldDecorType, readonly [coins: string, bolts: string]> = {
   barrel: ['light_fire_barrel', 'plant_barrel_palm'],
-  canister: ['light_fire_barrel', 'retro_pump'],
+  canister: ['light_fire_barrel', 'plant_barrel_palm'],
   'tyre-bed': ['plant_tyre_bed', 'plant_flower_car'],
   sign: ['sign_arrow', 'sign_retro_board'],
   neon: ['light_neon_sign', 'light_neon_sign'],
   flags: ['flag_bunting_road', 'flag_banner_road'],
-  toolbox: ['retro_bench', 'retro_soda'],
+  toolbox: ['light_lamp', 'sign_retro_board'],
   cone: ['retro_cone_set', 'retro_cone_set'],
 };
 /** Старая покупка «район:слот:вариант» → id нового украшения. */

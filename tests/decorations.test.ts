@@ -1,5 +1,5 @@
 // Украшения 2.0: каталог, расстановка, перенос старых сохранений (tests/fixtures), премиум через тестовый стор.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DECOR,
@@ -29,7 +29,7 @@ import {
 import { PLACE_KINDS, placeKind, PLACES } from '../src/core/decorPlaces';
 import { balance, mergeEconomy } from '../src/core/economy';
 import { decorOfPurchases, PRODUCT_GRANTS } from '../src/core/shop';
-import { oldDecorPrice } from '../src/core/workshopData';
+import { OLD_DECOR_SLOTS, oldDecorPrice, oldDecorVariants } from '../src/core/workshopData';
 import { hasKey, LANGS, table } from '../src/i18n';
 import { noAds } from '../src/monetization/ads';
 import { productId } from '../src/monetization/config';
@@ -193,6 +193,10 @@ describe('перенос сохранений до 1.1', () => {
     for (const [s, id] of Object.entries(local.workshop.decor.placed.garage)) expect(decorAt(m, 'garage', Number(s))).toBe(id);
     for (const it of DECOR) expect(decorPlacedCount(m, it.id)).toBeLessThanOrEqual(decorCount(m, it.id));
     expect(mergeDecor(m, m)).toEqual(m);
+  });
+  it('старые покупки не превращаются в украшения без картинки (они скрыты)', () => {
+    const drawn = readdirSync('public/art/workshop/decor').map((f) => f.replace('.webp', ''));
+    for (let slot = 0; slot < OLD_DECOR_SLOTS; slot++) for (let v = 0; v < oldDecorVariants(slot); v++) expect(drawn).toContain(legacyId(`garage:${slot}:${v}`));
   });
   it('мусор отбрасывается, лишнее стоящее — на склад', () => {
     const d = normalizeDecor({ bought: { plant_pot: 1, nope: 4, prem_gold_car: 2 }, legacy: ['moon:1:0', 'garage:1:0'], placed: { garage: { 0: 'plant_pot', 1: 'plant_pot', 2: 'plant_bush', 99: 'plant_pot' }, moon: { 0: 'plant_pot' } } });

@@ -7,7 +7,7 @@ import { DECOR_TABS, decorAt, decorCount, decorFits, decorFlipped, decorInStock,
 import { t, tk } from '../i18n';
 import { loadProducts, logStoreView, premiumDecorOwned, productForSale, storeStatus, storeSupported } from '../monetization/index';
 import { removeDecor, setDecor, turnDecor, workshopNow } from '../workshopStore';
-import { decorSprite } from './decorArt';
+import { decorDrawn, decorSprite } from './decorArt';
 import { Button } from './draw';
 import { toast } from './meta';
 import { Modal } from './Modal';
@@ -25,8 +25,16 @@ const kindName = (it: DecorItem) => tk(`decor_kind_${it.fits[0]}`);
 /** Золотая рамка премиума. */
 const GOLD = 0xffd45a;
 
-/** Премиум виден: уже куплен, стор его продаёт или это веб-версия (витрина «В приложении»). */
-const premiumShown = (it: DecorItem) => !it.product || premiumDecorOwned().includes(it.id) || !storeSupported() || productForSale(it.product);
+/**
+ * Украшение видно игроку: оно уже есть у него или нарисовано (decorDrawn), а премиум к тому же продаёт стор (или это
+ * веб-версия — витрина «В приложении»).
+ */
+function decorShown(it: DecorItem): boolean {
+  if (it.product ? premiumDecorOwned().includes(it.id) : decorCount(workshopNow().w.decor, it.id) > 0) return true;
+  return decorDrawn(it.id) && (!it.product || !storeSupported() || productForSale(it.product));
+}
+/** Премиум-украшения для витрины магазина; пусто — вкладки «Украшения» в магазине нет. */
+export const shopDecor = () => PREMIUM_DECOR.filter(decorShown);
 
 /** Последняя открытая вкладка каталога — каталог открывается на ней же. */
 let lastTab: DecorTab = 'all';
@@ -37,7 +45,10 @@ let lastTab: DecorTab = 'all';
  */
 export function showDecorCatalog(host: WorkshopHost, o: { tab?: DecorTab; slot?: number; instant?: boolean; scroll?: number } = {}): Modal {
   const scene = host;
-  const tab = (lastTab = o.tab ?? lastTab);
+  // Вкладки, где пусто (нечего показать), не рисуем.
+  const tabs = DECOR_TABS.filter((k) => decorOfTab(k).some(decorShown));
+  const want = o.tab ?? lastTab;
+  const tab = (lastTab = tabs.includes(want) ? want : 'all');
   const v = workshopNow();
   const d = v.w.decor;
   const premium = premiumDecorOwned();
@@ -48,12 +59,13 @@ export function showDecorCatalog(host: WorkshopHost, o: { tab?: DecorTab; slot?:
     host.modal = undefined;
     showDecorCatalog(host, { ...o, tab: next, instant: true, scroll });
   };
-  for (const part of [DECOR_TABS.slice(0, 4), DECOR_TABS.slice(4)])
+  const inRow = Math.ceil((tabs.length + 1) / 2);
+  for (const part of [tabs.slice(0, inRow), tabs.slice(inRow)])
     m.buttons(
       part.map((k) => new Button(scene, 0, 0, { w: 130, h: 84, label: tk(`decor_tab_${k}`), fontSize: 34, primary: k === tab, onClick: () => k !== tab && (sfx.tap(), reopen(k)) })),
       14,
     );
-  const items = decorOfTab(tab).filter((it) => premiumShown(it) && (o.slot === undefined || decorFits(it.id, o.slot)));
+  const items = decorOfTab(tab).filter((it) => decorShown(it) && (o.slot === undefined || decorFits(it.id, o.slot)));
 
   // Список прокручивается: контейнер — в корне сцены (маска у вложенных не работает), каждый кадр стоит за окном.
   const gap = 20;
@@ -260,7 +272,7 @@ export function placeNow(scene: Phaser.Scene, id: string) {
 
 /** Витрина «Украшения» магазина: только премиум, две карточки в ряд. Возвращает прямоугольники карточек. */
 export function drawDecorShop(scene: Phaser.Scene, area: { top: number; bottom: number }, refresh: () => void): Phaser.Geom.Rectangle[] {
-  const items = PREMIUM_DECOR.filter(premiumShown);
+  const items = shopDecor();
   logStoreView('shop_decor');
   const L = 60;
   const gap = 22;

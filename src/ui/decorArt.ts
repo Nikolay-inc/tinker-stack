@@ -5,11 +5,18 @@
 import Phaser from 'phaser';
 import { DECOR, decorItem, type DecorCategory } from '../core/decor';
 import { DECOR_BOX, type DecorPlace } from '../core/decorPlaces';
-import { ART, artKey, hasArt } from './art';
+import { ART, ART_FILES, artKey, artName, hasArt } from './art';
 import { drawStar } from './draw';
 
 /** Картинки украшений — догружаются в мастерской и в магазине (есть только то, что уже нарисовано). */
 export const decorArtNames = (ids: readonly string[] = DECOR.map((d) => d.id)) => ids.flatMap((id) => [ART.decor(id), ART.decor(flipId(id))]);
+
+/**
+ * Картинка украшения уже нарисована (лежит в public/art/workshop/decor/). Ненарисованное игроку не предлагаем: положили
+ * файл — украшение само появится в каталоге и магазине.
+ */
+const DRAWN = new Set(ART_FILES.map((f) => artName(f.p)));
+export const decorDrawn = (id: string) => DRAWN.has(ART.decor(id));
 
 /**
  * Развёрнутое украшение — зеркало картинки. Есть надпись (растяжка) — рядом лежит своя картинка `<id>_flip`: полотно
