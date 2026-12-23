@@ -34,10 +34,17 @@ const it = (id: string, category: DecorCategory, fits: readonly PlaceKind[], pri
 /** Каталог по порядку показа: обычные по категориям, премиум — в конце. Цены — вместе с npm run sim-economy. */
 export const DECOR: readonly DecorItem[] = [
   it('plant_tyre_bed', 'green', SMALL, { coins: 15 }),
+  it('plant_tyre_bed_2', 'green', SMALL, { coins: 20 }),
+  it('plant_tyre_bed_3', 'green', SMALL, { coins: 25 }),
+  it('plant_tyre_bed_4', 'green', SMALL, { coins: 30 }),
   it('plant_pot', 'green', SMALL, { coins: 20 }),
   it('plant_bush', 'green', LARGE, { coins: 15 }),
   it('plant_barrel_palm', 'green', LARGE, { bolts: 4 }),
   it('plant_flower_car', 'green', LARGE, { bolts: 6 }),
+  // Варианты машины — часть за монеты: болты конечны, а монетам после уровня 90 нужны траты.
+  it('plant_flower_car_2', 'green', LARGE, { coins: 90 }),
+  it('plant_flower_car_3', 'green', LARGE, { bolts: 7 }),
+  it('plant_flower_car_4', 'green', LARGE, { coins: 120 }),
   it('light_lamp', 'light', SMALL, { coins: 30 }),
   it('light_bulbs_road', 'light', ROAD, { coins: 55 }),
   it('light_neon_sign', 'light', LARGE, { bolts: 6 }),
@@ -87,8 +94,10 @@ export interface Decor {
   legacy: string[];
   /** Что стоит: район → номер места → id. */
   placed: Record<string, Record<string, string>>;
+  /** Что развёрнуто (отражено по горизонтали): район → номера мест. */
+  flipped: Record<string, number[]>;
 }
-export const defaultDecor = (): Decor => ({ bought: {}, legacy: [], placed: {} });
+export const defaultDecor = (): Decor => ({ bought: {}, legacy: [], placed: {}, flipped: {} });
 
 /** Больше стольких купленных репутацию не растят: иначе болты можно бесконечно менять на дешёвые конусы. */
 export const DECOR_REP_MAX = 72;
@@ -101,6 +110,8 @@ export const decorPlacedCount = (d: Decor, id: string) => Object.values(d.placed
 /** Есть что поставить без покупки. */
 export const decorInStock = (d: Decor, id: string, premium: readonly string[]) => (isPremiumDecor(id) ? premium.includes(id) : decorCount(d, id) > decorPlacedCount(d, id));
 export const decorAt = (d: Decor, district: DistrictId, slot: number): string | null => d.placed[district]?.[slot] ?? null;
+/** Украшение на этом месте развёрнуто в другую сторону. */
+export const decorFlipped = (d: Decor, district: DistrictId, slot: number) => !!d.flipped[district]?.includes(slot);
 export const decorFits = (id: string, slot: number) => slot >= 0 && slot < PLACES && !!BY_ID.get(id)?.fits.includes(placeKind(slot));
 /** Свободные места района, куда подходит украшение. */
 export const freePlaces = (d: Decor, district: DistrictId, id: string): number[] =>
@@ -130,11 +141,15 @@ export interface PlaceResult {
   bought: { currency: 'coins' | 'bolts'; amount: number } | null;
 }
 
-const withPlace = (d: Decor, district: string, slot: number, id: string | null): Decor => {
+const withPlace = (d: Decor, district: string, slot: number, id: string | null, flip = false): Decor => {
   const m = { ...d.placed[district] };
   if (id) m[slot] = id;
   else delete m[slot];
-  return { ...d, placed: { ...d.placed, [district]: m } };
+  const { [district]: was = [], ...flipped } = d.flipped;
+  const now = was.filter((s) => s !== slot);
+  if (id && flip) now.push(slot);
+  if (now.length) flipped[district] = now;
+  return { ...d, placed: { ...d.placed, [district]: m }, flipped };
 };
 
 /**
@@ -165,13 +180,19 @@ export function placeDecor(
   return { decor: withPlace(next, district, slot, id), bought: price };
 }
 
-/** Переставить на свободное место того же района. */
+/** Переставить на свободное место того же района (развёрнутое остаётся развёрнутым). */
 export function moveDecor(d: Decor, district: DistrictId, from: number, to: number): Decor | PlaceError {
   const id = decorAt(d, district, from);
   if (!id) return 'bad';
   if (!decorFits(id, to)) return 'unfit';
   if (from !== to && decorAt(d, district, to)) return 'taken';
-  return withPlace(withPlace(d, district, from, null), district, to, id);
+  return withPlace(withPlace(d, district, from, null), district, to, id, decorFlipped(d, district, from));
+}
+
+/** Развернуть стоящее украшение в другую сторону; бесплатно и сколько угодно раз. */
+export function flipDecor(d: Decor, district: DistrictId, slot: number): Decor | null {
+  const id = decorAt(d, district, slot);
+  return id ? withPlace(d, district, slot, id, !decorFlipped(d, district, slot)) : null;
 }
 
 /** Убрать на склад: украшение остаётся у игрока. */
@@ -245,6 +266,11 @@ export function normalizeDecor(raw: unknown): Decor {
       if (!isObj(m)) continue;
       for (const [s, id] of Object.entries(m)) if (/^\d+$/.test(s) && typeof id === 'string' && decorFits(id, Number(s))) (d.placed[district] ??= {})[s] = id;
     }
+  if (isObj(raw.flipped))
+    for (const district of DISTRICTS) {
+      const l = raw.flipped[district];
+      if (Array.isArray(l)) d.flipped[district] = l.filter((s): s is number => Number.isInteger(s));
+    }
   return settleDecor(d);
 }
 
@@ -263,7 +289,12 @@ export function settleDecor(d: Decor, premium: readonly string[] | null = null):
       }
       (placed[district] ??= {})[s] = id;
     }
-  return { ...d, placed };
+  const flipped: Decor['flipped'] = {};
+  for (const [district, l] of Object.entries(d.flipped)) {
+    const on = [...new Set(l)].filter((s) => placed[district]?.[s]);
+    if (on.length) flipped[district] = on;
+  }
+  return { ...d, placed, flipped };
 }
 
 /**
@@ -273,14 +304,14 @@ export function settleDecor(d: Decor, premium: readonly string[] | null = null):
 export function mergeDecor(local: Decor, cloud: Decor): Decor {
   const bought = { ...cloud.bought };
   for (const [id, n] of Object.entries(local.bought)) bought[id] = Math.max(bought[id] ?? 0, n);
-  let out: Decor = settleDecor({ bought, legacy: [...new Set([...local.legacy, ...cloud.legacy])], placed: local.placed });
+  let out: Decor = settleDecor({ bought, legacy: [...new Set([...local.legacy, ...cloud.legacy])], placed: local.placed, flipped: local.flipped });
   const mine = out;
   for (const district of DISTRICTS)
     for (const [s, id] of Object.entries(cloud.placed[district] ?? {})) {
       const slot = Number(s);
       if (!decorFits(id, slot) || decorAt(out, district, slot)) continue;
       const free = isPremiumDecor(id) ? !Object.values(mine.placed[district] ?? {}).includes(id) : decorCount(out, id) > decorPlacedCount(out, id);
-      if (free) out = withPlace(out, district, slot, id);
+      if (free) out = withPlace(out, district, slot, id, decorFlipped(cloud, district, slot));
     }
   return out;
 }

@@ -7,6 +7,7 @@ import {
   buyRoad,
   buyStep,
   earnChallenge,
+  flipBuilding,
   freeTuning,
   openDistricts,
   tuningCandidates,
@@ -14,7 +15,7 @@ import {
   type BuyError,
   type Workshop,
 } from './core/workshop';
-import { moveDecor, placeDecor, storeDecor, type PlaceError } from './core/decor';
+import { flipDecor, moveDecor, placeDecor, storeDecor, type PlaceError } from './core/decor';
 import type { DistrictId, UpgradeId } from './core/workshopData';
 import { SaveService, type LogEvent } from './save/SaveService';
 
@@ -81,6 +82,18 @@ export function removeDecor(d: DistrictId, slot: number) {
   const w = workshopNow().w;
   commit({ ...w, decor: storeDecor(w.decor, d, slot) }, null);
 }
+
+/** Развернуть украшение на месте в другую сторону. */
+export function turnDecor(d: DistrictId, slot: number): boolean {
+  const w = workshopNow().w;
+  const r = flipDecor(w.decor, d, slot);
+  if (!r) return false;
+  commit({ ...w, decor: r }, null);
+  return true;
+}
+
+/** Развернуть постройку в другую сторону. */
+export const turnBuilding = (id: string) => commit(flipBuilding(workshopNow().w, id), null);
 
 /** Собрать следующий этап машины мечты. */
 export function buildCar(d: DistrictId): number | 'locked' | 'done' | 'notYet' {

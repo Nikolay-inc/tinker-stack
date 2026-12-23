@@ -192,7 +192,8 @@ export type IconName =
   | 'vibrate'
   | 'novibrate'
   | 'video'
-  | 'cart';
+  | 'cart'
+  | 'flip';
 
 function arrowHead(g: G, tipX: number, tipY: number, angle: number, size: number) {
   const a1 = angle + Math.PI * 0.78;
@@ -474,6 +475,13 @@ export function drawIcon(g: G, name: IconName, s: number, color: number) {
       g.fillRect(-s * 0.02, -s * 0.28, s * 0.07, s * 0.48);
       g.fillRect(s * 0.3, -s * 0.36, s * 0.07, s * 0.48);
       g.fillPoints([{ x: -s * 0.02, y: -s * 0.28 }, { x: s * 0.37, y: -s * 0.36 }, { x: s * 0.37, y: -s * 0.24 }, { x: -s * 0.02, y: -s * 0.16 }], true);
+      break;
+    case 'flip':
+      // Развернуть: фигура и её отражение по сторонам от оси.
+      g.fillRect(-s * 0.035, -s * 0.4, s * 0.07, s * 0.8);
+      g.fillTriangle(s * 0.13, s * 0.27, s * 0.13, -s * 0.27, s * 0.46, s * 0.27);
+      g.lineStyle(s * 0.07, color, 1);
+      g.strokeTriangle(-s * 0.15, s * 0.24, -s * 0.15, -s * 0.2, -s * 0.41, s * 0.24);
       break;
     case 'close':
       g.lineStyle(s * 0.14, color, 1);

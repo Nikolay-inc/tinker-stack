@@ -9,7 +9,15 @@ import { ART, artKey, hasArt } from './art';
 import { drawStar } from './draw';
 
 /** Картинки украшений — догружаются в мастерской и в магазине (есть только то, что уже нарисовано). */
-export const decorArtNames = (ids: readonly string[] = DECOR.map((d) => d.id)) => ids.map(ART.decor);
+export const decorArtNames = (ids: readonly string[] = DECOR.map((d) => d.id)) => ids.flatMap((id) => [ART.decor(id), ART.decor(flipId(id))]);
+
+/**
+ * Развёрнутое украшение — зеркало картинки. Есть надпись (растяжка) — рядом лежит своя картинка `<id>_flip`: полотно
+ * отражено, а буквы читаются как надо.
+ */
+function flipId(id: string) {
+  return `${id}_flip`;
+}
 
 const COLOR: Record<DecorCategory, [string, string]> = {
   green: ['#4f9d4a', '#2c6430'],
@@ -70,26 +78,34 @@ export function releaseDecorArt(scene: Phaser.Scene) {
   for (const key of scene.textures.getTextureKeys()) if (key.startsWith('ws_decor') || key.startsWith(artKey(ART.decor('')))) scene.textures.remove(key);
 }
 
-/** Украшение размером не больше w × h (низ по центру — в точке 0, 0); fx — со светом и анимацией. */
-export function decorSprite(scene: Phaser.Scene, id: string, w: number, h: number, fx = true): Phaser.GameObjects.Container {
+/** Украшение размером не больше w × h (низ по центру — в точке 0, 0); fx — со светом и анимацией, flip — развёрнуто. */
+export function decorSprite(scene: Phaser.Scene, id: string, w: number, h: number, fx = true, flip = false): Phaser.GameObjects.Container {
   const c = scene.add.container(0, 0);
-  const img = scene.add.image(0, 0, decorKey(scene, id)).setOrigin(0.5, 1);
+  const own = flip && hasArt(scene, ART.decor(flipId(id)));
+  const img = scene.add.image(0, 0, own ? artKey(ART.decor(flipId(id))) : decorKey(scene, id)).setOrigin(0.5, 1).setFlipX(flip && !own);
   img.setScale(Math.min(w / img.width, h / img.height));
   c.add(img);
   c.setSize(img.displayWidth, img.displayHeight);
   // Метка — для ui-check: искры и вода идут без конца, их не ждём.
-  if (fx) decorFx(scene, c.setData('fx', true), id, img.displayWidth, img.displayHeight);
+  if (fx) {
+    // Свет стоит по рисунку — отражается вместе с ним.
+    const light = scene.add.container(0, 0).setScale(flip ? -1 : 1, 1);
+    c.add(light).setData('fx', true);
+    decorFx(scene, light, id, img.displayWidth, img.displayHeight);
+  }
   return c;
 }
 
 /** Украшение на месте двора: малое и большое — по своему размеру, над дорогой — во всю ширину места. */
-export function decorOnPlace(scene: Phaser.Scene, id: string, p: DecorPlace, k: number): Phaser.GameObjects.Container {
+export function decorOnPlace(scene: Phaser.Scene, id: string, p: DecorPlace, k: number, flip = false): Phaser.GameObjects.Container {
   const s = size(id);
-  const c = s.kind === 'road' ? decorSprite(scene, id, p.w ?? s.w, Infinity) : decorSprite(scene, id, s.w * k, s.h * k);
+  const c = s.kind === 'road' ? decorSprite(scene, id, p.w ?? s.w, Infinity, true, flip) : decorSprite(scene, id, s.w * k, s.h * k, true, flip);
   return c.setPosition(p.x, p.base);
 }
 
 const ADD = Phaser.BlendModes.ADD;
+/** Лампочки гирлянды light_bulbs_road: доля ширины от середины и доля высоты от низа картинки. */
+const BULBS = [[-0.383, 0.741], [-0.245, 0.649], [-0.144, 0.607], [0.003, 0.589], [0.15, 0.616], [0.247, 0.653], [0.381, 0.737]] as const;
 const RAINBOW = [0xff5a4d, 0xffc23d, 0x7be36a, 0x5ac8ff, 0xc98bff];
 
 /** Свет и движение поверх украшения (w × h, низ — в 0). Всё своё убирает вместе с контейнером. */
@@ -132,14 +148,15 @@ function decorFx(scene: Phaser.Scene, c: Phaser.GameObjects.Container, id: strin
   const rnd = Phaser.Math.FloatBetween;
   switch (id) {
     case 'light_lamp':
-      return breathe(glow(0, -h * 0.86, w * 1.5, 0xffc46b), 0.55, 0.8, 1600);
+      return breathe(glow(0, -h * 0.665, h * 0.8, 0xffc46b), 0.45, 0.75, 1600);
     case 'light_neon_sign':
-      return breathe(glow(0, -h * 0.6, w * 1.35, 0xff5fae), 0.35, 0.65, 1100);
+      return breathe(glow(0, -h * 0.64, w * 1.35, 0xff5fae), 0.25, 0.55, 1100);
     case 'light_bulbs_road':
-      return running(9, (f) => -h * (0.72 + 0.24 * (2 * f - 1) ** 2), w * 0.16, 620, () => 0xffd27a, (i, t) => (i + t) % 3 > 0);
+      // Лампочки — там, где они на картинке; дышат вразнобой.
+      return BULBS.forEach(([x, y], i) => breathe(glow(x * w, -y * h, w * 0.15, 0xffd27a), 0.35, 0.95, 900 + (i % 3) * 260));
     case 'light_fire_barrel': {
-      breathe(glow(0, -h * 0.85, w * 1.5, 0xff8a2e), 0.5, 0.9, 320);
-      return every(420, () => spark(rnd(-0.2, 0.2) * w, -h * 0.9, rnd(-10, 10), -h * rnd(0.3, 0.6), 0xffb347, w * 0.03, 700));
+      breathe(glow(0, -h * 0.72, h * 0.95, 0xff8a2e), 0.35, 0.7, 320);
+      return every(420, () => spark(rnd(-0.2, 0.2) * w, -h * 0.85, rnd(-10, 10), -h * rnd(0.25, 0.5), 0xffb347, w * 0.04, 700));
     }
     case 'prem_lights_arch':
       return running(15, (f) => -h * (0.55 + 0.42 * Math.sin(Math.PI * f)), w * 0.15, 130, (i) => RAINBOW[i % RAINBOW.length], (i, t) => (i - t + 1500) % 5 < 2);

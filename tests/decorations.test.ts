@@ -8,12 +8,14 @@ import {
   decorAt,
   decorCount,
   decorFits,
+  decorFlipped,
   decorInStock,
   decorItem,
   decorOfTab,
   decorPlacedCount,
   decorRep,
   defaultDecor,
+  flipDecor,
   freePlaces,
   legacyId,
   mergeDecor,
@@ -49,13 +51,13 @@ const put = (d: Decor, ...a: [(typeof ALL)[number], number, string, boolean?]) =
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 
 describe('каталог', () => {
-  it('17 обычных и 6 премиум: цена одна, вкладки, премиум — и в своей, и в тематической', () => {
-    expect(DECOR).toHaveLength(23);
+  it('23 обычных и 6 премиум: цена одна, вкладки, премиум — и в своей, и в тематической', () => {
+    expect(DECOR).toHaveLength(29);
     expect(PREMIUM_DECOR).toHaveLength(6);
     for (const d of DECOR) expect([d.coins, d.bolts, d.product].filter(Boolean), d.id).toHaveLength(1);
-    expect(decorOfTab('all')).toHaveLength(23);
+    expect(decorOfTab('all')).toHaveLength(29);
     expect(decorOfTab('premium')).toEqual(PREMIUM_DECOR);
-    expect(DECOR_TABS.slice(2).flatMap(decorOfTab)).toHaveLength(23);
+    expect(DECOR_TABS.slice(2).flatMap(decorOfTab)).toHaveLength(29);
     for (const k of ['small', 'large', 'road'] as const) expect(DECOR.some((d) => d.coins && d.fits[0] === k)).toBe(true);
   });
   it('названия на трёх языках, у премиума — и описание', () => {
@@ -115,6 +117,23 @@ describe('расстановка', () => {
     expect(decorInStock(d, 'plant_pot', [])).toBe(true);
     // Заменить на то же самое — не покупка.
     expect(put(d, 'garage', 7, 'retro_cone_set', true).bought).toBeNull();
+  });
+  it('разворот: переезжает с украшением, сбрасывается при замене и на складе, бесплатен', () => {
+    let d = put(defaultDecor(), 'garage', 0, 'plant_pot').decor;
+    expect(flipDecor(d, 'garage', 5)).toBeNull();
+    d = flipDecor(d, 'garage', 0)!;
+    expect(decorFlipped(d, 'garage', 0)).toBe(true);
+    expect(d.bought).toEqual({ plant_pot: 1 });
+    expect(flipDecor(d, 'garage', 0)!.flipped).toEqual({});
+    d = moveDecor(d, 'garage', 0, 7) as Decor;
+    expect([decorFlipped(d, 'garage', 0), decorFlipped(d, 'garage', 7)]).toEqual([false, true]);
+    expect(put(d, 'garage', 7, 'sign_arrow', true).decor.flipped).toEqual({});
+    expect(storeDecor(d, 'garage', 7).flipped).toEqual({});
+    // Сохранение и слияние: свободное место берёт из облака и разворот, занятое — как на этом устройстве.
+    expect(normalizeDecor(JSON.parse(JSON.stringify(d)))).toEqual(d);
+    expect(normalizeDecor({ ...d, flipped: { garage: [7, 8, 'x'], moon: [1] } }).flipped).toEqual({ garage: [7] });
+    expect(mergeDecor(defaultDecor(), d).flipped).toEqual({ garage: [7] });
+    expect(mergeDecor(flipDecor(d, 'garage', 7)!, d).flipped).toEqual({});
   });
   it('премиум: без покупки не ставится, купленный — сколько угодно раз', () => {
     const id = 'prem_gold_car';
@@ -177,7 +196,7 @@ describe('перенос сохранений до 1.1', () => {
   });
   it('мусор отбрасывается, лишнее стоящее — на склад', () => {
     const d = normalizeDecor({ bought: { plant_pot: 1, nope: 4, prem_gold_car: 2 }, legacy: ['moon:1:0', 'garage:1:0'], placed: { garage: { 0: 'plant_pot', 1: 'plant_pot', 2: 'plant_bush', 99: 'plant_pot' }, moon: { 0: 'plant_pot' } } });
-    expect(d).toEqual({ bought: { plant_pot: 1 }, legacy: ['garage:1:0'], placed: { garage: { 0: 'plant_pot' } } });
+    expect(d).toEqual({ bought: { plant_pot: 1 }, legacy: ['garage:1:0'], placed: { garage: { 0: 'plant_pot' } }, flipped: {} });
   });
 });
 

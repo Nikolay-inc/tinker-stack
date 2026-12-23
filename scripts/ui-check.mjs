@@ -64,6 +64,31 @@ const SAVE = {
   log: [],
 };
 
+// Заставить двор района украшениями, у которых есть картинка, а постройки восстановить.
+const FULL_YARD = `await (async (d) => {
+  const D = await import('/src/core/decor.ts');
+  const { ART_FILES } = await import('/src/ui/art.ts');
+  const { BUILDINGS } = await import('/src/core/workshopData.ts');
+  const ids = D.DECOR.map((x) => x.id).filter((id) => ART_FILES.some((f) => f.p === 'workshop/decor/' + id + '.webp'));
+  SaveService.update((v) => {
+    for (let i = 32; i <= 60; i++) v.progress.stars[i] = 2;
+    v.progress.unlocked = 61;
+    v.economy.orders.levelSeen = 99;
+    v.economy.orders.tierSeen = 9;
+    const w = v.economy.workshop;
+    const placed = {};
+    const used = {};
+    for (let slot = 0; slot < 40; slot++) {
+      const fit = ids.filter((id) => D.decorItem(id).fits[0] === (slot < 22 ? 'small' : slot < 36 ? 'large' : 'road'));
+      const id = fit[slot % fit.length];
+      placed[slot] = id;
+      used[id] = (used[id] ?? 0) + 1;
+    }
+    w.decor = { bought: used, legacy: [], placed: { [d]: placed }, flipped: { [d]: Array.from({ length: 20 }, (_, i) => i * 2 + 1) } };
+    BUILDINGS[d].forEach((id, i) => ((w.buildings[id] = 1 + (i % 3)), (w.flip[id] = i % 2 === 1)));
+  });
+})`;
+
 // Экраны и окна (п. 13 задания). open — код в странице: s — сцена, imp — import модуля из dev-сервера,
 // t — переводы. html — окно HTML поверх игры (проверяется DOM).
 const SCENARIOS = [
@@ -87,6 +112,8 @@ const SCENARIOS = [
   { name: 'decor_replace', scene: 'Workshop', data: { district: 'garage', edit: true }, open: `(await imp('/src/ui/decorPanels.ts')).showDecorCatalog(s, { tab: 'all', slot: 22 })` },
   ...['light_fire_barrel', 'plant_flower_car', 'flag_banner_road'].map((id) => ({ name: `decor_place_${id}`, scene: 'Workshop', data: { district: 'garage', edit: true }, open: `s.startPlacing('${id}')` })),
   { name: 'decor_menu', scene: 'Workshop', data: { district: 'garage', edit: true }, open: `s.openDecorMenu(22)` },
+  // Двор заставлен украшениями (каждое второе развёрнуто, постройки через одну — тоже): сам двор и «Украсить» с кнопками разворота.
+  ...['garage', 'scrapyard', 'factory'].flatMap((d) => [false, true].map((edit) => ({ name: `decor_full_${d}${edit ? '_edit' : ''}`, scene: 'Workshop', data: { district: d, edit }, prep: `${FULL_YARD}('${d}')`, open: `s.scrollTo(s.mapY + ${edit ? 0 : 1300})` }))),
   { name: 'decor_noplace', scene: 'Workshop', data: { district: 'garage', edit: true }, open: `(await imp('/src/ui/meta.ts')).toast(s, t('decor_no_place'))` },
   { name: 'decor_buy', scene: 'Workshop', data: { district: 'garage', edit: true }, open: `(await imp('/src/ui/decorPanels.ts')).showPremiumDecor(s, 'prem_neon_arch')` },
   { name: 'decor_thanks', scene: 'Shop', data: { tab: 'decor' }, open: `(await imp('/src/ui/storeUi.ts')).showThanks(s, 'decor_neon_arch')` },

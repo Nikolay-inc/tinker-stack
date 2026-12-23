@@ -13,7 +13,7 @@ import { stageWork } from '../ui/carFrames';
 const WORK_MS = 1200;
 import Phaser from 'phaser';
 import { setMusicMood, sfx, worldMood } from '../audio';
-import { buildingDef, buildingStep, carNextBlock, carReady, carStage, districtBuildings, districtOpen, nextStep, nextToRestore, roadNextPrice, roadSteps } from '../core/workshop';
+import { buildingDef, buildingFlipped, buildingStep, carNextBlock, carReady, carStage, districtBuildings, districtOpen, nextStep, nextToRestore, roadNextPrice, roadSteps } from '../core/workshop';
 import { CAR_OF, CAR_STAGES, DISTRICT_AFTER, DISTRICTS, FREE_FIRST, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { SaveService } from '../save/SaveService';
@@ -45,17 +45,17 @@ import {
 } from '../ui/workshopArt';
 import { ART_H, artYardOf, badgeRect, BADGE_H, BADGE_W, CODE_YARD, MAP_W, PATH_W, placeRect, roadPart, signRect, type YardLayout } from '../ui/workshopLayout';
 import { yardRoadKey } from '../ui/yardRoad';
-import { decorAt, decorInStock, decorItem, decorPrice, freePlaces } from '../core/decor';
+import { decorAt, decorFlipped, decorInStock, decorItem, decorPrice, freePlaces } from '../core/decor';
 import { decorOnPlace } from '../ui/decorArt';
 import { decorName, showDecorCatalog, showDecorMenu } from '../ui/decorPanels';
 import { buildingName, carStageName, drawLampAt, showBuilding, showStepDone, showCar, showReputation, showRoad, showTuningGift, type WorkshopHost } from '../ui/workshopPanels';
-import { premiumDecor, relocateDecor, setDecor, tuningGift, workshopNow } from '../workshopStore';
+import { premiumDecor, relocateDecor, setDecor, tuningGift, turnBuilding, workshopNow } from '../workshopStore';
 import { showTools } from '../ui/toolsPanel';
 import { goTab } from './MenuScene';
 import { SKINS } from '../core/skins';
 import { showNewSkin } from '../ui/dailyPanel';
 import { logEvent } from '../storage';
-import { bubble as bubbleArt, card, plate, progressBar, uiOn } from '../ui/uiArt';
+import { bubble as bubbleArt, card, plate, progressBar, uiImage, uiOn } from '../ui/uiArt';
 
 /** Районы, у которых уже нарисован двор (остальные — «скоро», даже если открыты). */
 const DRAWN: readonly DistrictId[] = ['garage', 'scrapyard', 'factory'];
@@ -739,7 +739,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       add: () => {
         const sp = this.Y.spots[i];
         const step = buildingStep(v.w, b.id);
-        const img = this.add.image(sp.x, sp.base, buildingKey(b.id, step)).setOrigin(0.5, 1).setScale(sp.scale / ART_RES);
+        const img = this.add.image(sp.x, sp.base, buildingKey(b.id, step)).setOrigin(0.5, 1).setScale(sp.scale / ART_RES).setFlipX(buildingFlipped(v.w, b.id));
         img.setInteractive({ useHandCursor: true });
         // В «Украсить» — только украшения: окно постройки не открывается.
         img.on('pointerup', () => !this.editMode && this.openBuilding(b.id));
@@ -754,7 +754,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       items.push({
         base: p.base,
         add: () => {
-          const c = decorOnPlace(this, id, p, this.Y.decorK).setName(`decor:${slot}`);
+          const c = decorOnPlace(this, id, p, this.Y.decorK, decorFlipped(v.w.decor, this.district, slot)).setName(`decor:${slot}`);
           // Переставляем это украшение — на старом месте оно бледное.
           if (this.placing?.from === slot) c.setAlpha(0.4);
           map.add(c);
@@ -926,6 +926,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     // не мельче 34.
     const k = 1 / this.mapS;
     if (this.placing) return this.drawFreePlaces(k);
+    this.drawTurnButtons(k);
     this.Y.places.forEach((p, slot) => {
       if (!decorAt(v.w.decor, this.district, slot)) return;
       const r = placeRect(p, this.Y.decorK);
@@ -979,6 +980,42 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
       this.marks.push({ obj: c, y: p.y, r: 66 });
     }
     this.updateMarks();
+  }
+
+  /** «Украсить»: под каждой постройкой, на месте бирки, — круглая кнопка, она разворачивает постройку. */
+  private drawTurnButtons(k: number) {
+    districtBuildings(this.district).forEach((b, i) => {
+      const r = badgeRect(this.Y.spots[i], this.Y.badge ?? { w: BADGE_W, h: BADGE_H, font: 30 });
+      const y = (r.y0 + r.y1) / 2;
+      const c = this.add.container((r.x0 + r.x1) / 2, y).setScale(k).setName(`turn:${b.id}`);
+      if (uiOn(this, 'buttonRound')) c.add(uiImage(this, 'buttonRound', 0, 0, 92));
+      else c.add(this.add.graphics().fillStyle(0x2a1c12, 0.95).fillCircle(0, 0, 44).lineStyle(4, C.brassDark, 1).strokeCircle(0, 0, 44));
+      const icon = this.add.graphics();
+      drawIcon(icon, 'flip', 60, 0xffe8b0);
+      const zone = this.add.zone(0, 0, 132, 132).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => this.turn(b.id));
+      this.map.add(c.add([icon, zone]));
+      this.marks.push({ obj: c, y, r: 46 });
+    });
+  }
+
+  /** Развернуть постройку: сжимается в линию и раскрывается другой стороной. */
+  private turn(id: string) {
+    const img = this.arts.get(id);
+    if (this.modal || this.dragMoved || !img || this.tweens.isTweening(img)) return;
+    sfx.tap();
+    turnBuilding(id);
+    const s = img.scaleY;
+    this.tweens.add({
+      targets: img,
+      scaleX: 0,
+      duration: 120,
+      ease: 'Sine.in',
+      onComplete: () => {
+        img.setFlipX(buildingFlipped(workshopNow().w, id));
+        this.tweens.add({ targets: img, scaleX: s, duration: 180, ease: 'Back.out' });
+      },
+    });
   }
 
   /** Свободные места под выбранное украшение: пятно света на земле и «+»; тап мимо — отмена. */
@@ -1039,14 +1076,16 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     showRoad(this);
   }
 
-  /** Первый вход в «Украсить»: рука показывает «Каталог» и табличку дороги, потом каталог открывается сам. */
+  /** Первый вход в «Украсить»: рука показывает табличку дороги, разворот постройки и «Каталог», потом каталог открывается сам. */
   private teachDecor() {
     const cat = this.bottom[0];
     // Табличка — у въезда, внизу двора: сначала прокрутить к ней.
     this.scrollTo((this.rows.bottom + this.marksBottom()) / 2 - this.Y.sign.y * this.mapS);
     const r = { x: this.mapX + this.Y.sign.x * this.mapS, y: this.mapY + this.Y.sign.y * this.mapS };
+    const turn = this.marks.find((m) => m.obj.visible && m.obj.name.startsWith('turn:'));
     showTour(this, 'ws_decor2', [
       { x: r.x, y: r.y, text: t('ws_decor_road') },
+      ...(turn ? [{ x: this.mapX + turn.obj.x * this.mapS, y: this.mapY + turn.y * this.mapS, text: t('ws_decor_flip') }] : []),
       { x: cat.x, y: cat.y, text: t('ws_decor_catalog') },
     ], 250, [], () => this.scene.isActive() && this.editMode && this.openCatalog());
   }
@@ -1258,7 +1297,7 @@ export class WorkshopScene extends Phaser.Scene implements WorkshopHost {
     this.hand = undefined;
     const sp = this.Y.spots[i];
     const s = sp.scale / ART_RES;
-    const next = this.add.image(sp.x, sp.base, buildingKey(id, to)).setOrigin(0.5, 1).setScale(s).setAlpha(0);
+    const next = this.add.image(sp.x, sp.base, buildingKey(id, to)).setOrigin(0.5, 1).setScale(s).setAlpha(0).setFlipX(img.flipX);
     this.map.addAt(next, this.map.getIndex(img) + 1);
     sfx.merge(to === 3 ? 3 : 2);
     // Пыль из-под постройки.

@@ -4,7 +4,7 @@
 import { repNow } from '../orders';
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { buildingDef, buildingStep, carDone, carNextBlock, carReady, carStageBuilding, carStageOfBuilding, carStage, nextStep, nextToRestore, restoredCount, roadNext, roadNextPrice, roadSteps } from '../core/workshop';
+import { buildingDef, buildingFlipped, buildingStep, carDone, carNextBlock, carReady, carStageBuilding, carStageOfBuilding, carStage, nextStep, nextToRestore, restoredCount, roadNext, roadNextPrice, roadSteps } from '../core/workshop';
 import { CAR_OF, CAR_STAGES, REP_TIERS, REPUTATION_BOLTS, REPUTATION_STEP, type DistrictId } from '../core/workshopData';
 import { t, tk } from '../i18n';
 import { buildCar, buyBuilding, buyRoadStep, claimTuning, tuningGift, workshopNow } from '../workshopStore';
@@ -79,7 +79,7 @@ function stepPips(scene: Phaser.Scene, step: number) {
 
 /** Рисунок постройки на ступени — для окна. */
 function art(scene: Phaser.Scene, id: string, step: number, w: number) {
-  return scene.add.image(0, 0, buildingKey(id, step)).setScale(w / (ART_W * ART_RES));
+  return scene.add.image(0, 0, buildingKey(id, step)).setScale(w / (ART_W * ART_RES)).setFlipX(buildingFlipped(workshopNow().w, id));
 }
 
 /** Окно постройки: описание, ступень, «было → станет», цена и кнопка следующей ступени. */

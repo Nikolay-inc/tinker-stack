@@ -3,10 +3,10 @@
 
 import Phaser from 'phaser';
 import { sfx } from '../audio';
-import { DECOR_TABS, decorAt, decorCount, decorFits, decorInStock, decorItem, decorOfTab, decorPlacedCount, decorPrice, freePlaces, PREMIUM_DECOR, type DecorItem, type DecorTab } from '../core/decor';
+import { DECOR_TABS, decorAt, decorCount, decorFits, decorFlipped, decorInStock, decorItem, decorOfTab, decorPlacedCount, decorPrice, freePlaces, PREMIUM_DECOR, type DecorItem, type DecorTab } from '../core/decor';
 import { t, tk } from '../i18n';
 import { loadProducts, logStoreView, premiumDecorOwned, productForSale, storeStatus, storeSupported } from '../monetization/index';
-import { removeDecor, setDecor, workshopNow } from '../workshopStore';
+import { removeDecor, setDecor, turnDecor, workshopNow } from '../workshopStore';
 import { decorSprite } from './decorArt';
 import { Button } from './draw';
 import { toast } from './meta';
@@ -188,17 +188,36 @@ export function showDecorCatalog(host: WorkshopHost, o: { tab?: DecorTab; slot?:
   return m;
 }
 
-/** Меню поставленного украшения: переставить, заменить, убрать на склад. */
+/** Меню поставленного украшения: переставить, развернуть (видно сразу — и здесь, и на карте), заменить, убрать на склад. */
 export function showDecorMenu(host: WorkshopHost, slot: number): Modal | null {
   const id = decorAt(workshopNow().w.decor, host.district, slot);
   if (!id) return null;
   const m = track(host, new Modal(host, { w: 860 }));
   m.title(decorName(id), TYPE.title * 0.8);
-  const pic = host.add.container(0, 0, [decorSprite(host, id, 420, 240).setPosition(0, 120)]);
+  const flipped = () => decorFlipped(workshopNow().w.decor, host.district, slot);
+  const sample = () => decorSprite(host, id, 420, 240, true, flipped()).setPosition(0, 120);
+  const pic = host.add.container(0, 0, [sample()]);
   m.add(pic, 240, 50);
   m.text(t('decor_menu_text'), TYPE.caption, C.textDim, 3);
-  const btn = (label: string, primary: boolean, onClick: () => void) => new Button(host, 0, 0, { w: 560, h: 110, label, primary, fontSize: 42, onClick });
-  m.buttons([btn(t('decor_move'), true, () => (m.close(), host.startPlacing(id, slot)))]);
+  const btn = (label: string, primary: boolean, onClick: () => void, w = 560) => new Button(host, 0, 0, { w, h: 110, label, primary, fontSize: 42, onClick });
+  const turn = () => {
+    if (!turnDecor(host.district, slot)) return;
+    sfx.tap();
+    host.refresh();
+    // Разворот: картинка сжимается в линию и раскрывается уже другой стороной.
+    host.tweens.killTweensOf(pic);
+    host.tweens.add({
+      targets: pic,
+      scaleX: 0,
+      duration: 110,
+      ease: 'Sine.in',
+      onComplete: () => {
+        pic.removeAll(true).add(sample());
+        host.tweens.add({ targets: pic, scaleX: 1, duration: 150, ease: 'Back.out' });
+      },
+    });
+  };
+  m.buttons([btn(t('decor_move'), true, () => (m.close(), host.startPlacing(id, slot)), 350), btn(t('decor_turn'), false, turn, 350)], 24);
   m.buttons([btn(t('decor_replace'), false, () => (m.close(), showDecorCatalog(host, { slot, tab: 'all' })))]);
   m.buttons([
     btn(t('decor_store'), false, () => {

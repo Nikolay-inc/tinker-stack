@@ -4,6 +4,7 @@ import { placeDecor } from '../src/core/decor';
 import {
   ALL_BUILDINGS,
   buildCarStage,
+  buildingFlipped,
   buildingStep,
   buyRoad,
   roadNext,
@@ -19,6 +20,7 @@ import {
   districtBuildings,
   districtOpen,
   earnChallenge,
+  flipBuilding,
   freeTuning,
   mergeWorkshop,
   nextStep,
@@ -266,6 +268,15 @@ describe('сохранение мастерской', () => {
     expect(w.challenges).toEqual({ earned: ['10'], tuned: { '10': 'workbench' }, roads: { '10': 'garage:0:0' } });
   });
 
+  it('разворот постройки: туда и обратно, мусор отбрасывается, при слиянии важнее это устройство', () => {
+    const w = flipBuilding(flipBuilding(defaultWorkshop(), 'workbench'), 'press');
+    expect([buildingFlipped(w, 'workbench'), buildingFlipped(w, 'press'), buildingFlipped(w, 'conveyor')]).toEqual([true, true, false]);
+    expect(flipBuilding(w, 'nope')).toBe(w);
+    expect(normalizeWorkshop({ ...w, flip: { ...w.flip, nope: true, conveyor: 1 } }).flip).toEqual(w.flip);
+    const back = flipBuilding(w, 'press');
+    expect(buildingFlipped(mergeWorkshop(back, w), 'press')).toBe(false);
+    expect(buildingFlipped(mergeWorkshop(defaultWorkshop(), w), 'press')).toBe(true);
+  });
   it('слияние устройств: ступени — максимум, купленное — объединение, баланс не удваивается', () => {
     const a = restoreN(defaultWorkshop(), 'garage', 3);
     const b = restoreN(defaultWorkshop(), 'garage', 5);

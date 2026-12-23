@@ -49,9 +49,11 @@ export interface Workshop {
    * репутации. Баланс болтов считается из состояния — без этого новые цены пересчитали бы и старые покупки.
    */
   old: { steps: Record<string, number>; levels: number };
+  /** Развёрнутые постройки: id → отражена (false — развернул и вернул: при слиянии выбор этого устройства важнее). */
+  flip: Record<string, boolean>;
 }
 
-export const defaultWorkshop = (): Workshop => ({ buildings: {}, roads: {}, decor: defaultDecor(), car: {}, challenges: { earned: [], tuned: {}, roads: {} }, old: { steps: {}, levels: 0 } });
+export const defaultWorkshop = (): Workshop => ({ buildings: {}, roads: {}, decor: defaultDecor(), car: {}, challenges: { earned: [], tuned: {}, roads: {} }, old: { steps: {}, levels: 0 }, flip: {} });
 
 // ---------------------------------------------------------------------------
 // Районы и постройки
@@ -83,6 +85,10 @@ export const openDistricts = (p: ProgressLike): DistrictId[] => DISTRICTS.filter
 /** Ступень постройки: 0 — руины, 1 — восстановлено, 2 — улучшено, 3 — тюнинг. */
 export const buildingStep = (w: Workshop, id: string) => Math.min(MAX_STEP, w.buildings[id] ?? 0);
 export const restoredCount = (w: Workshop, d: DistrictId) => districtBuildings(d).filter((b) => buildingStep(w, b.id) > 0).length;
+
+/** Постройка развёрнута в другую сторону («Украсить»): только вид, бесплатно, в любой ступени. */
+export const buildingFlipped = (w: Workshop, id: string) => !!w.flip[id];
+export const flipBuilding = (w: Workshop, id: string): Workshop => (buildingDef(id) ? { ...w, flip: { ...w.flip, [id]: !w.flip[id] } } : w);
 
 /** Цена ступени в болтах (первое восстановление — бесплатно). */
 export function stepBolts(id: string, step: 1 | 2 | 3): number {
@@ -311,6 +317,7 @@ export function normalizeWorkshop(raw: unknown, orderPoints = 0): Workshop {
   if (isObj(raw.buildings)) for (const [k, v] of Object.entries(raw.buildings)) if (buildingDef(k) && int(v)) w.buildings[k] = Math.min(MAX_STEP, int(v));
   if (isObj(raw.roads)) for (const [k, v] of Object.entries(raw.roads)) if (validRoad(k) && int(v)) w.roads[k] = Math.min(ROAD_MAX, int(v));
   w.decor = normalizeDecor(raw.decor);
+  if (isObj(raw.flip)) for (const [k, v] of Object.entries(raw.flip)) if (buildingDef(k) && typeof v === 'boolean') w.flip[k] = v;
   if (isObj(raw.car)) for (const [k, v] of Object.entries(raw.car)) if (isDistrict(k) && int(v)) w.car[k] = Math.min(CAR_STAGES.length, int(v));
   if (isObj(raw.challenges)) {
     const c = raw.challenges;
@@ -344,5 +351,6 @@ export function mergeWorkshop(local: Workshop, cloud: Workshop): Workshop {
       roads: { ...cloud.challenges.roads, ...local.challenges.roads },
     },
     old: { steps: maxRec(local.old.steps, cloud.old.steps), levels: Math.max(local.old.levels, cloud.old.levels) },
+    flip: { ...cloud.flip, ...local.flip },
   };
 }
